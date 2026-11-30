@@ -5,6 +5,7 @@
 // кнопка, ссылка, механика и игра, шаблон письма, баннеры (задания + размеры
 // из ТЗ), тема и визуал для ИИ-графики. Картинки — отдельно и асинхронно:
 // лого (роль brand, иначе с сайта бренда), реф (главный визуал) и гамма.
+import { textsLine, tzTexts } from "@/lib/offerTruth";
 import { briefDefaults, defaultBrief, type BannerSpec, type CampaignBrief, type CampaignPart, type LuckyRoll } from "@/lib/campaign";
 import type { CampaignTzPlan } from "@/lib/campaignTz";
 import { EU_LANGS } from "@/lib/euLangs";
@@ -21,7 +22,7 @@ import { paletteFromImage, type ImagePalette } from "@/lib/imagePalette";
 export type CampaignTicks = Record<CampaignPart, boolean>;
 
 /** Баннер кампании из ТЗ: сверх общего задания — шаблон, подзаголовок и кнопка. */
-export type SimpleBannerSpec = BannerSpec & { presetId?: string; sub?: string; cta?: string; /** id требований ТЗ — по ним проверяем баннер. */ req?: string[] };
+export type SimpleBannerSpec = BannerSpec & { presetId?: string; sub?: string; cta?: string; /** Строка «ТЕКСТЫ ИЗ ТЗ» для описания. */ texts?: string; /** id требований ТЗ — по ним проверяем баннер. */ req?: string[] };
 
 export type PartDecision = {
   id: CampaignPart;
@@ -65,6 +66,7 @@ function bannerSpecs(job: TzJob, lang: string): SimpleBannerSpec[] {
     presetId: bn.presetId,
     sub: bn.sub ? humanizeOffer(bn.sub, lang).slice(0, 80) : "",
     cta: bn.cta.slice(0, 24),
+    texts: textsLine(tzTexts(job, bn)),
     req: bn.requirementIds,
   }));
   if (specs.length === 1) {
@@ -142,7 +144,7 @@ export function briefFromJob(job: TzJob, ticks: CampaignTicks, showPlayable: boo
     copy: null,
     banners,
     brand: job.brand.name && !isGameName(job.brand.name) && !looksLikeUrl(job.brand.name) ? job.brand.name.slice(0, 40) : "",
-    offer: job.offer ? humanizeOffer(job.offer, lang).slice(0, 80) : def.offer,
+    offer: job.offer ? humanizeOffer(job.offer, lang).slice(0, 80) : "",
     amount: plan.amount || base.amount,
     unit: (plan.unit && humanizeUnit(plan.unit).slice(0, 12)) || base.unit,
     cta: plan.cta || job.banners[0]?.cta.slice(0, 24) || def.cta,

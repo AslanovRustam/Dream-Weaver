@@ -15,6 +15,7 @@ import { bestSlot, judgeSlots } from "@/lib/logoSpot";
 import type { Frac, LogoLayer } from "@/lib/logoLayer";
 import { decodeDataUrl, uploadLayerAsset } from "@/lib/ftp/storage";
 import { EU_LANGS } from "@/lib/euLangs";
+import { briefFacts, PEOPLE_RULE, truthBlock, TRUTH_RULE } from "@/lib/offerTruth";
 
 export const runtime = "nodejs";
 // The master model (openai/gpt-5.4-image-2) can take ~2–3 min per banner, so
@@ -195,6 +196,7 @@ type Body = {
   skip_history_attach?: boolean;
   ad_texts_enabled?: boolean;
   person_enabled?: boolean;
+  person_from_brief?: boolean;
   person_gender?: "female" | "male" | null;
   brand_name?: string;
   brand_logo?: string;
@@ -294,7 +296,7 @@ function slotPrompt(
     `All readable in-image text MUST be written in ${langLabel}.${isSpecificLang ? " Any provided text in a different language must be translated into " + langLabel + " before being rendered." : ""} IMPORTANT EXCEPTION: brand/slot/team logos, wordmarks and emblems (whether uploaded as references or shown inside the slot screenshot) must be reproduced exactly as-is in their original language and lettering — NEVER translate, transliterate, relocalize or restyle any text that is part of a logo.`,
     bannerText
       ? renderInstr("Main headline text", bannerText)
-      : "Create only a short readable headline if needed; avoid clutter.",
+      : "No separate headline text was given; avoid clutter.",
     buttonText
       ? renderInstr("CTA button text", buttonText)
       : "Include a visible CTA button only if it improves the ad hierarchy.",
@@ -313,6 +315,7 @@ function eventPrompt(args: {
   eventText: string;
   personEnabled: boolean;
   personGender: "female" | "male" | null;
+  personFromBrief: boolean;
   adTextsEnabled: boolean;
   headlineEnabled: boolean;
   headlineText: string;
@@ -336,6 +339,7 @@ function eventPrompt(args: {
     eventText,
     personEnabled,
     personGender,
+    personFromBrief,
     adTextsEnabled,
     headlineEnabled,
     headlineText,
@@ -391,7 +395,8 @@ function eventPrompt(args: {
     );
   }
 
-  if (personEnabled) {
+  if (personFromBrief) lines.push(PEOPLE_RULE);
+  else if (personEnabled) {
     if (isMartial) {
       const fighter =
         personGender === "male"
@@ -451,7 +456,7 @@ function eventPrompt(args: {
       textLines.push(`- Supporting text: "${subheadlineText}" — ${renderInstr(subheadlineText)}.`);
     else
       textLines.push(
-        `- Supporting text: generate 2–3 short benefits in ${langLabel} (e.g. "Real Players / Big Tournaments / Instant Payouts") matching the brief and brand.`,
+        `- Supporting text: one short line in ${langLabel} taken from the brief (its offer, game or event). If the brief has nothing to say there, leave it out — never invent benefits.`,
       );
   } else {
     textLines.push("- Supporting text: none.");
@@ -463,7 +468,7 @@ function eventPrompt(args: {
       );
     else
       textLines.push(
-        `- CTA button: generate a short action CTA in ${langLabel} (1–3 words like "Play Now", "Join", "Claim Bonus"), rounded pill, accent color, glowing.`,
+        `- CTA button: generate a short action CTA in ${langLabel} (1–3 words like "Play Now", "Join", "Start"), rounded pill, accent color, glowing.`,
       );
   } else {
     textLines.push("- CTA button: none.");
@@ -472,7 +477,7 @@ function eventPrompt(args: {
 
   if (adTextsEnabled) {
     lines.push(
-      'PROMOTIONAL OVERLAY: Include bold marketing accents — bonus numbers, "WELCOME BONUS", "FREE SPINS", "24/7", or similar gambling-ad style callouts harmonized with the headline.',
+      "PROMOTIONAL OVERLAY: Present the offer from the core brief (only what it states — see OFFER TRUTH) as one bold marketing accent harmonized with the headline. If the brief has no offer, add no promotional callouts.",
     );
   }
 
@@ -769,6 +774,7 @@ async function adaptPrompt(
   adTextsEnabled: boolean,
   personEnabled: boolean,
   personGender: "female" | "male" | null,
+  personFromBrief: boolean,
   aspectRatio: string,
   brandName: string,
   hasLogo: boolean,
@@ -791,6 +797,7 @@ async function adaptPrompt(
     "All in-image marketing texts (headline, product name, feature line, NUMBERS captions) MUST be written in the natural " +
     "language of the brand/subject (e.g. for Ukrainian brands like Моршинська → Ukrainian; for Russian brands → Russian; " +
     "for international/English brands → English). Keep them short, punchy and commercially relevant. " +
+    `OFFER TRUTH: ${TRUTH_RULE} The template's own offers, NUMBERS and feature lines are samples: replace them with facts from the NEW SUBJECT or remove those slots entirely.\n` +
     "STRICT REQUIREMENTS that override the template:\n" +
     "- AD_TEXTS flag: if OFF, remove ALL marketing copy from the scene — no headline, no product name, no feature lines, " +
     "no big numbers with captions, no callouts. Keep only the visual scene (product, optional person, background, lighting, " +
@@ -798,7 +805,8 @@ async function adaptPrompt(
     "- PERSON flag: if OFF, do NOT include any person, model, or face. Hands holding the product are still allowed. " +
     "Recompose so the product itself is the hero. If ON, the central subject is a person of the specified gender, " +
     "always FULLY CLOTHED in tasteful professional or smart-casual attire, natural non-sexual pose — never revealing, " +
-    "suggestive or sexualized; adapt clothing, hair, styling so they fit the gender and the brand.\n" +
+    "suggestive or sexualized; adapt clothing, hair, styling so they fit the gender and the brand. " +
+    "If FROM BRIEF, keep exactly the people and characters the NEW SUBJECT describes (a pharaoh, an athlete…) and no one else.\n" +
     "- If a BANNER HEADLINE TEXT is provided, it MUST appear as the main headline in the image " +
     "(even when AD_TEXTS is OFF). If an explicit OUTPUT LANGUAGE is specified and the provided headline is in a different language, " +
     "TRANSLATE it accurately into the OUTPUT LANGUAGE before rendering — do NOT keep the source-language wording. " +
@@ -808,11 +816,13 @@ async function adaptPrompt(
     "when auto, keep it verbatim.\n" +
     "Return ONLY the final image-generation prompt as a single paragraph in English, no preface, no markdown.";
 
-  const personLine = personEnabled
+  const personLine = personFromBrief
+    ? `PERSON: FROM BRIEF — ${PEOPLE_RULE} Remove the template's person entirely.`
+    : personEnabled
     ? `PERSON: ON — central subject is a ${personGender === "male" ? "man" : "woman"}, a fully-dressed, professional presenter in tasteful business or smart-casual attire, natural non-sexual pose. Never revealing, suggestive or sexualized.`
     : "PERSON: OFF — no person, model, or face in the scene. Hands are allowed.";
   const adTextsLine = adTextsEnabled
-    ? "AD_TEXTS: ON — keep all template marketing texts (adapted to the new subject and its language)."
+    ? "AD_TEXTS: ON — keep the template's text slots ONLY where the new subject, headline or CTA gives a fact for them; drop the other slots (no invented numbers, benefits or conditions)."
     : "AD_TEXTS: OFF — remove all marketing texts. The image must contain no rendered text except the explicit banner/CTA below.";
 
   const langLabel = LANG_LABELS[language] || "";
@@ -1050,6 +1060,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
         const bannerText = (body.banner_text || "").trim();
         const buttonText = (body.button_text || "").trim();
         const adTextsEnabled = body.ad_texts_enabled !== false;
+        const personFromBrief = body.person_from_brief === true;
         const personEnabled = body.person_enabled !== false;
         const personGender: "female" | "male" | null = personEnabled
           ? body.person_gender === "male"
@@ -1174,6 +1185,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
               eventText,
               personEnabled,
               personGender,
+              personFromBrief,
               adTextsEnabled,
               headlineEnabled: body.banner_text_enabled === true,
               headlineText: bannerText,
@@ -1204,6 +1216,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
               adTextsEnabled,
               personEnabled,
               personGender,
+              personFromBrief,
               body.aspect_ratio || "1:1",
               brandName,
               hasLogo,
@@ -1241,7 +1254,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
           const lang = LANG_LABELS[language] || "the most natural language for the brand/subject";
           const invent: string[] = [];
           if (body.banner_text_enabled === true && !bannerText)
-            invent.push(`a short, punchy main HEADLINE (2–6 words) written in ${lang}, invented to fit the subject and offer, large, bold and clearly readable`);
+            invent.push(`a short, punchy main HEADLINE (2–6 words) written in ${lang}, based only on the subject and offer stated in the brief (no invented benefits or figures), large, bold and clearly readable`);
           if (body.button_text_enabled === true && !buttonText)
             invent.push(`a clearly visible CTA BUTTON with a short action label (1–3 words) written in ${lang}`);
           if (invent.length)
@@ -1323,7 +1336,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
             "",
             "===== TEXT FIDELITY — USER-PROVIDED STRINGS (HIGHEST PRIORITY) =====",
             adTextsEnabled
-              ? "Render each user-provided string below EXACTLY, character-for-character, wherever that text appears — never paraphrase or translate it. You SHOULD still render the rich marketing texts this style calls for (headline, brand/product name, short feature lines, big NUMBERS with captions) derived from the brief; the strings below just lock the exact wording where they apply."
+              ? "Render each user-provided string below EXACTLY, character-for-character, wherever that text appears — never paraphrase or translate it. Also render the offer and conditions stated in the brief (see OFFER TRUTH); do not add other feature lines, numbers or captions. The strings below lock the exact wording where they apply."
               : "These are the ONLY texts permitted to appear as rendered words/numbers on the image. Render each one VERBATIM. Do not invent additional headlines, badges, taglines, numbers, dates, names or any other text.",
             "",
             ...fidelityItems,
@@ -1379,7 +1392,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
           const requiredVerbatim =
             allowedTexts.length > 0 ? `Render these user-provided texts VERBATIM: ${allowedTexts.join(", ")}. ` : "";
           const allowedTextLine = adTextsEnabled
-            ? `${requiredVerbatim}Render the marketing texts this banner/infographic style calls for — headline, brand/product name, short feature lines and the big NUMBERS with captions — derived from the brief. Keep every text short, correctly spelled in the target language, and inside the central safe zone; use only a few text blocks (no wall of text).`
+            ? `${requiredVerbatim}Besides them render only the texts, offer and conditions the brief itself states (see OFFER TRUTH) — no invented headlines, feature lines, numbers or captions. Keep every text short, correctly spelled in the target language, and inside the central safe zone; use only a few text blocks (no wall of text).`
             : allowedTexts.length > 0
               ? `ALLOWED TEXT ELEMENTS — the ONLY readable text/numbers permitted on this image: ${allowedTexts.join(", ")}. Do not add any other text, numbers, statistics, badges, taglines, dates or captions.`
               : "NO TEXT — the user did not provide any banner text or CTA text. Produce a fully visual banner with ZERO readable text overlays. Do not invent text, do not add headlines, do not add numbers, do not add badges. The image must be text-free.";
@@ -1688,11 +1701,12 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
         // that flow must reproduce the master faithfully, and the master is the
         // brand authority there.
         if (!hasSourceImage) {
-          finalPrompt = `${finalPrompt}\n\n${noRealBrandLine(brandName, hasLogo)}`;
+          finalPrompt = `${finalPrompt}\n\n${noRealBrandLine(brandName, hasLogo)}\n\n${truthBlock(briefFacts({ ...body, prompt: effectiveSubject }), adTextsEnabled)}`;
           // People-safety clause — keeps OpenAI's input safety filter from
           // false-flagging casino/iGaming creatives as sexual. Any person is an
           // adult, fully clothed in tasteful professional/smart-casual attire.
-          if (personEnabled) {
+          if (personFromBrief) finalPrompt = `${finalPrompt}\n\n${PEOPLE_RULE}`;
+          if (personEnabled || personFromBrief) {
             finalPrompt = `${finalPrompt}\n\nPEOPLE: any person shown is an adult, FULLY CLOTHED in tasteful professional or smart-casual attire, in a natural non-sexual pose. No nudity, no lingerie/swimwear, no revealing or suggestive clothing, no sexualized framing or emphasis on the body.`;
           }
         }

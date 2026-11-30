@@ -7,6 +7,7 @@
 //    план и вопросы перед дорогим запуском, «Как я понял ТЗ», креативы из ТЗ,
 //    итог проверки, правки словами, «дальше по этому ТЗ».
 // Оркестровка — в ImageGenApp.
+import { tzFacts } from "@/lib/offerTruth";
 import { Check, Loader2 } from "lucide-react";
 
 import { AutoSteps } from "@/components/simple/AutoSteps";
@@ -224,7 +225,7 @@ export function SimpleBannerStatus({
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-background/40 p-3">
           <div className="text-xs text-muted-foreground">Поправить словами — перегенерирую и проверю по ТЗ</div>
           <TzEditBox onEdit={onEdit} busy={busy} costLabel={`≈ ${editCost} кр. за правку`} />
-          {image ? <ComplianceCheck image={image} geoHint={u?.job.geo} /> : null}
+          {image ? <ComplianceCheck image={image} geoHint={u?.job.geo} facts={u ? tzFacts(u.job) : undefined} /> : null}
           {u ? <NextTools from={from === "bannerLayers" ? "bannerLayers" : "banner"} understood={u} input={auto.input} image={image ?? undefined} /> : null}
         </div>
       ) : null}

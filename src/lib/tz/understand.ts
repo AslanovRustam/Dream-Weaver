@@ -9,6 +9,7 @@
 //
 // Серверный модуль.
 import { OFFER_RULE } from "@/lib/offerText";
+import { isGenericBrand, quotedIn, TEXTS_FREE_ANSWER, unsupported } from "@/lib/offerTruth";
 import { BANNER_SIZE_GROUPS } from "@/lib/bannerSizes";
 import type { TzBundle } from "./ingest";
 import { TZ_PLANS, type TzPlanSpec, type TzProduct } from "./plans";
@@ -57,6 +58,10 @@ export type TzJob = {
   brand: { name: string; site: string; colors: string[] };
   offer: string;
   legal: string[];
+  /** Условия и обещания из ТЗ сверх оффера — на баннере обязательны. Нет у старых заданий. */
+  conditions?: string[];
+  /** ТЗ разрешило придумать тексты самим. */
+  textsFree?: boolean;
   style: { direction: string; palette: string[]; mood: string };
   images: { id: string; role: "style" | "main" | "brand" | "character" | "layout" | "irrelevant"; note: string }[];
   links: { url: string; role: "brand" | "game" | "reference" | "competitor" | "other"; note: string }[];
@@ -99,13 +104,15 @@ const SYSTEM = (templates: TemplateInfo[], spec: TzPlanSpec) =>
     "Then produce a production job:",
     "- summary: what the client wants, 1–3 sentences, Russian.",
     "- language: ISO code of the language the creatives must be written in (from the brief / geo; default the brief's language). geo, audience: short, Russian.",
-    "- brand: operator name, site, brand colours as hex if visible on images/site.",
+    "- brand: operator name (a proper name only; \"\" when the brief names none — never «онлайн-казино»), site, brand colours as hex if visible on images/site.",
     `- offer: the offer VERBATIM as the client wrote it (numbers, currency, free spins, conditions). ${OFFER_RULE}`,
+    "- conditions: every promise or condition for the player that the brief states besides the offer itself (deposit requirement, free spins, cashback, wagering, guarantees, deadlines, payout speed, promo code, 'new players only'…) — each a short line in the creatives' language, wording and numbers from the brief. They MUST appear on the creatives. Skip those the brief says not to show. [] if none.",
+    "- textsFree: true ONLY if the brief (or CLARIFICATIONS) explicitly lets us write the texts ourselves («предложите тексты», «тексты придумайте сами», «на ваше усмотрение», \"come up with the copy\"). A brief that simply has no texts is NOT a permission → false.",
     "- legal: required legal lines (18+, T&C, responsible gaming) verbatim if given.",
     "- style: concrete art direction (direction, 2–4 hex palette, mood) — from references when present, else from the theme.",
     "- images: for EACH image id: role — style (look to follow), main (the main visual/game/slot to show), brand (logo), character, layout (composition to copy), irrelevant; note in Russian what it shows.",
     "- links: for each link — role and a Russian note.",
-    spec.banners ? "- banners: the distinct CREATIVES. Several SIZES of the same creative are NOT separate banners: that is ONE banner (master, in the most important / largest format) + resizes listed in sizes. Separate entries only when texts or visuals differ, or the brief explicitly asks for variants / A-B. Nothing specified → ONE banner 16:9. Each: name (Russian), aspect (one of " + TZ_RATIOS.join(", ") + "), headline / sub / cta in the creatives' language (verbatim from the brief when given; else write strong short ones: headline ≤ 40 chars, cta ≤ 20), visual (Russian, concrete: hero, scene, objects, light), presetId — the BEST template from the catalog below for this banner, presetWhy (Russian, one sentence), altPresetId — the second-best template with a clearly DIFFERENT look (another layout or style, not a near-duplicate), altWhy (Russian, one sentence), mainRefId (image id with role main to put into the banner, else null), requirementIds." : "- banners: [] (this tool does not make banners); sizes: []; sizeGroups: [].",
+    spec.banners ? "- banners: the distinct CREATIVES. Several SIZES of the same creative are NOT separate banners: that is ONE banner (master, in the most important / largest format) + resizes listed in sizes. Separate entries only when texts or visuals differ, or the brief explicitly asks for variants / A-B. Nothing specified → ONE banner 16:9. Each: name (Russian), aspect (one of " + TZ_RATIOS.join(", ") + "), headline / sub / cta in the creatives' language: TEXTS COME ONLY FROM THE BRIEF — verbatim (translated only if the brief asks for another language); headline may be the offer itself; a text the brief does not give is \"\" . Only when textsFree is true write the missing ones yourself (headline ≤ 40 chars, cta ≤ 20), still without promises or figures the brief lacks. src: {headline, sub, cta} — for each the exact quote from the brief it was taken from (in the brief's language) or the image id where it is printed; \"\" if you wrote it, visual (Russian, concrete: hero, scene, objects, light; people and characters ONLY if the brief or its images ask for them), presetId — the BEST template from the catalog below for this banner, presetWhy (Russian, one sentence), altPresetId — the second-best template with a clearly DIFFERENT look (another layout or style, not a near-duplicate), altWhy (Russian, one sentence), mainRefId (image id with role main to put into the banner, else null), requirementIds." : "- banners: [] (this tool does not make banners); sizes: []; sizeGroups: [].",
     spec.banners ? "- sizes: every exact pixel size the brief asks for, as {w,h,label} (label: platform, Russian). sizeGroups: resize groups for the platforms the brief mentions (ids below; none mentioned and no sizes → social-posts, stories, web-horizontal)." : "",
     spec.planInstructions ? `- plan: ${spec.planInstructions}\n  plan shape: ${spec.planShape}` : "- plan: {}",
     "- links: an operator / casino / bookmaker site is role brand.",
@@ -113,12 +120,12 @@ const SYSTEM = (templates: TemplateInfo[], spec: TzPlanSpec) =>
     "  exact: ONLY for text that must literally appear on the creative — the string EXACTLY as it must be printed, in the creatives' language (e.g. the localized offer numbers «100% … 5 000 000 so‘m», the CTA, «18+»). Empty for everything else (language, style, formats, brand colours).",
     "- cannot: what we cannot do as written (video, animation timing, exact fonts, licensed characters…), Russian.",
     "- assumptions: what the brief does not say and you decided (Russian), so the client sees it.",
-    "- questions: 0–2 questions ONLY for critical gaps that would make the creatives wrong or useless if guessed: a promo brief with no offer at all, an unclear target language/geo, contradicting requirements. NOT for style, colours, sizes or anything you can decide well yourself. Each {id, text (Russian, short), field: offer|language|brand|cta|other, options (2–3 short Russian answers; for a missing offer include one like «Без оффера — только бренд»), custom (true if a typed answer makes sense)}. The CLARIFICATIONS block, when present, already answers earlier questions — then ask nothing again.",
-    "Never invent an offer, brand or numbers the brief does not contain — put it into assumptions instead and keep texts generic.",
+    "- questions: 0–2 questions ONLY for critical gaps that would make the creatives wrong or useless if guessed: a promo brief with no offer at all, an unclear target language/geo, contradicting requirements. NOT for style, colours, sizes or anything you can decide well yourself. Each {id, text (Russian, short), field: offer|language|brand|cta|other, options (2–3 short Russian answers; for a missing offer include one like «Без оффера — только бренд»; do not ask about missing headline or button texts — we ask that ourselves), custom (true if a typed answer makes sense)}. The CLARIFICATIONS block, when present, already answers earlier questions — then ask nothing again.",
+    "Never invent an offer, brand, numbers or creative texts the brief does not contain.",
     "",
     spec.banners && templates.length ? "TEMPLATE CATALOG (id — name: description):\n" + templates.map((t) => `${t.id} — ${t.name}: ${t.description}`).join("\n") + "\n" : "",
     spec.banners ? "RESIZE GROUPS:\n" + SIZE_GROUPS + "\n" : "",
-    "Return STRICT JSON with exactly these keys: summary, language, geo, audience, brand{name,site,colors}, offer, legal[], style{direction,palette,mood}, images[{id,role,note}], links[{url,role,note}], banners[{name,aspect,headline,sub,cta,visual,presetId,presetWhy,altPresetId,altWhy,mainRefId,requirementIds}], sizes[{w,h,label}], sizeGroups[], requirements[{id,text,kind,exact}], cannot[], assumptions[], questions[], plan.",
+    "Return STRICT JSON with exactly these keys: summary, language, geo, audience, brand{name,site,colors}, offer, conditions[], textsFree, legal[], style{direction,palette,mood}, images[{id,role,note}], links[{url,role,note}], banners[{name,aspect,headline,sub,cta,src{headline,sub,cta},visual,presetId,presetWhy,altPresetId,altWhy,mainRefId,requirementIds}], sizes[{w,h,label}], sizeGroups[], requirements[{id,text,kind,exact}], cannot[], assumptions[], questions[], plan.",
   ]
     .filter(Boolean)
     .join("\n");
@@ -167,17 +174,27 @@ export function normalizeJob(
     // id модели — на них ссылаются баннеры; кривые или повторные — по порядку.
     id: /^r\d+$/.test(r.id) && all.findIndex((x) => x.id === r.id) === i ? r.id : `r${i + 1}`,
   }));
+  // Тексты — из ТЗ: у каждого цитата-источник, и она должна там быть. Придумывать можно,
+  // только если ТЗ разрешило, и без обещаний, которых в нём нет.
+  const briefText = [b.text, ...b.links.map((l) => l.text ?? "")].join("\n");
+  const textsFree = j.textsFree === true || b.text.includes(TEXTS_FREE_ANSWER);
+  const fromBrief = (text: string, src: unknown) => {
+    const quote = s(src, 300);
+    if (!text || quotedIn(text, briefText) || imgIds.has(quote) || (quote && quotedIn(quote, briefText))) return text;
+    return textsFree && !unsupported(text, briefText).length ? text : "";
+  };
   let banners = arr<TzBanner>(j.banners, (x) => {
     const r = o(x);
+    const src = o(r.src);
     const aspect = (TZ_RATIOS as readonly string[]).includes(String(r.aspect)) ? (r.aspect as TzBanner["aspect"]) : "16:9";
     const presetId = ids.has(String(r.presetId)) ? String(r.presetId) : templates[0]?.id ?? "preset1";
     const ref = String(r.mainRefId ?? "");
     return {
       name: s(r.name, 80) || "Баннер",
       aspect,
-      headline: s(r.headline, 60),
-      sub: s(r.sub, 80),
-      cta: s(r.cta, 28),
+      headline: fromBrief(s(r.headline, 60), src.headline),
+      sub: fromBrief(s(r.sub, 80), src.sub),
+      cta: fromBrief(s(r.cta, 28), src.cta),
       visual: s(r.visual, 900),
       presetId,
       presetWhy: s(r.presetWhy, 240),
@@ -190,6 +207,24 @@ export function normalizeJob(
   if (!spec.banners) banners = [];
   else if (!banners.length)
     banners = [{ name: "Баннер", aspect: "16:9", headline: "", sub: "", cta: "", visual: "", presetId: templates[0]?.id ?? "preset1", presetWhy: "", mainRefId: null, requirementIds: [] }];
+  // Текстов в ТЗ нет и придумывать не разрешили — просим их у клиента (один раз).
+  const textQuestion = (): TzQuestion[] => {
+    const animates = product === "gif" && o(j.plan).source === "attached";
+    if (!spec.banners || animates || textsFree || b.text.includes("CLARIFICATIONS (")) return [];
+    const noHead = !s(j.offer, 200) && banners.some((x) => !x.headline);
+    const noCta = banners.some((x) => !x.cta);
+    if (!noHead && !noCta) return [];
+    const what = noHead && noCta ? "текстов для баннера" : noHead ? "заголовка для баннера" : "текста кнопки";
+    return [
+      {
+        id: "q",
+        text: `В ТЗ нет ${what} — что написать?`,
+        field: noHead ? "other" : "cta",
+        options: [TEXTS_FREE_ANSWER, noHead && noCta ? "Без текстов" : noHead ? "Без заголовка" : "Без кнопки"],
+        custom: true,
+      },
+    ];
+  };
   const roles = ["style", "main", "brand", "character", "layout", "irrelevant"];
   const linkRoles = ["brand", "game", "reference", "competitor", "other"];
   return {
@@ -197,9 +232,11 @@ export function normalizeJob(
     language: s(j.language, 8) || "ru",
     geo: s(j.geo, 80),
     audience: s(j.audience, 160),
-    brand: { name: s(brand.name, 60), site: s(brand.site, 200), colors: arr(brand.colors, hex, 4) },
+    brand: { name: isGenericBrand(s(brand.name, 60)) ? "" : s(brand.name, 60), site: s(brand.site, 200), colors: arr(brand.colors, hex, 4) },
     offer: s(j.offer, 200),
     legal: arr(j.legal, (x) => s(x, 200) || null, 5),
+    conditions: arr(j.conditions, (x) => s(x, 120) || null, 6),
+    textsFree,
     style: { direction: s(style.direction, 600), palette: arr(style.palette, hex, 4), mood: s(style.mood, 120) },
     images: arr(j.images, (x) => {
       const r = o(x);
@@ -235,7 +272,7 @@ export function normalizeJob(
         options: arr(q.options, (y) => s(y, 80) || null, 3),
         custom: q.custom !== false,
       };
-    }, 2).map((q, i) => ({ ...q, id: `q${i + 1}` })),
+    }, 2).concat(textQuestion()).map((q, i) => ({ ...q, id: `q${i + 1}` })),
     product,
     plan: (() => {
       const raw = o(j.plan);

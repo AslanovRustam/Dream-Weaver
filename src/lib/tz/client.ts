@@ -4,6 +4,7 @@
 // ходом разбора), уточняющие вопросы, проверка готового креатива по
 // требованиям, «последнее ТЗ» между инструментами и снимок автопилота для
 // восстановления после перезагрузки. Типы — из серверных модулей (только типы).
+import { tzFacts } from "@/lib/offerTruth";
 import { apiFetch, apiJson } from "@/lib/api-client";
 import { idbGet, idbSet } from "@/lib/idbStore";
 import type { TzImage, TzLinkInfo, TzSource } from "./ingest";
@@ -75,15 +76,19 @@ export async function understandTz(
   throw new Error("Разбор ТЗ оборвался — попробуйте ещё раз");
 }
 
-export type TzCheck = { results: { id: string; ok: boolean; note: string }[]; faceCovered: boolean };
+/** extra — обещания на картинке, которых нет в ТЗ (у старых проверок поля нет). */
+export type TzCheck = { results: { id: string; ok: boolean; note: string }[]; faceCovered: boolean; extra?: string[] };
 
 /** Проверка готовой картинки по требованиям ТЗ (форматы и прочее непроверяемое отбрасывается). */
-export function checkByTz(image: string, requirements: TzRequirement[]): Promise<TzCheck> {
+export function checkByTz(image: string, requirements: TzRequirement[], job?: TzJob | null): Promise<TzCheck> {
   return apiJson<TzCheck>("/api/tz/check", {
     method: "POST",
-    body: JSON.stringify({ image, requirements: requirements.filter((r) => r.kind !== "format") }),
+    body: JSON.stringify({ image, requirements: requirements.filter((r) => r.kind !== "format"), facts: job ? tzFacts(job) : "" }),
   });
 }
+
+/** Обещания не из ТЗ на готовой картинке. */
+export const extraOf = (check: TzCheck | null | undefined): string[] => check?.extra ?? [];
 
 /** Не прошедшие проверку пункты, которые стоит исправлять перегенерацией (тексты, оффер, юр. строка). */
 export function failedCritical(check: TzCheck | null | undefined, requirements: TzRequirement[]) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { briefFacts } from "@/lib/offerTruth";
 import type { SavedTz } from "@/app/api/history/[cardId]/tz/route";
 // /history/$cardId — full-page card detail.
 //
@@ -355,7 +356,7 @@ function CardBody() {
 
       {detail.master?.image_url ? (
         <div className="mb-6">
-          <ComplianceCheck image={detail.master.image_url} geoHint={(detail.form_snapshot?.tz as SavedTz | undefined)?.job?.geo} />
+          <ComplianceCheck image={detail.master.image_url} geoHint={(detail.form_snapshot?.tz as SavedTz | undefined)?.job?.geo} facts={briefFacts(detail.form_snapshot)} />
         </div>
       ) : null}
 

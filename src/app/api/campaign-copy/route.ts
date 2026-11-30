@@ -16,6 +16,7 @@ import { rateLimitResponse, rejectLargeBody } from "@/lib/request-guard";
 import { extractUsage, recordUsage } from "@/lib/usage";
 import { BLOCK_SHAPES, cleanBlockCopy, obj, s, arr, type Obj } from "@/lib/landingBlocksCopy";
 import { humanizeOffer, OFFER_RULE } from "@/lib/offerText";
+import { TRUTH_RULE } from "@/lib/offerTruth";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -77,8 +78,9 @@ export async function POST(request: Request) {
   const system = [
     `You are the copywriter of a ${kind === "sport" ? "sports-betting" : "online casino"} ad campaign. Write ALL texts in ${euLang(lang).english}.`,
     "One theme runs through every creative: landing page, playable ad, banner and promo email must read as one campaign.",
-    "Keep proper names from the theme (characters, clubs, events) as they are. Concrete numbers in bonuses. No emoji.",
+    "Keep proper names from the theme (characters, clubs, events) as they are. Bonus numbers only from the offer. No emoji.",
     OFFER_RULE,
+    TRUTH_RULE,
     `Brand: ${s(body.brand, 40) || "—"}. Offer: ${s(body.offer, 80) || "—"} (use it as the main bonus everywhere). CTA: ${s(body.cta, 24) || "—"}.`,
     "Return STRICT JSON with exactly these keys:",
     ...want.map((w) => `- ${w}`),

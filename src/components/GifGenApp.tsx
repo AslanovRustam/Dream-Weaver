@@ -4,6 +4,7 @@
 // отдельно, надписи и кнопка в стиле баннера — src/lib/bannerLayersRun.ts), под
 // техтребования выбранной сети (src/lib/gifNetworks.ts). Слои генерируются один раз на
 // баннер и сохраняются в карточку Истории; повторная сборка оттуда бесплатна.
+import { dropNote } from "@/lib/offerTruth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import JSZip from "jszip";
 import {
@@ -59,6 +60,7 @@ import {
   tzImage,
   understandTz,
   withClarifications,
+  extraOf,
   type TzCheck,
   type TzRequirement,
   type TzRunInput,
@@ -415,7 +417,7 @@ export function GifGenApp() {
     return u.job.requirements.filter((r) => r.kind !== "format" && (!ids.length || ids.includes(r.id)));
   };
   const needsFix = (check: TzCheck | null | undefined, reqs: TzRequirement[]) =>
-    !!check && (failedCritical(check, reqs).length > 0 || check.faceCovered);
+    !!check && (failedCritical(check, reqs).length > 0 || check.faceCovered || extraOf(check).length > 0);
   /** Описание с обязательными исправлениями по итогам проверки. */
   const fixPrompt = (base: string, check: TzCheck, reqs: TzRequirement[]) => {
     const fixes = failedCritical(check, reqs).map((r) => {
@@ -423,6 +425,7 @@ export function GifGenApp() {
       return q.exact ? `Текст «${q.exact}» обязательно на баннере, дословно и без ошибок.` : q.text;
     });
     if (check.faceCovered) fixes.push("Никакой текст, кнопка или плашка не перекрывают лицо персонажа.");
+    if (extraOf(check).length) fixes.push(dropNote(extraOf(check)));
     return `${base}\n\nОБЯЗАТЕЛЬНО ИСПРАВИТЬ: ${fixes.join(" ")}`;
   };
 
@@ -460,7 +463,8 @@ export function GifGenApp() {
       aspect_ratio: b.aspect,
       ad_texts_enabled: true,
       person_enabled: !isSlot,
-      person_gender: isSlot ? null : "female",
+      person_gender: null,
+      person_from_brief: true,
       brand_name: job.brand.name,
       brand_logo: tzLogo ? await prepareLogo(tzLogo).catch(() => tzLogo) : tzLogo,
       language: CREATIVE_LANGUAGES.some((l) => l.value === job.language) ? job.language : "auto",
@@ -502,16 +506,16 @@ export function GifGenApp() {
     let src = await genBanner(o.prompt ? { ...base, prompt: o.prompt } : base);
     patchAuto({ phase: "checking", source: src, image: src.image });
     say("Проверяю баннер по требованиям ТЗ");
-    let check = await checkByTz(src.image, reqs).catch(() => null);
+    let check = await checkByTz(src.image, reqs, u.job).catch(() => null);
     patchAuto({ check });
     if (o.autoFix && check && needsFix(check, reqs)) {
-      const bad = failedCritical(check, reqs).length + (check.faceCovered ? 1 : 0);
+      const bad = failedCritical(check, reqs).length + (check.faceCovered ? 1 : 0) + extraOf(check).length;
       patchAuto({ phase: "fixing", retried: true });
       say(`Не прошло пунктов: ${bad} — перегенерирую с исправлениями`);
       src = await genBanner({ ...base, prompt: fixPrompt(base.prompt, check, reqs) });
       patchAuto({ phase: "checking", source: src, image: src.image });
       say("Проверяю исправленный баннер");
-      check = await checkByTz(src.image, reqs).catch(() => null);
+      check = await checkByTz(src.image, reqs, u.job).catch(() => null);
       patchAuto({ check });
     }
     if (needsFix(check, reqs)) {
@@ -551,7 +555,7 @@ export function GifGenApp() {
       patchAuto({ source: src, image: src.image });
       say("Проверяю баннер по требованиям ТЗ");
       // Готовый баннер клиента не перерисовываем — только показываем, что не прошло.
-      const check = await checkByTz(src.image, u.job.requirements).catch(() => null);
+      const check = await checkByTz(src.image, u.job.requirements, u.job).catch(() => null);
       patchAuto({ check, reqs: u.job.requirements });
       gifStage(src);
       return;
@@ -624,7 +628,7 @@ export function GifGenApp() {
         const reqs = a.reqs ?? bannerReqs(a.u);
         patchAuto({ phase: "checking" });
         say("Проверяю баннер по требованиям ТЗ");
-        const check = await checkByTz(a.source.image, reqs).catch(() => null);
+        const check = await checkByTz(a.source.image, reqs, a.u?.job).catch(() => null);
         patchAuto({ check, reqs });
         if (needsFix(check, reqs)) patchAuto({ phase: "verdict" });
         else gifStage(a.source);

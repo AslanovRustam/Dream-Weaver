@@ -1,5 +1,6 @@
 "use client";
 
+import { brandForTz, dropNote } from "@/lib/offerTruth";
 import { track } from "@/lib/analytics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { prepareBanner, renderBanner, type LayerSource } from "@/lib/bannerLayers";
@@ -47,6 +48,7 @@ import {
   saveAutoSnapshot,
   understandTz,
   withClarifications,
+  extraOf,
   type TzCheck,
   type TzRequirement,
   type TzRunInput,
@@ -349,6 +351,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
   const [history, setHistory] = useState<Record<string, string[]>>({});
   const [brandName, setBrandName] = useState("");
   const [brandLogo, setBrandLogo] = useState("");
+  /** Бренд и логотип текущего ТЗ (простой режим): сохранённый в форме к чужому ТЗ не относится. */
+  const tzBrandRef = useRef<{ name: string; logo: string } | null>(null);
   /** Сохранённый бренд прочитан — до этого пустую форму поверх него не пишем. */
   const [brandReady, setBrandReady] = useState(false);
   const [language, setLanguage] = useState("auto");
@@ -1152,8 +1156,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       window.localStorage.setItem(
         "dw:landingSeed",
         JSON.stringify({
-          brand_name: brandName,
-          brand_logo: brandLogo,
+          brand_name: (simpleMode ? tzBrandRef.current : null)?.name ?? brandName,
+          brand_logo: (simpleMode ? tzBrandRef.current : null)?.logo ?? brandLogo,
           subject: isSlotPreset ? prompt.trim() || slotName : prompt,
           language,
           banner_text: bannerTextEnabled ? bannerText : "",
@@ -1228,6 +1232,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     ]
       .filter(Boolean)
       .join(" ");
+    const tzBrand = simpleMode ? tzBrandRef.current : null;
     const payload: GeneratePayload = {
       preset_id: preset,
       // Раздел, где сделан баннер: карточка из Истории откроется там же (A/B способов ресайза).
@@ -1242,8 +1247,9 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       person_enabled: isSlotPreset || isSportPreset ? false : personEnabled,
       person_gender: isSlotPreset || isSportPreset ? null : personEnabled ? personGender : null,
 
-      brand_name: brandName,
-      brand_logo: brandLogo,
+      person_from_brief: !!tzBrand,
+      brand_name: tzBrand ? tzBrand.name : brandName,
+      brand_logo: tzBrand ? tzBrand.logo : brandLogo,
       language: language,
       slot_name: isSlotPreset ? slotName : "",
       slot_screenshot: isSlotPreset ? slotScreenshot : "",
@@ -1418,6 +1424,16 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     };
   };
 
+  /** Бренд и логотип — из ТЗ; сохранённый бренд формы не трогаем. */
+  const setTzBrand = async (job: TzJob, images: TzImage[]) => {
+    const logoId = job.images.find((i) => i.role === "brand")?.id;
+    const logo = images.find((i) => i.id === logoId)?.src;
+    tzBrandRef.current = brandForTz(
+      { name: job.brand.name, logo: logo ? await prepareLogo(logo).catch(() => logo) : "" },
+      { name: brandName, logo: brandLogo },
+    );
+  };
+
   /** Баннер №index из задания: шаблон, описание от арт-директора, форма — и генерация. */
   const planAutoBanner = async (job: TzJob, index: number, images: TzImage[], which: "A" | "B" = "A", extra = "") => {
     const b: TzBanner = job.banners[index];
@@ -1454,10 +1470,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     setRatio(b.aspect);
     setModel("gpt");
     setVariantCount(1);
-    if (job.brand.name) setBrandName(job.brand.name);
-    const logoId = job.images.find((i) => i.role === "brand")?.id;
-    const logo = images.find((i) => i.id === logoId)?.src;
-    if (logo) setBrandLogo(await prepareLogo(logo).catch(() => logo));
+    await setTzBrand(job, images);
     setReferenceImage(images.find((i) => i.id === b.mainRefId)?.src ?? "");
     const pal = job.brand.colors.length ? job.brand.colors : job.style.palette;
     setColorRoles((rs) => rs.map((r, i) => (pal[i] ? { ...r, enabled: true, hex: pal[i] } : { ...r, enabled: false })));
@@ -1484,7 +1497,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
 
   /** Очки варианта по проверке ТЗ: выполненные пункты, минус критичные провалы и закрытые лица. */
   const scoreOf = (check: TzCheck | null, reqs: TzRequirement[]) =>
-    check ? check.results.filter((r) => r.ok).length - 3 * failedCritical(check, reqs).length - (check.faceCovered ? 2 : 0) : -100;
+    check ? check.results.filter((r) => r.ok).length - 3 * failedCritical(check, reqs).length - (check.faceCovered ? 2 : 0) - 3 * extraOf(check).length : -100;
 
   const runAuto = async (input: TzRunInput, prepared?: TzUnderstood) => {
     if (isGuest) {
@@ -1560,6 +1573,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       return q.exact ? `Текст «${q.exact}» обязательно на баннере, дословно и без ошибок.` : q.text;
     });
     if (check.faceCovered) fixes.push("Никакой текст, кнопка или плашка не перекрывают лицо персонажа.");
+    if (extraOf(check).length) fixes.push(dropNote(extraOf(check)));
     return fixes;
   };
 
@@ -1602,9 +1616,9 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     logAuto(`Сверяю с ТЗ: ${reqs.length} требований`);
     let check: TzCheck | null = null;
     try {
-      check = await checkByTz(img, reqs);
+      check = await checkByTz(img, reqs, job);
       patchAuto({ check });
-      const bad = check.results.filter((r) => !r.ok).length + (check.faceCovered ? 1 : 0);
+      const bad = check.results.filter((r) => !r.ok).length + (check.faceCovered ? 1 : 0) + extraOf(check).length;
       logAuto(bad ? `Не прошло: ${bad}` : "Всё по ТЗ");
     } catch {
       logAuto("Проверка недоступна — баннер отдаю без неё");
@@ -1667,6 +1681,9 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     setAutoGen(null);
     void (async () => {
       logAuto("Рисую баннер — обычно 30–60 секунд");
+      // После перезагрузки страницы бренд ТЗ ещё не собран.
+      const cur = autoRef.current;
+      if (cur?.job && !tzBrandRef.current) await setTzBrand(cur.job, cur.images ?? []);
       const img = await onGenerate();
       if (!autoRef.current?.job) return;
       if (!img) {
@@ -2098,7 +2115,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                     onChange={setBonusText}
                     placeholder="+200% на первую ставку, Odds Boost 5.0…"
                     maxLength={60}
-                    hint="Если включено и оставить пустым — ИИ сам придумает бонус/коэффициент по теме."
+                    hint="Если включено и оставить пустым — возьмём бонус из описания; выдумывать его ИИ не будет."
                   />
 
                   <div className="rounded-xl border border-border bg-background/40 p-3">
@@ -2315,9 +2332,9 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                   onToggle={setSubheadlineEnabled}
                   value={subheadline}
                   onChange={setSubheadline}
-                  placeholder="Пусто = ИИ сгенерирует 2–3 преимущества"
+                  placeholder="Пусто = строка из описания"
                   maxLength={120}
-                  hint="Если включено и оставить пустым — ИИ сам придумает 2–3 преимущества по теме."
+                  hint="Если включено и оставить пустым — возьмём строку из описания; выдумывать преимущества ИИ не будет."
                 />
               )}
 

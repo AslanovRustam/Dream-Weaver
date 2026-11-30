@@ -4,6 +4,7 @@
 // на креатив и отвечает по правилам (lib/compliance/rules). Бесплатно.
 // Что по картинке не проверить (лицензия, сертификат, таргет) — списком
 // «проверьте сами». Выбор сетей и страны запоминается в браузере.
+import { extraClaims } from "@/lib/offerTruth";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Check, ChevronDown, Info, Loader2, ShieldCheck, X } from "lucide-react";
 
@@ -49,12 +50,15 @@ const VERDICT = {
 export function ComplianceCheck({
   image,
   geoHint,
+  facts,
   defaultOpen = false,
 }: {
   /** Креатив: data URL или публичная ссылка. */
   image: string | null | undefined;
   /** GEO из ТЗ свободным текстом («Германия», «UK») — подставим страну. */
   geoHint?: string | null;
+  /** Задание текстом: обещания с картинки сверяются с ним (lib/offerTruth). */
+  facts?: string;
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -63,6 +67,7 @@ export function ComplianceCheck({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [results, setResults] = useState<ComplianceResult[] | null>(null);
+  const [extra, setExtra] = useState<string[]>([]);
   const [checked, setChecked] = useState<{ networks: ComplianceNetworkId[]; geo: ComplianceGeoId } | null>(null);
 
   // Страна из ТЗ важнее запомненной: креатив делали под неё.
@@ -76,6 +81,7 @@ export function ComplianceCheck({
   // Другой креатив — старый итог к нему не относится.
   useEffect(() => {
     setResults(null);
+    setExtra([]);
     setChecked(null);
     setError(null);
   }, [image]);
@@ -101,11 +107,12 @@ export function ComplianceCheck({
     setError(null);
     savePrefs(networks, geo);
     try {
-      const r = await apiJson<{ results: ComplianceResult[] }>("/api/compliance/check", {
+      const r = await apiJson<{ results: ComplianceResult[]; text?: string }>("/api/compliance/check", {
         method: "POST",
         body: JSON.stringify({ image, networks, geo }),
       });
       setResults(r.results);
+      setExtra(facts ? extraClaims((r.text ?? "").split("|"), facts) : []);
       setChecked({ networks: [...networks], geo });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Проверка недоступна");
@@ -195,6 +202,9 @@ export function ComplianceCheck({
                 })()}
                 {VERDICT[verdict].title}
               </div>
+              {extra.length ? (
+                <p className="text-xs text-amber-400">Обещания, которых нет в вашем задании: {extra.map((x) => `«${x}»`).join(", ")}. Проверьте, что они верны, или перегенерируйте баннер.</p>
+              ) : null}
               {failed.length ? (
                 <ul className="flex flex-col gap-1.5 text-xs">
                   {failed.map((r) => (

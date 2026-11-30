@@ -289,7 +289,7 @@ export function SimpleCampaignPanel({
           {Object.entries(auto.checks ?? {}).map(([k, c]) => {
             const i = Number(k);
             const img = bannerImages[i];
-            if (!c.check.results.some((r) => !r.ok) && !c.check.faceCovered) return null;
+            if (!c.check.results.some((r) => !r.ok) && !c.check.faceCovered && !c.check.extra?.length) return null;
             return (
               <div key={k} className="flex flex-col gap-2">
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">

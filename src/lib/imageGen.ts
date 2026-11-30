@@ -24,6 +24,8 @@ export type GeneratePayload = {
   ad_texts_enabled: boolean;
   person_enabled: boolean;
   person_gender: "female" | "male" | null;
+  /** По ТЗ: люди и персонажи — только те, что в описании; от себя никого. */
+  person_from_brief?: boolean;
   brand_name?: string;
   brand_logo?: string;
   /** Логотип, который код поставил на мастер: место и пиксели под ним. */
@@ -214,6 +216,7 @@ export function bannerRequestBody(payload: GeneratePayload): Record<string, unkn
     ad_texts_enabled: payload.ad_texts_enabled,
     person_enabled: payload.person_enabled,
     person_gender: payload.person_gender,
+    person_from_brief: !!payload.person_from_brief,
     brand_name: payload.brand_name || "",
     brand_logo: payload.brand_logo || "",
     brand_logo_decor: !!payload.brand_logo_decor,

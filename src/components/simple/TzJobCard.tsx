@@ -118,6 +118,11 @@ export function TzJobCard({
               );
             })}
           </ul>
+          {check?.extra?.map((x) => (
+            <p key={x} className="mt-1 text-xs text-destructive">
+              Обещание, которого нет в ТЗ: «{x}».
+            </p>
+          ))}
           {check?.faceCovered ? <p className="mt-1 text-xs text-destructive">Надпись или кнопка закрывает лицо персонажа.</p> : null}
         </div>
       ) : null}

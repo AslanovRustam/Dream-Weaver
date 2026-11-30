@@ -1,6 +1,7 @@
 // POST /api/tz/check — проверка готового креатива по списку требований ТЗ.
-// Body: { image: data URL | https, requirements: [{id, text, exact?}] }
-// Response: { results: [{id, ok, note}], faceCovered: boolean }
+// Body: { image: data URL | https, requirements: [{id, text, exact?}], facts?: string }
+// Response: { results: [{id, ok, note}], faceCovered: boolean, extra: string[] }
+// extra — обещания с картинки (числа, условия), которых нет в ТЗ (facts): lib/offerTruth.
 // Модель смотрит на картинку и по каждому пункту отвечает «выполнено / нет» с
 // причиной; тексты сверяются с точной строкой. Кредиты не списываются.
 import { authErrorResponse, requireUser } from "@/lib/auth-server";
@@ -8,6 +9,7 @@ import { assertImageDataUrl, rateLimitResponse, rejectLargeBody } from "@/lib/re
 import { safeFetchImage } from "@/lib/safe-fetch";
 import { extractUsage, recordUsage } from "@/lib/usage";
 import { llmJson } from "@/lib/llm";
+import { extraClaims } from "@/lib/offerTruth";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -20,8 +22,9 @@ const SYSTEM = [
   "For EACH requirement decide ok true/false by looking at the image. For a requirement with an exact text: ok only if that text is clearly visible on the banner and spelled correctly (case differences are fine; missing, extra or wrong letters or numbers are NOT).",
   "Requirements that cannot be judged from one image (resizes, other formats, delivery) → ok true with note «не проверяется по картинке».",
   "Also report faceCovered: true if any text, button or badge overlaps a character's face.",
+  "texts: every line of advertising lettering on the banner exactly as drawn, one string per line or block, small print included (not text printed on props, reels, cards or clothes).",
   "note: a short Russian reason (what is wrong, or what you saw).",
-  'Return STRICT JSON {"results":[{"id":string,"ok":boolean,"note":string}],"faceCovered":boolean}.',
+  'Return STRICT JSON {"results":[{"id":string,"ok":boolean,"note":string}],"faceCovered":boolean,"texts":string[]}.',
 ].join("\n");
 
 export async function POST(request: Request) {
@@ -35,7 +38,7 @@ export async function POST(request: Request) {
   if (rl) return rl;
   const big = rejectLargeBody(request, 14 * 1024 * 1024);
   if (big) return big;
-  let body: { image?: string; requirements?: unknown };
+  let body: { image?: string; requirements?: unknown; facts?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -62,7 +65,8 @@ export async function POST(request: Request) {
       text: String(r.text).slice(0, 240),
       exact: typeof r.exact === "string" ? r.exact.slice(0, 160) : undefined,
     }));
-  if (!reqs.length) return Response.json({ results: [], faceCovered: false });
+  const facts = typeof body.facts === "string" ? body.facts.slice(0, 8000) : "";
+  if (!reqs.length && !facts) return Response.json({ results: [], faceCovered: false, extra: [] });
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return Response.json({ error: "OPENAI_API_KEY not configured" }, { status: 500 });
   try {
@@ -81,12 +85,14 @@ export async function POST(request: Request) {
     const j = r.json as {
       results?: { id?: unknown; ok?: unknown; note?: unknown }[];
       faceCovered?: unknown;
+      texts?: unknown;
     };
     const known = new Set(reqs.map((r) => r.id));
     const results = (j.results ?? [])
       .filter((r) => known.has(String(r.id)))
       .map((r) => ({ id: String(r.id), ok: r.ok === true, note: String(r.note ?? "").slice(0, 200) }));
-    return Response.json({ results, faceCovered: j.faceCovered === true });
+    const texts = (Array.isArray(j.texts) ? j.texts : []).filter((t): t is string => typeof t === "string").map((t) => t.slice(0, 160));
+    return Response.json({ results, faceCovered: j.faceCovered === true, extra: extraClaims(texts, facts).slice(0, 6) });
   } catch {
     return Response.json({ error: "Проверка недоступна" }, { status: 502 });
   }

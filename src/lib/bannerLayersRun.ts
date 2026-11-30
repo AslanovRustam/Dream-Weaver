@@ -22,6 +22,7 @@ import { slotsFromPixels } from "./textSlots";
 import { logoPiece, stripLogo } from "./logoCanvas";
 import type { LogoLayer } from "./logoLayer";
 import { cutMaster, hintsFromSlots } from "./masterCut";
+import { briefFacts, unsupported } from "./offerTruth";
 import { sheetTokens, type ArtPiece, type ArtRole } from "./textArt";
 import { apiFetch } from "./api-client";
 import { extractMasterDetails, generateImage, type GeneratePayload } from "./imageGen";
@@ -117,6 +118,22 @@ function textsFromRead(base: GeneratePayload, r: MasterRead): BannerTexts {
     }
   }
   return cleanTexts({ ...t, layout: slotsFromRead(r) });
+}
+
+/** Доп-строки с мастера, обещающие то, чего нет в задании, на ресайзы не переносим. Заголовок и оффер — как на принятом мастере. */
+function honest(t: BannerTexts, base: GeneratePayload): BannerTexts {
+  const facts = briefFacts(base);
+  const ok = (s: string) => !unsupported(s, facts).length;
+  const list = (xs?: string[]) => xs?.filter(ok);
+  return {
+    ...t,
+    note: t.note && ok(t.note) ? t.note : undefined,
+    sub: t.sub && ok(t.sub) ? t.sub : "",
+    tagline: t.tagline && ok(t.tagline) ? t.tagline : undefined,
+    row: list(t.row),
+    sideL: list(t.sideL),
+    sideR: list(t.sideR),
+  };
 }
 
 async function bannerTexts(base: GeneratePayload, master: string, read?: MasterRead | null): Promise<BannerTexts> {
@@ -314,12 +331,14 @@ function masterArt(ctx: LayeredCtx) {
       if (saved?.texts && saved.art?.length)
         return {
           // Карточки, собранные раньше, хранят оффер с повторами.
-          texts: cleanTexts(saved.texts),
+          texts: honest(cleanTexts(saved.texts), ctx.base),
           accent: saved.accent ?? "#f5b324",
           art: saved.art.map(({ src, ...p }) => ({ ...p, src })),
         };
       const [texts, accent] = await Promise.all([
-        masterRead(ctx).then((r) => bannerTexts(ctx.base, ctx.master, r)),
+        masterRead(ctx)
+          .then((r) => bannerTexts(ctx.base, ctx.master, r))
+          .then((t) => honest(t, ctx.base)),
         paletteFromImage(ctx.master)
           .then(accentFromPalette)
           .catch(() => "#f5b324"),

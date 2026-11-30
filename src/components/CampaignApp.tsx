@@ -5,6 +5,7 @@
 // справа превью каждой части (собираются в браузере). «Скачать всё» — ZIP
 // с готовыми файлами, «Открыть в редакторе» — черновик нужного редактора
 // с брифом внутри, чтобы довести руками и ИИ-графикой в стиле рефа.
+import { dropNote } from "@/lib/offerTruth";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -54,6 +55,7 @@ import {
   saveAutoSnapshot,
   understandTz,
   withClarifications,
+  extraOf,
   type TzCheck,
   type TzRequirement,
   type TzRunInput,
@@ -542,13 +544,27 @@ export function CampaignApp() {
   const luckySteps = (bgOnly = false): AssetStep[] => (roll ? stepsFor(roll, { ...parts, playable: doPlayable }, briefBannerSpecs(b), bgOnly) : []);
   /** Баннер в той же теме — генератором баннеров; попадает и в «Мои проекты» как обычный баннер. */
   /** Баннер из простого режима — со своим шаблоном, подзаголовком и кнопкой из ТЗ. */
-  const bannerPayload = (theme: string, spec: SimpleBannerSpec): GeneratePayload =>
-    ({
-      ...luckyBannerPayload(full, theme, spec),
+  const bannerPayload = (theme: string, spec: SimpleBannerSpec): GeneratePayload => {
+    const base = luckyBannerPayload(full, theme, spec);
+    return {
+      ...base,
+      ...(spec.texts !== undefined ? { prompt: `${base.prompt}\n\n${spec.texts}` } : {}),
       ...(spec.presetId && PRESETS.some((pr) => pr.id === spec.presetId) ? { preset_id: spec.presetId } : {}),
       ...(spec.sub ? { subheadline_text: spec.sub, subheadline_enabled: true } : {}),
       ...(spec.cta ? { button_text: spec.cta } : {}),
-    }) as GeneratePayload;
+      // Простой режим: тексты баннера — только из ТЗ, чего в нём нет, того на баннере нет.
+      ...(spec.texts !== undefined
+        ? {
+            person_enabled: true,
+            person_from_brief: true,
+            banner_text: spec.text || (full.offer.length <= 50 ? full.offer : ""),
+            banner_text_enabled: !!(spec.text || (full.offer && full.offer.length <= 50)),
+            button_text: spec.cta ?? "",
+            button_text_enabled: !!spec.cta,
+          }
+        : {}),
+    } as GeneratePayload;
+  };
   const bannerStep = (theme: string, spec: SimpleBannerSpec, i: number, asBanner = parts.banner): AssetStep => {
     const payload = bannerPayload(theme, spec);
     const key = i === 0 ? "banner" : `banner-${i}`;
@@ -778,6 +794,7 @@ export function CampaignApp() {
       return q?.exact ? `Текст «${q.exact}» обязательно на баннере, дословно и без ошибок.` : (q?.text ?? r.note);
     });
     if (check.faceCovered) out.push("Никакой текст, кнопка или плашка не перекрывают лицо персонажа.");
+    if (extraOf(check).length) out.push(dropNote(extraOf(check)));
     return out.filter(Boolean).join(" ");
   };
   /** Перерисовать баннер №i с исправлениями (шапку письма не трогаем — она без текстов). */
@@ -807,16 +824,16 @@ export function CampaignApp() {
         const reqs = reqsFor(i);
         if (!img || !reqs.length) continue;
         addLog(`Проверяю по ТЗ: ${specs[i].name}`);
-        let check = await checkByTz(img, reqs).catch(() => null);
+        let check = await checkByTz(img, reqs, job).catch(() => null);
         if (!check) continue;
         let fixed = false;
-        if (failedCritical(check, reqs).length || check.faceCovered) {
+        if (failedCritical(check, reqs).length || check.faceCovered || extraOf(check).length) {
           patchAuto({ phase: "fixing" });
           addLog(`Исправляю «${specs[i].name}» — ${BANNER_PRICE_CREDITS} кр.`);
           const img2 = await regenBanner(i, fixesFor(check, reqs, false)).catch(() => "");
           if (img2) {
             fixed = true;
-            check = (await checkByTz(img2, reqs).catch(() => null)) ?? check;
+            check = (await checkByTz(img2, reqs, job).catch(() => null)) ?? check;
           }
           patchAuto({ phase: "checking" });
         }
@@ -839,7 +856,7 @@ export function CampaignApp() {
     patchCheck(i, { busy: true });
     try {
       const img = await regenBanner(i, fixesFor(c.check, reqs, true));
-      const check = (await checkByTz(img, reqs).catch(() => null)) ?? c.check;
+      const check = (await checkByTz(img, reqs, autoRef.current?.u?.job).catch(() => null)) ?? c.check;
       patchCheck(i, { check, fixed: true, busy: false });
     } catch (e) {
       patchCheck(i, { busy: false });

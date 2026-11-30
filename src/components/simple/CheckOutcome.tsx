@@ -27,7 +27,8 @@ export function CheckOutcome({
   onAccept: () => void;
 }) {
   const failed = check.results.filter((r) => !r.ok);
-  if (!failed.length && !check.faceCovered) return null;
+  const extra = check.extra ?? [];
+  if (!failed.length && !check.faceCovered && !extra.length) return null;
   if (accepted)
     return (
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -47,6 +48,9 @@ export function CheckOutcome({
           </li>
         ))}
         {check.faceCovered ? <li>Надпись или кнопка закрывает лицо персонажа</li> : null}
+        {extra.map((x) => (
+          <li key={x}>Обещание, которого нет в ТЗ: «{x}»</li>
+        ))}
       </ul>
       <div className="flex flex-wrap gap-2">
         <button

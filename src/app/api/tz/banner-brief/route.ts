@@ -3,6 +3,8 @@
 // Body: { job: TzJob, banner: TzBanner, template: {name, description, prompt} }
 // Response: { prompt, bannerText, buttonText, ideas }
 import { authErrorResponse, requireUser } from "@/lib/auth-server";
+import { humanizeOffer } from "@/lib/offerText";
+import { textsLine, tzTexts } from "@/lib/offerTruth";
 import { enhanceBannerBrief, TZ_BRIEF_MODEL } from "@/lib/bannerTz";
 import { rateLimitResponse, rejectLargeBody } from "@/lib/request-guard";
 import { extractUsage, recordUsage } from "@/lib/usage";
@@ -36,13 +38,30 @@ export async function POST(request: Request) {
   const brand = (job.brand ?? {}) as Record<string, unknown>;
   const images = Array.isArray(job.images) ? (job.images as Record<string, unknown>[]) : [];
   const palette = Array.isArray(style.palette) ? (style.palette as unknown[]).filter((x) => typeof x === "string").join(", ") : "";
+  const list = (v: unknown) => (Array.isArray(v) ? v : []);
+  const texts = tzTexts(
+    {
+      language: str(job.language, 8),
+      offer: str(job.offer, 200),
+      conditions: list(job.conditions).slice(0, 6).map((x) => str(x, 120)),
+      requirements: list(job.requirements)
+        .slice(0, 30)
+        .map((r) => ({ id: str(r?.id, 8), kind: str(r?.kind, 12), exact: str(r?.exact, 160) })),
+    },
+    {
+      headline: str(b.headline, 60),
+      sub: str(b.sub, 80),
+      cta: str(b.cta, 28),
+      requirementIds: list(b.requirementIds).filter((x): x is string => typeof x === "string"),
+    },
+  );
   const legal = Array.isArray(job.legal) ? (job.legal as unknown[]).filter((x) => typeof x === "string").join(" / ") : "";
   // Арт-директору идёт уже понятое ТЗ, а не сырой текст: ему не надо гадать.
   const brief = [
     `Задача: ${str(job.summary, 600)}`,
     `Баннер: ${str(b.name, 80)}, формат ${str(b.aspect, 8)}.`,
     `Оффер (дословно): ${str(job.offer, 200) || "—"}`,
-    `Заголовок на баннере: «${str(b.headline, 60)}»${str(b.sub, 80) ? `; вторая строка: «${str(b.sub, 80)}»` : ""}; кнопка: «${str(b.cta, 28)}».`,
+    textsLine(texts),
     `Язык текстов: ${str(job.language, 8)}. Гео: ${str(job.geo, 80)}. Аудитория: ${str(job.audience, 160)}.`,
     `Бренд: ${str(brand.name, 60) || "—"}.`,
     `Визуал: ${str(b.visual, 900)}`,
@@ -67,10 +86,12 @@ export async function POST(request: Request) {
   if (usage)
     await recordUsage(user.id, { model: TZ_BRIEF_MODEL, feature: "tz-banner-brief", type: "llm", ...extractUsage(usage, TZ_BRIEF_MODEL) });
   if (!result) return Response.json({ error: "Не удалось подготовить описание баннера" }, { status: 502 });
-  // Тексты из задания главнее придуманных арт-директором: они из ТЗ.
+  // Тексты — только из задания. Заголовка нет — им становится короткий оффер.
+  const offer = humanizeOffer(str(job.offer, 200), str(job.language, 8) || "ru");
   return Response.json({
     ...result,
-    bannerText: str(b.headline, 60) || result.bannerText,
-    buttonText: str(b.cta, 28) || result.buttonText,
+    prompt: `${result.prompt}\n\n${textsLine(texts)}`,
+    bannerText: str(b.headline, 60) || (texts.includes(offer) && offer.length <= 50 ? offer : ""),
+    buttonText: str(b.cta, 28),
   });
 }

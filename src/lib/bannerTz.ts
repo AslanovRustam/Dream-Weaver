@@ -10,6 +10,7 @@
 // Серверный модуль: вызывается из /api/parse-brief для product: "banner".
 
 import { OFFER_RULE } from "./offerText";
+import { dropInventedFigures, TRUTH_RULE } from "./offerTruth";
 import { llmJson } from "./llm";
 
 /** Модель арт-директора баннера (провайдер — по названию, lib/llm). */
@@ -34,8 +35,11 @@ const SYSTEM = [
   "- Upgrade it: one dominant hero visual (what exactly, how it is lit, what makes it feel premium), depth layers (foreground / mid / background), lighting (rim light, glow, volumetric rays), materials and textures, motion and energy (particles, bursts, sparkles), a clear 2–3 colour palette with an accent for the CTA.",
   "- Concrete and visual, no marketing fluff, no camera jargon overload. No real third-party brands unless the brief names them.",
   `- ${OFFER_RULE}`,
+  `- ${TRUTH_RULE} Offers and numbers in the TEMPLATE are samples — never carry them over.`,
+  "- Texts on the banner come only from the brief: keep all of them, conditions included, and describe no other lettering.",
+  "- People and characters: only those the brief names or describes. Never add the TEMPLATE's model, presenter or player; without people in the brief the hero is an object or the game itself.",
   "Write the description in the language of the brief (usually Russian), 70–140 words, as one flowing paragraph the image model can follow.",
-  'Return STRICT JSON {"prompt": string, "bannerText": string (headline on the banner, <=50 chars, from the brief if given), "buttonText": string (<=24 chars), "ideas": string[] (3-5 short Russian bullets: what you upgraded vs the brief)}.',
+  'Return STRICT JSON {"prompt": string, "bannerText": string (headline on the banner, <=50 chars, verbatim from the brief; "" if the brief gives none — write one ONLY if the brief explicitly asks you to come up with texts), "buttonText": string (<=24 chars, same rule), "ideas": string[] (3-5 short Russian bullets: what you upgraded vs the brief)}.',
 ].join("\n");
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -64,7 +68,7 @@ export async function enhanceBannerBrief(
   const data = { usage: r.usage };
   try {
     const j = r.json;
-    const prompt = str(j.prompt, 1600);
+    const prompt = dropInventedFigures(str(j.prompt, 1600), brief);
     if (!prompt) return { result: null, usage: data };
     return {
       result: {

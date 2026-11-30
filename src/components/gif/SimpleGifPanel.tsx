@@ -5,6 +5,7 @@
 // какие размеры и какое движение. Здесь — один поток сверху вниз: ввод → ход
 // работы → план (если нужен) или «Как я понял ТЗ» → итог проверки → правка и
 // «что дальше». Оркестровка — в GifGenApp.
+import { tzFacts } from "@/lib/offerTruth";
 import { ImagePlay } from "lucide-react";
 
 import { AutoSteps } from "@/components/simple/AutoSteps";
@@ -312,7 +313,7 @@ export function SimpleGifPanel({
               examples={generated ? ["Фон темнее", "Крупнее оффер", "Другой персонаж"] : ["По кадрам", "Только блик", "Добавь 728×90"]}
             />
           </div>
-          {auto.source?.image ? <ComplianceCheck image={auto.source.image} geoHint={u.job.geo} /> : null}
+          {auto.source?.image ? <ComplianceCheck image={auto.source.image} geoHint={u.job.geo} facts={tzFacts(u.job)} /> : null}
           {auto.input ? <NextTools from="gif" understood={u} input={auto.input} image={auto.source?.image} /> : null}
         </div>
       ) : null}
