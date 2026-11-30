@@ -2,10 +2,12 @@
 // лиц персонажей (людей, маскотов, животных). Лица — жёсткое правило раскладки: на них
 // не кладётся ни текст, ни кнопка, ни декор.
 //
+// mode: "heads" — только рамки голов, по сетке (подложка без надписей).
 // Body: { image: data:image/… | https://… }
 // Response: { texts: {text, role, box:[x,y,w,h]}[], faces: [x,y,w,h][] } — доли кадра 0..1.
 // Кредиты не списываются (центы); лимит — на пользователя.
 import { authErrorResponse, requireUser } from "@/lib/auth-server";
+import { findHeads } from "@/lib/headGrid";
 import { assertImageDataUrl, rateLimitResponse, rejectLargeBody } from "@/lib/request-guard";
 import { safeFetchImage } from "@/lib/safe-fetch";
 import { extractUsage, recordUsage } from "@/lib/usage";
@@ -48,7 +50,7 @@ export async function POST(request: Request) {
   if (rl) return rl;
   const big = rejectLargeBody(request, 12 * 1024 * 1024);
   if (big) return big;
-  let body: { image?: string };
+  let body: { image?: string; mode?: string };
   try {
     body = await request.json();
   } catch {
@@ -67,6 +69,13 @@ export async function POST(request: Request) {
   if (bad) return bad;
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return Response.json({ error: "OPENAI_API_KEY not configured" }, { status: 500 });
+
+  // Только головы героев на подложке без надписей — по сетке: точнее рамок «на глаз».
+  if (body.mode === "heads") {
+    const faces = await findHeads(Buffer.from(image.slice(image.indexOf(",") + 1), "base64"), apiKey, user.id);
+    if (!faces) return Response.json({ error: "Разметка недоступна" }, { status: 502 });
+    return Response.json({ texts: [], faces });
+  }
 
   try {
     const res = await fetch("https://api.openai.com/v1/chat/completions", {

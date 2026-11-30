@@ -21,7 +21,7 @@ const SYSTEM = [
 ].join("\n");
 
 // Номер рамки — отрезками, а не шрифтом: в контейнере шрифтов может не быть.
-const SEG = ["", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg"];
+const SEG = ["abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg", "abcdfg"];
 const LINES: Record<string, [number, number, number, number]> = {
   a: [0, 0, 1, 0],
   b: [1, 0, 1, 1],
@@ -31,7 +31,7 @@ const LINES: Record<string, [number, number, number, number]> = {
   f: [0, 0, 0, 1],
   g: [0, 1, 1, 1],
 };
-const digit = (n: number, x: number, y: number, s: number) =>
+export const digit = (n: number, x: number, y: number, s: number) =>
   [...SEG[n]]
     .map((k) => {
       const [x0, y0, x1, y1] = LINES[k];

@@ -24,7 +24,7 @@ import { apiFetch } from "@/lib/api-client";
 import { buildEmailHtml, emailFileName } from "@/lib/emailExport";
 import { simulateDarkClient } from "@/lib/emailDarkMode";
 import { HERO_ASPECT_RATIO, HERO_MAX_BYTES, HERO_RETINA_WIDTH, measureDataUrl } from "@/lib/emailHeroRules";
-import { compressImage, rasterizeSvg } from "@/lib/imageCompress";
+import { compressImage, prepareLogo } from "@/lib/imageCompress";
 import { composeHeroWithLogo } from "@/lib/emailHeroCompose";
 import { buildPalette } from "@/lib/emailPalette";
 import { downloadText } from "@/lib/download";
@@ -458,9 +458,15 @@ export function EmailGenApp() {
   const onLogoFile = (file: File | null) => {
     if (!file) return;
     const reader = new FileReader();
-    // SVG генератор картинок не принимает, поэтому переводим его в PNG сразу
-    // при загрузке — иначе «Референс» падал бы с ошибкой про формат файла.
-    reader.onload = () => void rasterizeSvg(String(reader.result)).then((url) => set("logo", url));
+    // Знак в PNG без полей и ровного фона — так он ложится и на баннер, и в письмо.
+    reader.onload = () => {
+      let src = String(reader.result);
+      // Windows без записи о .svg отдаёт файл без типа.
+      if (file.name.toLowerCase().endsWith(".svg")) src = src.replace(/^data:[^;,]*/, "data:image/svg+xml");
+      prepareLogo(src)
+        .then((url) => set("logo", url))
+        .catch(() => toast.error("Не удалось прочитать картинку"));
+    };
     reader.readAsDataURL(file);
   };
 
@@ -625,13 +631,13 @@ export function EmailGenApp() {
     say(`Пишу письмо: шаблон «${templateOf(plan).name}»${plan.subject ? `, тема «${plan.subject}»` : ""}`);
 
     let d = draftFromTz(u, plan);
-    if (d.logo) d = { ...d, logo: await rasterizeSvg(d.logo) };
+    if (d.logo) d = { ...d, logo: await prepareLogo(d.logo).catch(() => d.logo) };
     else if (u.job.brand.site) {
       // Лого в ТЗ нет, но есть сайт бренда — лого и цвет берём с сайта.
       say(`Беру лого и цвет с сайта ${u.job.brand.site}`);
       try {
         const r = await lookupBrand(u.job.brand.site);
-        if (r.logo_data_url) d = { ...d, logo: await rasterizeSvg(r.logo_data_url), brandMode: "logo" };
+        if (r.logo_data_url) d = { ...d, logo: await prepareLogo(r.logo_data_url).catch(() => r.logo_data_url), brandMode: "logo" };
         if (!d.brand && r.brand_name) d = { ...d, brand: r.brand_name };
         if (!plan.accent && !u.job.brand.colors.length && /^#[0-9a-f]{6}$/i.test(r.accent_color_hex)) d = { ...d, accent: r.accent_color_hex };
       } catch {
@@ -1124,7 +1130,7 @@ export function EmailGenApp() {
               </div>
               <p className="mt-1.5 ds-caption">
                 {draft.logoMode === "reference"
-                  ? "ИИ впишет лого в картинку сам."
+                  ? "Лого встанет на картинку из файла, без перерисовки — место подберётся само."
                   : "Лого ляжет медальоном на верхнюю кромку баннера — форма не пострадает."}
               </p>
             </div>

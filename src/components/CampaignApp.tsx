@@ -495,7 +495,7 @@ export function CampaignApp() {
     try {
       // Баннер ужимаем до 1536 px по ширине: запросу хватает, а тело — в разы меньше.
       const src = await shrinkPng(banner, 1536).catch(() => banner);
-      // Лого бренда — вторым референсом: в шапке оно остаётся, тексты — нет.
+      // Лого бренда сервер ставит из файла; тексты баннера из шапки уходят.
       const logo = b.logo ? { logoBase64: b.logo, logoMode: "reference" } : {};
       const res = await apiFetch("/api/generate-email-hero", { method: "POST", json: { textlessOf: src, aspectRatio: "16:9", feature: "email-hero", brand: b.brand, ...logo } });
       const data = (await res.json().catch(() => ({}))) as { imageUrl?: string; error?: string };
@@ -1106,9 +1106,12 @@ export function CampaignApp() {
     }
   };
   const pickLogo = async (file: File | undefined) => {
-    if (!file || !file.type.startsWith("image/")) return;
+    // Windows без записи о .svg отдаёт файл без типа.
+    const svg = !!file && /\.svg$/i.test(file.name);
+    if (!file || !(svg || file.type.startsWith("image/"))) return;
     try {
-      set("logo", await prepareLogo(await readFile(file)));
+      const src = await readFile(file);
+      set("logo", await prepareLogo(svg ? src.replace(/^data:[^;,]*/, "data:image/svg+xml") : src));
     } catch {
       toast.error("Не удалось прочитать картинку");
     }
@@ -1127,7 +1130,9 @@ export function CampaignApp() {
         window.localStorage.setItem("dw_hub_prompt", s.prompt);
         if (b.brand.trim()) window.localStorage.setItem("brand_name", b.brand.trim());
         if (b.logo) window.localStorage.setItem("brand_logo", b.logo);
-        router.push(`/banner?preset=${s.preset}`);
+        // При мягком переходе адрес меняется позже первой отрисовки — шаблон передаём и ключом.
+        window.localStorage.setItem("dw_preset_layers", s.preset);
+        router.push(`/banner-layers?preset=${s.preset}`);
         return;
       }
       const { writes, route } = briefEditorDraft(full, part);
@@ -1402,7 +1407,7 @@ export function CampaignApp() {
                 <button type="button" onClick={() => logoInput.current?.click()} className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-lg border border-border bg-elevated" aria-label="Загрузить лого">
                   {b.logo ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={b.logo} alt="" className="h-full w-full object-contain" />
+                    <img src={b.logo} alt="" className="logo-tile h-full w-full object-contain p-0.5" />
                   ) : (
                     <Upload className="h-4 w-4 text-muted-foreground" />
                   )}
@@ -1412,7 +1417,7 @@ export function CampaignApp() {
                     <Trash2 className="h-4 w-4" />
                   </button>
                 ) : null}
-                <input ref={logoInput} type="file" accept="image/*" className="hidden" onChange={(e) => void pickLogo(e.target.files?.[0])} />
+                <input ref={logoInput} type="file" accept="image/*,.svg" className="hidden" onChange={(e) => void pickLogo(e.target.files?.[0])} />
               </div>
             </div>
           </div>

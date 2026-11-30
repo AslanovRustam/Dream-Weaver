@@ -90,7 +90,7 @@ export function SettingsDrawer({
     const reader = new FileReader();
     reader.onload = () => {
       let src = String(reader.result);
-      if (/.svg$/i.test(file.name)) src = src.replace(/^data:[^;,]*/, "data:image/svg+xml");
+      if (/\.svg$/i.test(file.name)) src = src.replace(/^data:[^;,]*/, "data:image/svg+xml");
       prepareLogo(src)
         .then(saveBrandLogo)
         .catch(() => alert("Не удалось обработать изображение. Попробуйте другой файл."));
@@ -151,7 +151,7 @@ export function SettingsDrawer({
                 <img
                   src={brandLogo}
                   alt="brand logo"
-                  className="h-12 w-12 rounded-md border border-border bg-white object-contain p-1"
+                  className="h-12 w-12 rounded-md border border-border logo-tile object-contain p-1"
                 />
               ) : (
                 <div className="flex h-12 w-12 items-center justify-center rounded-md border border-dashed border-border ds-micro text-foreground/40">

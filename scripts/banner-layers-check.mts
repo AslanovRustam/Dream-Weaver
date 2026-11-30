@@ -8,8 +8,9 @@
 // оффер виден. Сама отрисовка на canvas — в браузере, тут не нужна.
 
 import { BANNER_SIZE_GROUPS } from "../src/lib/bannerSizes";
-import { bandsFromAlpha, sameWord, sheetTokens } from "../src/lib/textArt";
-import { wrapUnits, compactOffer, gifKind, layerKind, layoutBanner, bannerSlides, type Box, type Measure, type Op } from "../src/lib/bannerLayers";
+import { softenHeroCuts } from "../src/lib/heroEdge";
+import { bandsFromAlpha, dropCrumbs, sameWord, sheetTokens } from "../src/lib/textArt";
+import { cleanTexts, offerRows, PLATES, plateForm, wrapUnits, compactOffer, gifKind, layerKind, layoutBanner, bannerSlides, type BannerTexts, type Box, type Measure, type Op } from "../src/lib/bannerLayers";
 
 // Оценка ширины: Unbounded 900 широкий (~0.78 em на знак в верхнем регистре), Manrope 800 — ~0.6 em.
 const measure: Measure = (t, f) => {
@@ -22,6 +23,8 @@ const TEXTS = [
   { headline: "Крути колесо", offer: "+200% и 500 FS", cta: "Играть" },
   { headline: "Крути колесо удачи и забирай приветственный бонус", offer: "+200% до 50 000 ₽ и 500 фриспинов", cta: "Забрать бонус" },
   { headline: "", offer: "Фрибет 500 ₽", cta: "Сделать ставку" },
+  // Оффер мастера, склеенный из четырёх надписей, — после чистки.
+  cleanTexts({ headline: "WELCOME BONUS", offer: "150% UP TO 500 EUR 150% bonus on first deposit 500 maximum bonus available", cta: "Play" }),
 ];
 
 const sizes = BANNER_SIZE_GROUPS.flatMap((g) => g.sizes).filter((s) => layerKind(s.w, s.h));
@@ -83,7 +86,11 @@ for (const s of [...sizes, ...gifSizes]) {
       const hb = (ops.find((o) => o.kind === "hero") as Extract<Op, { kind: "hero" }> | undefined)?.box;
       ok(!!hb, `${name}: нет персонажа`);
       if (!hb) continue;
-      ok(inside(hb, s.w, s.h), `${name}: персонаж за краем`);
+      // Крупный персонаж может уйти за край плечом или низом — но не лицом (верх рамки).
+      const face = { x: hb.x + hb.w * 0.25, y: hb.y, w: hb.w * 0.45, h: hb.h * 0.4 };
+      ok(inside(kind === "strip" ? hb : face, s.w, s.h), `${name}: персонаж за краем`);
+      const bb = ops.find((o) => o.kind === "button") as Extract<Op, { kind: "button" }>;
+      ok(!overlap(bb.box, face), `${name}: кнопка на лице`);
       ok(hb.h >= s.h * (kind === "strip" ? 0.55 : 0.28) || hb.w >= s.w * 0.28, `${name}: персонаж мелкий ${hb.w}×${hb.h}`);
       const txt = ops.filter((o): o is Extract<Op, { kind: "text" }> => o.kind === "text" && !o.noArt);
       ok(txt.length > 0, `${name}: нет текста`);
@@ -95,6 +102,68 @@ for (const s of [...sizes, ...gifSizes]) {
         else ok(!overlap(tb, { x: hb.x, y: hb.y + hb.h * 0.25, w: hb.w, h: hb.h * 0.75 }), `${name}: «${t.text}» закрывает персонажа`);
       }
     }
+}
+
+// Иерархия и композиция: число крупнее заголовка, кнопка не больше текста, лица чистые.
+for (const s of [...sizes, ...gifSizes]) {
+  const kind = gifKind(s.w, s.h);
+  const form = plateForm(kind);
+  const P = PLATES[form];
+  const faces: Record<string, { x: number; y: number; w: number; h: number }> = {
+    square: { x: 0.4, y: 0.28, w: 0.2, h: 0.29 },
+    portrait: { x: 0.45, y: 0.36, w: 0.21, h: 0.2 },
+    tower: { x: 0.43, y: 0.47, w: 0.28, h: 0.16 },
+    landscape: { x: 0.64, y: 0.1, w: 0.17, h: 0.38 },
+  };
+  for (const [ti, texts] of TEXTS.entries())
+    for (const ctaArt of [null, { w: 683, h: 199 }])
+      for (const hero of [null, { w: 1024, h: 1436 }]) {
+        const name = `${s.w}×${s.h} (${kind}) тексты#${ti} композиция${hero ? " +персонаж" : ""}${ctaArt ? " +кнопка-ассет" : ""}`;
+        const f = faces[form];
+        const ops = layoutBanner(s.w, s.h, kind, { texts, accent: "#f5b324", logo: { w: 1000, h: 240 }, ctaArt, hero, plateSize: hero ? undefined : P, plateFaces: !hero && f ? [f] : undefined }, measure);
+        const txt = ops.filter((o): o is Extract<Op, { kind: "text" }> => o.kind === "text" && !o.noArt);
+        const btn = ops.find((o) => o.kind === "button") as Extract<Op, { kind: "button" }>;
+        const logo = ops.find((o) => o.kind === "logo") as Extract<Op, { kind: "logo" }> | undefined;
+        ok(txt.length > 0, `${name}: нет текста`);
+        const num = Math.max(0, ...txt.filter((t) => t.color === "#f5b324").map((t) => t.size));
+        const rest = Math.max(0, ...txt.filter((t) => t.color !== "#f5b324").map((t) => t.size));
+        ok(num >= rest, `${name}: оффер ${num} мельче заголовка ${rest}`);
+        ok(txt.every((t) => !/^[€$£₽+]$/.test(t.text.trim())), `${name}: одинокий знак строкой`);
+        ok(btn.box.w * btn.box.h <= s.w * s.h * 0.16, `${name}: кнопка огромная ${btn.box.w}×${btn.box.h}`);
+        if (kind !== "strip") {
+          ok(btn.box.h <= s.h * 0.2, `${name}: кнопка высокая ${btn.box.h}`);
+          ok(num >= Math.min(btn.box.h * 0.5, s.h * 0.05), `${name}: оффер ${num} рядом с кнопкой ${btn.box.h}`);
+        }
+        if (logo) for (const t of txt) ok(!overlap(textBox(t), logo.box), `${name}: «${t.text}» на лого`);
+        if (logo) ok(!overlap(logo.box, btn.box), `${name}: лого на кнопке`);
+        if (!hero && f && kind !== "strip") {
+          const plate = ops[0] as Extract<Op, { kind: "plate" }>;
+          const sc = Math.max(s.w / P.w, s.h / P.h);
+          const fb = { x: (s.w - P.w * sc) / 2 + (plate.shift?.x ?? 0) + f.x * P.w * sc, y: (s.h - P.h * sc) / 2 + (plate.shift?.y ?? 0) + f.y * P.h * sc, w: f.w * P.w * sc, h: f.h * P.h * sc };
+          for (const t of txt) ok(!overlap(textBox(t), fb), `${name}: «${t.text}» на лице`);
+          ok(!overlap(btn.box, fb), `${name}: кнопка на лице`);
+          if (logo) ok(!overlap(logo.box, fb), `${name}: лого на лице`);
+        }
+        if (ti === 3 && kind !== "strip") ok(txt.some((t) => /WELCOME/.test(t.text)) && txt.some((t) => /150%/.test(t.text)) && txt.some((t) => /500/.test(t.text)), `${name}: потеряли текст: ${txt.map((t) => t.text).join(" / ")}`);
+        ok(txt.filter((t) => /150%/.test(t.text)).length <= 1, `${name}: 150% дважды`);
+      }
+}
+
+// Чистка склеенного оффера.
+{
+  const c = (headline: string, offer: string) => { const t: BannerTexts = cleanTexts<BannerTexts>({ headline, offer, cta: "" }); return [t.headline, t.offer, t.note ?? ""].join(" | "); };
+  const eq = (got: string, want: string) => ok(got === want, `чистка: ${got} ≠ ${want}`);
+  eq(c("WELCOME BONUS", "150% UP TO 500 EUR 150% bonus on first deposit 500 maximum bonus available"), "WELCOME BONUS | 150% UP TO 500 EUR | bonus on first deposit");
+  eq(c("", "100 + 100 FS"), " | 100 + 100 FS | ");
+  eq(c("", "100% до 100 € и 100 фриспинов"), " | 100% до 100 € и 100 фриспинов | ");
+  eq(c("Welcome bonus", "Welcome bonus 200%"), "Welcome bonus | 200% | ");
+  eq(c("", "+200% до 50 000 ₽ и 500 фриспинов"), " | +200% до 50 000 ₽ и 500 фриспинов | ");
+  const rows = (o: string) => offerRows(o).map((r) => r.text).join(" | ");
+  eq(rows("Фрибет 500 ₽"), "ФРИБЕТ | 500 ₽");
+  eq(rows("UP TO €500"), "UP TO | €500");
+  eq(rows("+200% до 50K ₽ + 500 FS"), "+200% | ДО 50K ₽ | + | 500 FS");
+  eq(rows("150% UP TO 500 EUR"), "150% | UP TO 500 EUR");
+  eq(rows("x2.5 odds"), "x2.5 | ODDS");
 }
 
 // Кадры GIF «по очереди»: порядок; каждый кадр — своя раскладка в баннере, без наездов на кнопку.
@@ -148,6 +217,44 @@ ok(compactOffer("Фрибет 5 000 ₽") === "FB 5K ₽", `compactOffer фри�
   const glued = [...Array(5).fill(0), ...Array(40).fill(300), ...Array(10).fill(12), ...Array(40).fill(280), ...Array(5).fill(0)];
   const g2 = bandsFromAlpha(glued, 2);
   ok(!!g2 && g2.length === 2 && g2[0][1] >= 45 && g2[0][1] <= 55, `bandsFromAlpha склейка: ${JSON.stringify(g2)}`);
+  // Срезы персонажа: круг, обрезанный краем, скругляется; длинный срез — помечается; целый не трогаем.
+  {
+    const W = 200, H = 300;
+    const pic = (f: (x: number, y: number) => boolean) => {
+      const d = new Uint8Array(W * H * 4);
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (f(x, y)) d[(y * W + x) * 4 + 3] = 255;
+      return d;
+    };
+    const disc = (cx: number, r: number) => pic((x, y) => (x - cx) ** 2 + (y - 150) ** 2 < r * r);
+    const col = (d: Uint8Array, x: number) => Array.from({ length: H }, (_, y) => d[(y * W + x) * 4 + 3]).filter((a) => a > 60).length;
+    for (const cx of [55, W - 1 - 55]) {
+      const d = disc(cx, 60);
+      const x = cx < W / 2 ? 0 : W - 1;
+      const before = col(d, x);
+      const c = softenHeroCuts(d, W, H);
+      ok(!!c && !c.left && !c.right && col(d, x) < before * 0.8, `heroEdge: короткий срез скруглён (${cx})`);
+      ok(d[(150 * W + cx) * 4 + 3] === 255, "heroEdge: середина цела");
+    }
+    ok(softenHeroCuts(disc(100, 60), W, H) === null, "heroEdge: целый персонаж не тронут");
+    const long = softenHeroCuts(pic((x, y) => x > 120 && y > 60), W, H);
+    ok(!!long?.right && !long.left, "heroEdge: длинный срез справа");
+  }
+  // Огрызки соседних строк листа: у края стираем, слово и знак над буквой (Й) остаются.
+  {
+    const W = 100, H = 60;
+    const d = new Uint8Array(W * H * 4);
+    const fill = (x0: number, y0: number, x1: number, y1: number) => {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) d[(y * W + x) * 4 + 3] = 255;
+    };
+    const at = (x: number, y: number) => d[(y * W + x) * 4 + 3];
+    fill(10, 18, 90, 48); // слово
+    fill(40, 11, 50, 15); // знак над буквой
+    fill(20, 1, 40, 4); // сосед сверху
+    fill(60, 56, 80, 59); // сосед снизу
+    ok(dropCrumbs(d, W, H) && !at(30, 2) && !at(70, 57), "dropCrumbs: огрызки у края стёрты");
+    ok(at(50, 30) === 255 && at(45, 12) === 255, "dropCrumbs: слово и знак над буквой целы");
+    ok(!dropCrumbs(d, W, H), "dropCrumbs: чистую надпись не трогаем");
+  }
   ok(sameWord("КРУТИ", "KPYTИ") && !sameWord("500", "5OO"), "sameWord");
   const tk = sheetTokens([{ text: "Крути колесо", role: "light" }, { text: "+200% до 50 000 ₽" }, { text: "Крути" }]);
   ok(tk.map((t) => t.text).join("|") === "КРУТИ|КОЛЕСО|+200%|ДО|50 000|₽" && tk[2].role === "accent", `sheetTokens: ${JSON.stringify(tk)}`);

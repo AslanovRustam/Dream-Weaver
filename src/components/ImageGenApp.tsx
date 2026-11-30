@@ -349,6 +349,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
   const [history, setHistory] = useState<Record<string, string[]>>({});
   const [brandName, setBrandName] = useState("");
   const [brandLogo, setBrandLogo] = useState("");
+  /** Сохранённый бренд прочитан — до этого пустую форму поверх него не пишем. */
+  const [brandReady, setBrandReady] = useState(false);
   const [language, setLanguage] = useState("auto");
   const [slotName, setSlotName] = useState("");
   const [slotScreenshot, setSlotScreenshot] = useState("");
@@ -620,6 +622,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     const b = getBrandSettings();
     setBrandName(b.brand_name);
     setBrandLogo(b.brand_logo);
+    setBrandReady(true);
     // Default the field from the global creative language unless the brand has
     // an explicit (non-auto) language saved — a local override stays a local
     // override and isn't clobbered by the global.
@@ -864,7 +867,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (!brandReady) return;
     localStorage.setItem("brand_name", brandName);
     localStorage.setItem("brand_language", language);
     try {
@@ -873,7 +876,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     } catch {
       /* места в хранилище нет — лого останется до перезагрузки и в карточке */
     }
-  }, [brandName, brandLogo, language]);
+  }, [brandReady, brandName, brandLogo, language]);
 
   // Detach + auto-clone when the user moves the loaded master into a
   // different preset. We POST /api/history/clone-card which creates a
@@ -2169,7 +2172,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                         <img
                           src={brandLogo}
                           alt="brand logo"
-                          className="h-16 w-16 rounded-md border border-border bg-white object-contain p-1"
+                          className="h-16 w-16 rounded-md border border-border logo-tile object-contain p-1"
                         />
                         <button
                           type="button"

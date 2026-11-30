@@ -13,7 +13,7 @@ import { chargeFlat, refundFlat } from "@/lib/billing";
 import { PLAYABLE_ASSET_PRICE_CREDITS } from "@/lib/credit-estimate";
 import { recordUsage } from "@/lib/usage";
 import { imageUsageFromResponse } from "@/lib/openai-pricing";
-import { bandsFromAlpha, sameWord, type ArtToken } from "@/lib/textArt";
+import { bandsFromAlpha, dropCrumbs, sameWord, type ArtToken } from "@/lib/textArt";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -72,6 +72,7 @@ async function cleanPiece(buf: Buffer): Promise<Buffer> {
       if (d < f) a = Math.round((a * d) / f);
       data[i + 3] = a;
     }
+  dropCrumbs(data, W, H);
   return sharp(data, { raw: { width: W, height: H, channels: 4 } }).png().toBuffer();
 }
 

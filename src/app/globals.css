@@ -931,3 +931,8 @@ select {
   background-clip: text;
   color: transparent;
 }
+
+/* Плитка под логотип: шахматка из серых — на ней видно и белый знак, и чёрный. */
+.logo-tile {
+  background: repeating-conic-gradient(#6f6f78 0 25%, #8d8d96 0 50%) 0 0 / 12px 12px;
+}

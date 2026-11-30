@@ -1,0 +1,119 @@
+"use client";
+
+// DEV ONLY: стенд раскладки по слоям на сохранённых слоях карточки (public/_dev_comp/live1.json) —
+// все формы статики и GIF разом, без генераций. В production страницы нет.
+import { useEffect, useState } from "react";
+
+import { apiJson } from "@/lib/api-client";
+import { cleanTexts, gifKind, plateForm, prepareBanner, renderBanner, SLIDE_S, type LayerSource } from "@/lib/bannerLayers";
+import type { SavedLayers } from "@/lib/bannerLayersRun";
+
+const SIZES: [number, number][] = [
+  [728, 90], [970, 90], [468, 60], [320, 50], [320, 100], [970, 250],
+  [300, 250], [336, 280], [250, 250], [1080, 1080], [580, 400], [1200, 628], [1280, 720],
+  [160, 600], [120, 600], [300, 600], [300, 1050], [240, 320], [240, 400], [320, 480], [1080, 1350], [1080, 1440], [1080, 1920],
+];
+const CASES: [string, Partial<LayerSource["opts"]["texts"]>][] = [
+  ["as", {}],
+  ["ru", { headline: "Крути колесо удачи и забирай приветственный бонус", offer: "+200% до 50 000 ₽ и 500 фриспинов", cta: "Забрать бонус" }],
+  ["short", { headline: "", offer: "Фрибет 500 ₽", cta: "Сделать ставку" }],
+];
+
+async function sheet(tiles: { src: string; w: number; h: number; label: string }[]) {
+  const W = 1500;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = 4000;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#26262c";
+  g.fillRect(0, 0, W, 4000);
+  g.font = "13px sans-serif";
+  let x = 8, y = 8, row = 0;
+  for (const t of tiles) {
+    const k = Math.min(1, 360 / t.h, 970 / t.w);
+    const w = Math.round(t.w * k), h = Math.round(t.h * k);
+    if (x + w > W - 8) [x, y, row] = [8, y + row + 30, 0];
+    const img = new Image();
+    // Не decode(): в скрытой вкладке он может не ответить.
+    await new Promise((ok, no) => {
+      img.onload = ok;
+      img.onerror = no;
+      img.src = t.src;
+    });
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, x, y + 16, w, h);
+    g.fillStyle = "#9ae6b4";
+    g.fillText(t.label, x, y + 11);
+    x += w + 12;
+    row = Math.max(row, h + 16);
+  }
+  const o = document.createElement("canvas");
+  o.width = W;
+  o.height = Math.min(4000, y + row + 10);
+  o.getContext("2d")!.drawImage(c, 0, 0);
+  return o.toDataURL("image/jpeg", 0.9);
+}
+
+export default function Page() {
+  const [log, setLog] = useState("…");
+  const [imgs, setImgs] = useState<string[]>([]);
+  useEffect(() => {
+    if (process.env.NODE_ENV === "production") return;
+    void (async () => {
+      const q = new URLSearchParams(location.search);
+      const s = (await fetch(`/_dev_comp/${q.get("f") ?? "live1"}.json?t=${Date.now()}`).then((r) => r.json())) as SavedLayers;
+      const faces = s.texts?.plateHeads;
+      const only = q.get("case");
+      const out: string[] = [];
+      for (const [name, over] of CASES) {
+        if (only && only !== name) continue;
+        const texts = cleanTexts({ ...s.texts!, ...over });
+        const art = name === "as" ? (s.art ?? []) : [];
+        const opts = (bg: boolean, kind: string): LayerSource["opts"] => ({
+          texts,
+          accent: s.accent ?? "#f5b324",
+          logoSrc: s.logo?.src,
+          heroSrc: bg ? s.hero?.src : undefined,
+          plateFaces: bg ? undefined : faces?.[kind as never],
+          art: art.filter((p) => p.role !== "button"),
+          cta: art.find((p) => p.role === "button") ?? null,
+        });
+        const st = [], gif = [], sl = [];
+        for (const [w, h] of SIZES) {
+          const kind = gifKind(w, h);
+          const label = `${w}×${h} ${kind}`;
+          st.push({ src: await renderBanner(w, h, kind, s.plates![plateForm(kind)], opts(false, plateForm(kind))), w, h, label });
+          const p = await prepareBanner(w, h, kind, s.bg![w >= h ? "wide" : "tall"], opts(true, kind));
+          const c = document.createElement("canvas");
+          c.width = w;
+          c.height = h;
+          const g = c.getContext("2d")!;
+          p.draw(g);
+          gif.push({ src: c.toDataURL("image/jpeg", 0.9), w, h, label });
+          if (Math.max(w, h) <= 728 || h === 250)
+            for (let i = 0; i < p.slides.length; i++) {
+              p.draw(g, i * SLIDE_S + SLIDE_S * 0.7, "slides");
+              sl.push({ src: c.toDataURL("image/jpeg", 0.9), w, h, label: `${label} ${p.slides[i]}` });
+            }
+        }
+        for (const [k, t] of [["static", st], ["gif", gif], ["slides", sl]] as const) {
+          const url = await sheet(t);
+          out.push(url);
+          await apiJson("/api/dev/comp", { method: "POST", body: JSON.stringify({ name: `stand-${name}-${k}.jpg`, dataUrl: url }) });
+          setImgs([...out]);
+        }
+      }
+      setLog("готово");
+    })().catch((e) => setLog(String(e)));
+  }, []);
+  if (process.env.NODE_ENV === "production") return null;
+  return (
+    <main className="p-4">
+      <p id="log">{log}</p>
+      {imgs.map((s, i) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={i} src={s} alt="" />
+      ))}
+    </main>
+  );
+}

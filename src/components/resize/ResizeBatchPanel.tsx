@@ -37,7 +37,7 @@ import { toast } from "sonner";
 
 import { BANNER_SIZE_GROUPS, sizeKey, type BannerSize } from "@/lib/bannerSizes";
 import { PLAYABLE_ASSET_PRICE_CREDITS, resizeCredits } from "@/lib/credit-estimate";
-import { gifKind, layerKind, type LayerSource } from "@/lib/bannerLayers";
+import { gifKind, layerKind, plateForm, type LayerSource } from "@/lib/bannerLayers";
 import { GifDialog } from "./GifDialog";
 import { buildGif } from "@/lib/gifRender";
 import { GIF_NETWORKS, GIF_NETWORK_BY_ID, type GifNetworkId } from "@/lib/gifNetworks";
@@ -153,7 +153,7 @@ export function ResizeBatchPanel({
     if (resizeMode === "layers") {
       if (!selected.size) return 0;
       // Одна подложка на форму (полоса, башня, квадрат, горизонталь, портрет) + лист надписей.
-      const kinds = new Set([...selected.values()].map((s) => gifKind(s.w, s.h)));
+      const kinds = new Set([...selected.values()].map((s) => plateForm(gifKind(s.w, s.h))));
       return resizeCredits(kinds.size) + PLAYABLE_ASSET_PRICE_CREDITS;
     }
     const layered = [...selected.values()].some((s) => layerKind(s.w, s.h) !== null);

@@ -43,7 +43,7 @@ export async function composeLogo(
   logo: string,
   o: {
     targets?: { w: number; h: number }[];
-    /** Выбор места зрением (logoSpot.ts) из чистых кандидатов; null — место выбирает код. */
+    /** Выбор места зрением (logoSpot.ts) из чистых кандидатов; null — первое из чистых. */
     choose?: (image: Buffer, slots: LogoSlot[]) => Promise<LogoSlot | null>;
   } = {},
 ): Promise<{ image: string; layer: LogoLayer; noise: number }> {
@@ -72,8 +72,10 @@ export async function composeLogo(
   const sw = W >= H ? SIDE : Math.max(48, Math.round((SIDE * W) / H));
   const sh = W >= H ? Math.max(48, Math.round((SIDE * H) / W)) : SIDE;
   const small = await raw().resize(sw, sh, { fit: "fill" }).ensureAlpha().raw().toBuffer();
-  const slots = o.choose ? logoSlots(small, sw, sh, size, { margin }) : [];
-  const chosen = slots.length > 1 ? await o.choose!(await raw().jpeg({ quality: 90 }).toBuffer(), slots) : slots[0];
+  const slots = logoSlots(small, sw, sh, size, { margin });
+  // Зрение не ответило — первое из чистых мест: знак помельче, но не на заголовке.
+  const seen = slots.length > 1 && o.choose ? await o.choose(await raw().jpeg({ quality: 90 }).toBuffer(), slots) : null;
+  const chosen = seen ?? slots[0];
   const { box, noise } = chosen ?? placeLogo(small, sw, sh, size, { margin });
 
   const lb = px(box, W, H);

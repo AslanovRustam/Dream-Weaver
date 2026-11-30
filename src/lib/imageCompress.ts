@@ -52,32 +52,6 @@ function draw(img: HTMLImageElement, width: number, background: string): HTMLCan
 }
 
 /**
- * Перерисовать SVG в PNG.
- *
- * Логотип в режиме «референс» уходит генератору входной картинкой, а он
- * принимает только растр — SVG он отвергает, и генерация падает с невнятной
- * ошибкой про формат. Рисуем в канвасе с прозрачным фоном: логотип потом
- * ложится и на баннер, и в письмо, а белая подложка там была бы лишней.
- */
-export async function rasterizeSvg(dataUrl: string, width = 512): Promise<string> {
-  if (!dataUrl.startsWith("data:image/svg")) return dataUrl;
-  const img = await load(dataUrl);
-  const scale = width / Math.max(1, img.naturalWidth);
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return dataUrl;
-  ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  try {
-    return canvas.toDataURL("image/png");
-  } catch {
-    return dataUrl;
-  }
-}
-
-/**
  * Уменьшить PNG до заданной стороны, сохранив прозрачность.
  *
  * Для иконок, которые встраиваются в файл плейбла: JPEG им не подходит —
@@ -172,25 +146,33 @@ export async function prepareLogo(src: string): Promise<string> {
   const isSvg = src.startsWith("data:image/svg");
   const nw = img.naturalWidth || LOGO_SIDE;
   const nh = img.naturalHeight || LOGO_SIDE;
-  const k = isSvg ? LOGO_SIDE / Math.max(nw, nh) : Math.min(1, (LOGO_SIDE * 1.5) / Math.max(nw, nh));
-  const w = Math.max(1, Math.round(nw * k));
-  const h = Math.max(1, Math.round(nh * k));
-  const c = document.createElement("canvas");
-  c.width = w;
-  c.height = h;
-  const g = c.getContext("2d", { willReadFrequently: true });
-  if (!g) return src;
-  g.imageSmoothingQuality = "high";
-  g.drawImage(img, 0, 0, w, h);
-  let id: ImageData;
-  try {
-    id = g.getImageData(0, 0, w, h);
-  } catch {
-    return src;
-  }
-  if (dropFlatBackground(id.data, w, h)) g.putImageData(id, 0, 0);
-  const box = contentBox(id.data, w, h);
-  if (!box) return src;
+  // Сам знак без полей — в масштабе k; null — не прочитать или пусто.
+  const cut = (k: number) => {
+    const w = Math.max(1, Math.round(nw * k));
+    const h = Math.max(1, Math.round(nh * k));
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    if (!g) return null;
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, 0, 0, w, h);
+    try {
+      const id = g.getImageData(0, 0, w, h);
+      if (dropFlatBackground(id.data, w, h)) g.putImageData(id, 0, 0);
+      const box = contentBox(id.data, w, h);
+      return box && { c, box };
+    } catch {
+      return null;
+    }
+  };
+  const long = Math.max(nw, nh);
+  const k = isSvg ? LOGO_SIDE / long : Math.min(1, (LOGO_SIDE * 1.5) / long);
+  const first = cut(k);
+  if (!first) return src;
+  // Поля съели разрешение — рисуем крупнее: вектор — сколько нужно, растр — не больше исходника.
+  const k2 = Math.min(isSvg ? Infinity : 1, 4096 / long, (k * LOGO_SIDE) / Math.max(first.box.w, first.box.h));
+  const { c, box } = (k2 > k * 1.05 && cut(k2)) || first;
   const fit = (side: number) => {
     const s = Math.min(1, side / Math.max(box.w, box.h));
     const out = document.createElement("canvas");

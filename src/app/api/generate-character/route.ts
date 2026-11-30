@@ -81,7 +81,7 @@ export async function POST(request: Request) {
     : "";
   const full =
     `${prompt}${referenceClause}\n\nOUTPUT: isolate the character on a FULLY TRANSPARENT background — no scene, no floor, ` +
-    `no shadow, no backdrop, no props behind. ${keepPose ? "Same framing as on the banner, filling the canvas" : "Full body, centered"}, crisp clean edges. ` +
+    `no shadow, no backdrop, no props behind. ${keepPose ? "Same framing as on the banner, with a clear transparent margin (about 5%) at the LEFT, RIGHT and TOP of the canvas: hands, elbows, shoulders, hair and held objects must be complete there and never touch or be cut by those edges — if the banner crops them, complete them naturally. Only the BOTTOM may be cropped by the canvas" : "Full body, centered"}, crisp clean edges. ` +
     `PEOPLE: any person is an adult, FULLY CLOTHED in tasteful attire, natural non-sexual pose.`;
 
   // Flat price is known up front, so: charge → call the provider → refund

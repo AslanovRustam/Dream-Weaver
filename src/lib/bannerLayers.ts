@@ -12,7 +12,11 @@
 
 import { drawLogo } from "./logoCanvas";
 import { logoTreat, type LogoTreat } from "./logoLayer";
-import { artWords, type ArtPiece } from "./textArt";
+import { cleanTexts, compactOffer, fontSizer, LINE, mainPart, offerRows, poster, stripText, wrapUnits, type PosterRow } from "./bannerPoster";
+import { softenHeroCuts, type HeroCuts } from "./heroEdge";
+import { artWords, dropCrumbs, type ArtPiece } from "./textArt";
+
+export { cleanTexts, compactOffer, offerRows, wrapUnits };
 
 /**
  * strip / tower — тонкие форматы (статика и GIF); square / landscape / portrait —
@@ -33,7 +37,7 @@ export function gifKind(w: number, h: number): LayerKind {
   const k = layerKind(w, h);
   if (k) return k;
   const r = w / h;
-  return r >= 1.3 ? "landscape" : r <= 0.77 ? "portrait" : "square";
+  return r >= 1.3 ? "landscape" : r <= 0.87 ? "portrait" : "square";
 }
 
 /** Подложка каждой формы — как её рисует generate-image (plate). */
@@ -45,11 +49,21 @@ export const PLATES: Record<LayerKind, { w: number; h: number; ratio: string }> 
   portrait: { w: 1024, h: 1536, ratio: "2:3" },
 };
 
+/**
+ * Какой подложкой собирается статика формы: квадрат — горизонтальной (герой справа, текст
+ * колонкой слева): в квадратной тексту над головой героя остаётся полоска.
+ */
+export const plateForm = (kind: LayerKind): LayerKind => (kind === "square" ? "landscape" : kind);
+
 export type BannerTexts = {
   headline: string;
   offer: string;
   cta: string;
   sub?: string;
+  /** Мелкая подпись к офферу (условие), если осталось место — остаток склеенного оффера мастера. */
+  note?: string;
+  /** Лица на подложках форм (read-layout по подложке) — на них не кладётся ничего. */
+  plateHeads?: Partial<Record<LayerKind, Box01[]>>;
   /** Списки преимуществ мастера по бокам (пересборка мастера в «Слоях»). */
   sideL?: string[];
   sideR?: string[];
@@ -103,9 +117,14 @@ export type LayerOpts = {
   /** Строка одиночным кадром — акцентным цветом (кадр оффера). */
   lineAccent?: boolean;
   /** Персонаж отдельным слоем (фон без него) — пропорции вырезки; код ставит его с учётом текста. */
-  hero?: { w: number; h: number } | null;
+  /** cuts — длинный срез у края вырезки: ставим этим краем вплотную к краю баннера. */
+  hero?: { w: number; h: number; cuts?: HeroCuts | null } | null;
   /** Пересборка самого мастера: подложка — его чистая копия, заголовок сверху, оффер и кнопка снизу. */
   split?: boolean;
+  /** Размер картинки подложки (нет — как у формы, PLATES). */
+  plateSize?: { w: number; h: number };
+  /** Лица на подложке с персонажем внутри — граница текста и кнопки. */
+  plateFaces?: Box01[];
   /** Декор, нарисованный моделью в стиле мастера, — пропорции каждого элемента. */
   decor?: Partial<Record<DecorName, { w: number; h: number }>> | null;
   /** Где у мастера стояли заголовок, оффер и кнопка — туда и кладём новые. */
@@ -133,7 +152,7 @@ export type TextOp = {
   noArt?: boolean;
 };
 export type Op =
-  | { kind: "plate"; mode: "strip-left" | "cover"; box: Box }
+  | { kind: "plate"; mode: "strip-left" | "cover"; box: Box; shift?: { x: number; y: number } }
   | { kind: "shade"; dir: "right" | "top" | "left" | "bottom"; box: Box }
   | { kind: "logo"; box: Box }
   | { kind: "hero"; box: Box }
@@ -163,37 +182,6 @@ function fitSize(
 }
 
 /** Перенос по словам в не более чем lines строк заданной ширины. */
-/**
- * Смысловые куски строки — переносим только между ними, чтобы не рвать логику оффера:
- * «+» / «и» идут вместе со следующим («+ 500 фриспинов» целиком на новую строку),
- * предлог — со своим числом («до 50 000 ₽»), число — со своим словом («500 фриспинов»).
- */
-export function wrapUnits(text: string): string[][] {
-  // «50 000», «1 000 000» — одно слово: разряды не разносим по строкам.
-  const words = text
-    .replace(/(\d)\s(?=\d{3}\b)/g, "$1\u00a0")
-    .split(/[ \t\n]+/)
-    .filter(Boolean);
-  const isSep = (w: string) => /^(\+|&|и|і|та|and|y|e|und|et|ve)$/i.test(w);
-  const isPrep = (w: string) => /^(до|от|на|за|по|из|up|to|of|bis|до\.)$/i.test(w);
-  const isNum = (w: string) => /\d/.test(w);
-  const units: string[][] = [];
-  let cur: string[] = [];
-  words.forEach((w, i) => {
-    cur.push(w);
-    const next = words[i + 1];
-    const glue =
-      next !== undefined &&
-      (isSep(w) || isPrep(w) || (isNum(w) && !isNum(next) && !isSep(next) && !isPrep(next)));
-    if (!glue) {
-      units.push(cur);
-      cur = [];
-    }
-  });
-  if (cur.length) units.push(cur);
-  return units;
-}
-
 function wrap(m: Measure, text: string, f: string, maxW: number, lines: number): string[] | null {
   // Кусок шире строки — смысл не рвём: не влезает (вызывающий возьмёт сжатый оффер или
   // кегль мельче). Делим на слова только одно слово-кусок не делится — тогда тоже нет.
@@ -600,21 +588,79 @@ function layoutSplit(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
   return ops;
 }
 
-// [герой из подложки | лого | заголовок + оффер | кнопка] в одну линию.
+const headFont = (size: number) => font(900, size, HEAD_FONT);
+
+/** Строка афиши → надпись: y — верх строки. */
+const rowOp = (r: PosterRow, x: number, y: number, align: "left" | "center", maxW: number, o: LayerOpts): TextOp => ({
+  kind: "text",
+  text: r.text,
+  x,
+  y: y + (r.size * LINE) / 2,
+  size: r.size,
+  font: headFont(r.size),
+  color: r.accent || o.lineAccent ? o.accent : "#ffffff",
+  align,
+  maxW,
+});
+
+/** Кнопка в рамку maxW × maxH: нарисованная — в своих пропорциях, кодовая — по надписи. */
+function buttonOps(
+  o: LayerOpts,
+  m: Measure,
+  maxW: number,
+  maxH: number,
+  at: (bw: number, bh: number) => { x: number; y: number },
+): { ops: Op[]; box: Box | null } {
+  const cta = o.texts.cta.trim().toUpperCase();
+  if (!cta) return { ops: [], box: null };
+  if (o.ctaArt) {
+    const a = o.ctaArt.w / o.ctaArt.h;
+    const bw = Math.round(Math.min(maxW, maxH * a));
+    const bh = Math.round(bw / a);
+    const box = { ...at(bw, bh), w: bw, h: bh };
+    return { ops: [{ kind: "button", box, color: o.accent, art: true }], box };
+  }
+  const bodyFont = (s: number) => font(800, s, BODY_FONT);
+  const bh = Math.round(Math.min(maxH, maxW * 0.34));
+  const size = Math.max(7, Math.min(bh * 0.44, fontSizer(m, bodyFont)(cta, maxW - bh * 0.6)));
+  const bw = Math.round(Math.min(maxW, Math.max(bh * 2.4, m(cta, bodyFont(size)) + bh * 1.1)));
+  const box = { ...at(bw, bh), w: bw, h: bh };
+  return {
+    box,
+    ops: [
+      { kind: "button", box, color: o.accent },
+      {
+        kind: "text",
+        text: cta,
+        x: box.x + bw / 2,
+        y: box.y + bh / 2,
+        size,
+        font: bodyFont(size),
+        color: inkOn(o.accent),
+        noArt: true,
+        align: "center",
+        maxW: bw - 6,
+      },
+    ],
+  };
+}
+
+// [герой из подложки | лого | текст | кнопка] в одну линию.
 function layoutStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
   const ops: Op[] = [];
   const pad = Math.max(4, Math.round(h * 0.12));
   // Подложка 3:1 по высоте баннера — герой слева целиком; правее — она же, размытая.
   // Персонаж отдельным слоем: фон — подложка целиком, персонаж слева по высоте полосы.
   let heroW = Math.min(Math.round(h * 3), Math.round(w * 0.42));
-  let heroRight = Math.round(heroW * 0.4);
+  // Герой подложки — в её левой трети: по высоте баннера это чуть шире самой высоты.
+  let heroRight = Math.round(Math.min(heroW * 0.9, h * 1.12));
   if (o.hero) {
     const a = o.hero.w / Math.max(1, o.hero.h);
     let hh = h;
     let hw = hh * a;
     if (hw > w * 0.3) [hw, hh] = [w * 0.3, (w * 0.3) / a];
     const box = {
-      x: Math.round(pad * 0.4),
+      x: o.hero.cuts?.left ? 0 : Math.round(pad * 0.4),
       y: h - Math.round(hh),
       w: Math.round(hw),
       h: Math.round(hh),
@@ -637,45 +683,48 @@ function layoutStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
     });
   }
 
-  // Кнопка справа.
-  const cta = o.texts.cta.trim().toUpperCase();
   let right = w - pad;
-  if (cta && o.ctaArt) {
-    // Кнопка-картинка: держим её пропорции; в ней свечение и тень, поэтому чуть выше кнопки кодом.
-    const a = o.ctaArt.w / o.ctaArt.h;
-    const maxBw = Math.round(w * (h < 70 ? 0.4 : 0.32));
-    let bh = Math.min(h * 0.86, 64);
-    let bw = bh * a;
-    if (bw > maxBw) [bw, bh] = [maxBw, maxBw / a];
-    const box = {
-      x: Math.round(right - bw),
-      y: Math.round((h - bh) / 2),
-      w: Math.round(bw),
-      h: Math.round(bh),
-    };
-    ops.push({ kind: "button", box, color: o.accent, art: true });
-    right = box.x - pad;
-  } else if (cta) {
-    const bh = Math.round(Math.min(h * 0.62, 48));
-    const maxBw = Math.round(w * (h < 70 ? 0.36 : 0.28));
-    const size = fitSize(m, cta, 800, BODY_FONT, maxBw - bh * 0.7, Math.min(bh * 0.42, 18), 7) ?? 7;
-    const bw = Math.min(maxBw, Math.round(m(cta, font(800, size, BODY_FONT)) + bh * 0.8));
-    const box = { x: right - bw, y: Math.round((h - bh) / 2), w: bw, h: bh };
-    ops.push({ kind: "button", box, color: o.accent });
-    ops.push({
-      kind: "text",
-      text: cta,
-      x: box.x + bw / 2,
-      y: box.y + bh / 2,
-      size,
-      font: font(800, size, BODY_FONT),
-      color: inkOn(o.accent),
-      noArt: true,
-      align: "center",
-      maxW: bw - 6,
+  // Крупная полоса (970×250): справа от героя одна ось — лого сверху, текст, кнопка снизу.
+  // Поля сверху и снизу равны, отступы «лого — текст» и «текст — кнопка» тоже.
+  // Кнопка не зависит от текста: в GIF по кадрам она стоит на месте.
+  if (h >= 160) {
+    const edge = Math.round(h * 0.08);
+    const x0 = (o.hero ? heroRight : Math.round(heroRight * 0.98)) + edge;
+    const x1 = w - edge;
+    const cx = (x0 + x1) / 2;
+    const b = buttonOps(o, m, (x1 - x0) * 0.46, h * (o.ctaArt ? 0.21 : 0.19), (bw, bh) => ({ x: Math.round(cx - bw / 2), y: h - edge - bh }));
+    ops.push(...b.ops);
+    const gap = Math.round(h * 0.05);
+    const bottom = b.box ? b.box.y - gap : h - edge;
+    let top = edge;
+    if (o.logo) {
+      const maxH = o.logoHero ? (bottom - top) * 0.8 : h * 0.14;
+      const k = Math.min(((x1 - x0) * (o.logoHero ? 0.8 : 0.4)) / o.logo.w, maxH / o.logo.h);
+      const lw = Math.round(o.logo.w * k), lh = Math.round(o.logo.h * k);
+      const y = o.logoHero ? Math.round((top + bottom - lh) / 2) : top;
+      ops.push({ kind: "logo", box: { x: Math.round(cx - lw / 2), y, w: lw, h: lh } });
+      if (o.logoHero) return ops;
+      top += lh + gap;
+    }
+    const lines = stripText(m, headFont, o.texts, x1 - x0, bottom - top, true);
+    const widths = lines.map((l) => m(l.text, headFont(l.size)));
+    // Строки друг под другом — каждая по оси; число со строками справа — по оси весь блок.
+    const block = Math.max(...lines.map((l, i) => l.x + widths[i]));
+    const oneCol = lines.every((l) => l.x === 0);
+    lines.forEach((l, i) => {
+      const x = oneCol ? cx : cx - block / 2 + l.x;
+      ops.push(rowOp({ ...l, gap: 0 }, x, top + l.y - (l.size * LINE) / 2, oneCol ? "center" : "left", oneCol ? x1 - x0 : x1 - x, o));
     });
-    right = box.x - pad;
+    return ops;
   }
+
+  // Кнопка справа: заметная, но уже текста.
+  const btn = buttonOps(o, m, w * (w < 400 ? 0.28 : 0.22), h * (o.ctaArt ? 0.66 : 0.52), (bw, bh) => ({
+    x: w - pad - bw,
+    y: Math.round((h - bh) / 2),
+  }));
+  ops.push(...btn.ops);
+  if (btn.box) right = btn.box.x - pad;
 
   // Лого — после героя, если место есть.
   // Герой в подложке — в левой трети (до ~36% её ширины); текст сразу за ним.
@@ -695,8 +744,16 @@ function layoutStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
     });
     return ops;
   }
-  // На узкой полосе (320×50) логотип мельче и только если тексту остаётся место.
-  if (o.logo && (w >= 400 || right - left > w * 0.42)) {
+  // Высокая полоса (970×250) — лого над текстом, в той же колонке; низкая — перед текстом.
+  const tall = w / h < 5;
+  let textTop = 0;
+  if (o.logo && tall) {
+    const lh = Math.round(h * (h < 160 ? 0.2 : 0.15));
+    const lw = Math.min(Math.round((lh * o.logo.w) / Math.max(1, o.logo.h)), Math.round((right - left) * 0.75));
+    ops.push({ kind: "logo", box: { x: left + Math.round(lh * 0.26), y: Math.round(pad * 0.8), w: lw, h: lh } });
+    textTop = Math.round(pad * 0.8 + lh * 1.2);
+  } else if (o.logo && (w >= 400 || right - left > w * 0.42)) {
+    // На узкой полосе (320×50) логотип мельче и только если тексту остаётся место.
     const lh = Math.round(h * (w >= 400 ? 0.46 : 0.42));
     const lw = Math.min(Math.round((lh * o.logo.w) / Math.max(1, o.logo.h)), Math.round(w * (w >= 400 ? 0.15 : 0.17)));
     // Запас на подложку: у тёмного знака на тёмном она шире самого знака.
@@ -705,240 +762,161 @@ function layoutStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
     left += lw + air * 2 + pad;
   }
 
-  // Текст: на низких полосах — только оффер, иначе заголовок + оффер двумя строками.
   const colW = right - left;
   if (colW < 30) return ops;
-  const offer = o.texts.offer.trim() || o.texts.headline.trim();
-  const headline = o.texts.offer.trim() ? o.texts.headline.trim() : "";
-  const two = h >= 70 && headline && offer;
-  if (two) {
-    const hs = fitSize(m, headline, 800, BODY_FONT, colW, h * 0.24, 9);
-    const os = fitSize(m, offer, 900, HEAD_FONT, colW, h * 0.34, 10);
-    if (hs && os) {
-      const total = hs * 1.15 + os * 1.1;
-      const y0 = (h - total) / 2;
-      ops.push({
-        kind: "text",
-        text: headline,
-        x: left,
-        y: y0 + (hs * 1.15) / 2,
-        size: hs,
-        font: font(800, hs, BODY_FONT),
-        color: "#ffffff",
-        align: "left",
-        maxW: colW,
-      });
-      ops.push({
-        kind: "text",
-        text: offer,
-        x: left,
-        y: y0 + hs * 1.15 + (os * 1.1) / 2,
-        size: os,
-        font: font(900, os, HEAD_FONT),
-        color: o.accent,
-        align: "left",
-        maxW: colW,
-      });
-      return ops;
+  // Высокая полоса — та же афиша, что в колонке, только слева.
+  if (tall) {
+    const zone = h - textTop - pad * (textTop ? 0.9 : 2);
+    const p = poster(m, headFont, o.texts, colW, zone, 8);
+    let y = textTop + (textTop ? 0 : pad) + (zone - (p?.height ?? 0)) / 2;
+    for (const r of p?.rows ?? []) {
+      y += r.gap;
+      ops.push(rowOp(r, left, y, "left", colW, o));
+      y += r.size * LINE;
     }
+    return ops;
   }
-  // Одна строка → две строки → сжатый оффер («фриспинов» → FS, «и» → +) → только главное число.
-  // Варианты: полный оффер, сжатый, главная часть — в одну или две строки. Берём самый
-  // крупный кегль; сжатие и обрезка — со штрафом, чтобы без нужды не терять слова.
-  const line = offer || headline;
-  if (!line) return ops;
-  let best: { lines: string[]; size: number; score: number } | null = null;
-  const seen = new Set<string>();
-  for (const [t, k] of [
-    [line, 1],
-    [compactOffer(line), 0.85],
-    [mainPart(line), 0.55],
-  ] as const) {
-    if (seen.has(t)) continue;
-    seen.add(t);
-    const s1 = fitSize(m, t, 900, HEAD_FONT, colW, h * 0.42, 8);
-    if (s1 && (!best || s1 * k > best.score)) best = { lines: [t], size: s1, score: s1 * k };
-    for (let s2 = Math.min(h * 0.34, (h - 4) / 2.2); s2 >= 8; s2 -= 0.5) {
-      const lines = wrap(m, t, font(900, s2, HEAD_FONT), colW, 2);
-      if (!lines) continue;
-      // Две строки чуть хуже одной того же кегля.
-      if (!best || s2 * k * 0.95 > best.score) best = { lines, size: s2, score: s2 * k * 0.95 };
-      break;
-    }
-  }
-  if (best) {
-    const s = best.size;
-    const y0 = (h - best.lines.length * s * 1.08) / 2;
-    best.lines.forEach((l, i) =>
-      ops.push({
-        kind: "text",
-        text: l,
-        x: left,
-        y: y0 + s * 1.08 * (i + 0.5),
-        size: s,
-        font: font(900, s, HEAD_FONT),
-        color: o.lineAccent ? o.accent : "#ffffff",
-        align: "left",
-        maxW: colW,
-      }),
-    );
+  for (const l of stripText(m, headFont, o.texts, colW, h - textTop)) {
+    const x = left + l.x;
+    ops.push({
+      kind: "text",
+      text: l.text,
+      x,
+      y: textTop + l.y,
+      size: l.size,
+      font: headFont(l.size),
+      color: l.accent || o.lineAccent ? o.accent : "#ffffff",
+      align: "left",
+      maxW: right - x,
+    });
   }
   return ops;
 }
 
-/** «+200% до 50 000 ₽ и 500 фриспинов» → «+200% до 50K ₽ + 500 FS». */
-export function compactOffer(t: string): string {
-  return (
-    t
-      .replace(/(\d)[\s  .,]?000[\s  .,]?000\b/g, "$1M")
-      .replace(/(\d+)[\s  .,]000\b/g, "$1K")
-      .replace(/\s(и|і|та|and)\s/gi, " + ")
-      // \w в JS — только латиница: окончания кириллицей ловим явно («фриспинов» целиком).
-      .replace(/фри\s?спин[а-яёії]*|free\s?spins?|фриспін[а-яёії]*/gi, "FS")
-      .replace(/фрибет[а-яёії]*/gi, "FB")
-      .replace(/\s+/g, " ")
-      .trim()
-  );
+/** Лица на подложке (доли) → общая рамка; null — не знаем. */
+function faceUnion(list: Box01[] | undefined): Box01 | null {
+  const f = (list ?? []).filter((b) => b.w > 0.04 && b.h > 0.04);
+  if (!f.length) return null;
+  const x = Math.min(...f.map((b) => b.x)), y = Math.min(...f.map((b) => b.y));
+  return { x, y, w: Math.max(...f.map((b) => b.x + b.w)) - x, h: Math.max(...f.map((b) => b.y + b.h)) - y };
 }
 
-/** Оффер → строки афиши: число крупно (акцентом), слова к нему — строкой мельче. */
-export function offerRows(offer: string): { text: string; rel: number; accent: boolean }[] {
-  const parts = offer
-    .split(/\s(?:\+|и|і|та|and|y|e|und|et|ve)\s(?=[+\d])/i)
-    .map((p) => p.trim())
-    .filter(Boolean);
-  const rows: { text: string; rel: number; accent: boolean }[] = [];
-  parts.forEach((p, i) => {
-    if (i) rows.push({ text: "+", rel: 0.45, accent: true });
-    const mm = /^(\D*?)\s*([+\-]?\d[\d\s.,]*%?|x\d+)\s*(.*)$/i.exec(p);
-    if (!mm) {
-      rows.push({ text: p.toUpperCase(), rel: 0.5, accent: false });
-      return;
-    }
-    const [, pre, num, post] = mm;
-    if (pre.trim()) rows.push({ text: pre.trim().toUpperCase(), rel: 0.36, accent: false });
-    rows.push({ text: num.trim(), rel: 1, accent: true });
-    if (post.trim()) rows.push({ text: post.trim().toUpperCase(), rel: 0.38, accent: false });
-  });
-  return rows;
-}
-
-/** Главная часть оффера — до первого «+ / и»: «+200% до 50K ₽». */
-function mainPart(t: string): string {
-  const c = compactOffer(t);
-  return c.split(/\s\+\s/)[0].trim();
-}
-
-// Колонка: сверху лого, заголовок, оффер афишей, внизу кнопка; герой — под текстом
-// (башня, квадрат, портрет) или справа от колонки (горизонталь).
+// Колонка: лого, текст афишей, кнопка.
+//  • горизонталь и квадрат с персонажем слоем — колонка слева, герой справа;
+//  • остальные — текст сверху, герой под ним, кнопка внизу поверх героя, но не на лице.
+// Лицо (или макушка персонажа) задаёт границу: текст — до него, подложка при нужде сдвигается.
 function layoutColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m: Measure): Op[] {
-  // Горизонталь: колонка текста слева, герой справа. Остальные: колонка во всю ширину
-  // над героем (в подложке он в нижней половине, от ~45% высоты).
-  // Квадрат с персонажем слоем — тоже колонка слева и персонаж справа во всю высоту:
-  // под текстом в квадрате ему остаётся полоска, и ту закрывает кнопка.
-  const land = kind === "landscape" || (kind === "square" && !!o.hero);
+  const P = o.plateSize ?? PLATES[kind];
+  const land = kind === "landscape" || (kind === "square" && (!!o.hero || P.w / P.h > 1.2));
+  const pad = kind === "tower" ? Math.round(w * 0.08) : Math.round(Math.min(w, h) * 0.06);
+  const colW = land ? Math.round(w * (kind === "square" ? 0.5 : 0.52)) - pad : w - pad * 2;
+  const cx = pad + colW / 2;
+
+  // Кнопка — по колонке и по высоте баннера: видна сразу, но не спорит с оффером.
+  const btn = buttonOps(
+    o,
+    m,
+    colW * (land ? 0.82 : kind === "tower" ? 1 : 0.62),
+    Math.max(
+      Math.min(26, h * 0.16),
+      o.ctaArt
+        ? Math.min(colW * 0.27, h * (land ? 0.17 : kind === "square" ? 0.15 : 0.115))
+        : Math.min(colW * 0.2, h * (land ? 0.13 : kind === "square" ? 0.12 : 0.085)),
+    ),
+    (bw, bh) => ({ x: Math.round(cx - bw / 2), y: Math.round(h - pad - bh) }),
+  );
+  const btnTop = btn.box ? btn.box.y : h;
+
+  let logoBox: Box | null = null;
+  if (o.logo && !o.logoHero) {
+    let lh = Math.min(colW * (kind === "tower" ? 0.4 : 0.24), h * (kind === "tower" ? 0.06 : kind === "portrait" ? 0.075 : 0.11));
+    let lw = (lh * o.logo.w) / Math.max(1, o.logo.h);
+    const maxLw = colW * (kind === "tower" ? 0.88 : 0.72);
+    if (lw > maxLw) [lw, lh] = [maxLw, (lh * maxLw) / lw];
+    logoBox = { x: Math.round(cx - lw / 2), y: pad, w: Math.round(lw), h: Math.round(lh) };
+  }
+  const top = logoBox ? logoBox.y + logoBox.h + pad * 0.55 : pad;
+
+  // Низ текста и герой.
+  const plate: Extract<Op, { kind: "plate" }> = { kind: "plate", mode: "cover", box: { x: 0, y: 0, w, h } };
+  let bottom = btnTop - pad * 0.5;
+  let heroBox: Box | null = null;
+  if (land) {
+    if (o.hero) {
+      const a = o.hero.w / Math.max(1, o.hero.h);
+      const zx = pad + colW + pad * 0.2;
+      const zw = w - zx;
+      // Край персонажа (плечо, рука) может уйти за правый край — так он крупнее.
+      const hh = Math.min(h * 0.97, (zw * 1.18) / a);
+      const hw = hh * a;
+      const x = hw > zw ? zx : o.hero.cuts?.right ? w - hw : zx + (zw - hw) / 2;
+      heroBox = { x: Math.round(x), y: h - Math.round(hh), w: Math.round(hw), h: Math.round(hh) };
+    } else {
+      const f = faceUnion(o.plateFaces);
+      if (f) {
+        // Лицо левее колонки — сдвигаем подложку вправо (слева — её зеркало).
+        const s = Math.max(w / P.w, h / P.h);
+        const pw = P.w * s;
+        const ox = (w - pw) / 2;
+        // Плечо и рука — до 0.7 ширины лица левее него: текст лучше не класть и на них.
+        const body = Math.max(0, f.x - f.w * 0.7) * pw;
+        const need = pad + colW + pad * 0.6 - (ox + body);
+        const room = w - (ox + (f.x + f.w * 1.25) * pw);
+        const dx = Math.round(Math.min(need, room, body * 0.95 - ox));
+        if (dx > 0) plate.shift = { x: dx, y: 0 };
+      }
+    }
+  } else {
+    const zoneMax = top + (btnTop - top) * (kind === "tower" ? 0.52 : kind === "square" ? 0.56 : 0.5);
+    if (o.hero) {
+      const a = o.hero.w / Math.max(1, o.hero.h);
+      bottom = Math.min(btnTop - pad * 0.5, zoneMax);
+      // Персонаж крупно: почти во всю ширину, низ может уйти за край баннера (там кнопка).
+      const zoneH = h - bottom - pad * 0.2;
+      let hw = Math.min(w * 1.04, zoneH * 1.3 * a);
+      let hh = hw / a;
+      if (hh < zoneH * 0.75 && hw < w) [hh, hw] = [zoneH * 0.75, zoneH * 0.75 * a];
+      const y = Math.max(bottom + pad * 0.2, h - hh);
+      heroBox = { x: Math.round((w - hw) / 2), y: Math.round(y), w: Math.round(hw), h: Math.round(hh) };
+    } else {
+      const s = Math.max(w / P.w, h / P.h);
+      const ph = P.h * s;
+      const oy = (h - ph) / 2;
+      const f = faceUnion(o.plateFaces);
+      if (f) {
+        const faceTop = oy + f.y * ph;
+        // Подбородок размечен на глаз — с запасом.
+        const faceBot = faceTop + f.h * 1.12 * ph;
+        // Сдвиг вниз: текст получает до zoneMax, лицо остаётся над кнопкой; сверху — зеркало
+        // чистого верха подложки, поэтому не дальше, чем там пусто.
+        const dy = Math.round(
+          Math.max(0, Math.min(zoneMax - faceTop, btnTop - pad * 0.3 - faceBot, f.y * ph * 0.95 - oy)),
+        );
+        if (dy > 0) plate.shift = { x: 0, y: dy };
+        bottom = Math.min(btnTop - pad * 0.5, faceTop + dy - pad * 0.3);
+      } else {
+        // Лиц не знаем: в подложке герой в нижней половине, от ~45% высоты.
+        const heroTop = oy + ph * 0.45;
+        bottom = Math.max(top + h * (kind === "tower" ? 0.2 : 0.3), Math.min(heroTop, btnTop) - pad * 0.5);
+        bottom = Math.min(bottom, btnTop - pad * 0.5);
+      }
+    }
+  }
+
   const ops: Op[] = [
-    { kind: "plate", mode: "cover", box: { x: 0, y: 0, w, h } },
+    plate,
     land
       ? { kind: "shade", dir: "left", box: { x: 0, y: 0, w: Math.round(w * 0.72), h } }
-      : { kind: "shade", dir: "top", box: { x: 0, y: 0, w, h: Math.round(h * 0.55) } },
+      : { kind: "shade", dir: "top", box: { x: 0, y: 0, w, h: Math.round(Math.min(h, bottom * 1.25)) } },
   ];
-  const pad = kind === "tower" ? Math.round(w * 0.09) : Math.round(Math.min(w, h) * 0.07);
-  const colW = land ? Math.round(w * 0.54) - pad : w - pad * 2;
-  const cx = pad + colW / 2;
-  let y = pad;
-  if (o.logo && !o.logoHero) {
-    const lh = Math.round(Math.min(colW * 0.22, h * (kind === "tower" ? 0.06 : 0.11)));
-    const lw = Math.min(colW, Math.round((lh * o.logo.w) / Math.max(1, o.logo.h)));
-    ops.push({ kind: "logo", box: { x: Math.round(cx - lw / 2), y, w: lw, h: lh } });
-    y += lh + pad * 0.8;
-  }
-  let btnTop = h;
-  const cta = o.texts.cta.trim().toUpperCase();
-  if (cta && o.ctaArt) {
-    const a = o.ctaArt.w / o.ctaArt.h;
-    let bw = Math.min(w - pad, colW * (land ? 0.9 : 1.08));
-    let bh = bw / a;
-    const maxBh = Math.min(colW * 0.4, 80, kind === "tower" ? Infinity : h * 0.2);
-    if (bh > maxBh) [bh, bw] = [maxBh, maxBh * a];
-    const box = {
-      x: Math.round(cx - bw / 2),
-      y: Math.round(h - pad * 0.7 - bh),
-      w: Math.round(bw),
-      h: Math.round(bh),
-    };
-    ops.push({ kind: "button", box, color: o.accent, art: true });
-    btnTop = box.y;
-  } else if (cta) {
-    const bh = Math.round(Math.min(colW * 0.24, 54, kind === "tower" ? Infinity : h * 0.16));
-    const bw = Math.round(land ? colW * 0.85 : colW);
-    const size = fitSize(m, cta, 800, BODY_FONT, bw - bh * 0.6, Math.min(bh * 0.4, 18), 7) ?? 7;
-    const box = { x: Math.round(cx - bw / 2), y: h - pad - bh, w: bw, h: bh };
-    btnTop = box.y;
-    ops.push({ kind: "button", box, color: o.accent });
-    ops.push({
-      kind: "text",
-      text: cta,
-      x: cx,
-      y: box.y + bh / 2,
-      size,
-      font: font(800, size, BODY_FONT),
-      color: inkOn(o.accent),
-      noArt: true,
-      align: "center",
-      maxW: bw - 6,
-    });
-  }
-  // Текст — крупно и по центру свободной зоны: над героем (в подложке он в нижней
-  // половине, от ~45% высоты) или, у горизонтали, над кнопкой — без «дыры» посередине.
-  const plate = PLATES[kind];
-  const plateScale = Math.max(w / plate.w, h / plate.h);
-  const heroTop = (h - plate.h * plateScale) / 2 + plate.h * plateScale * 0.45;
-  const top = y;
-  // Персонаж слоем: текст — в верхней части (у горизонтали — слева), персонаж — под ней
-  // (справа), без привязки к подложке.
-  const bottom = land
-    ? btnTop - pad * 0.6
-    : o.hero
-      ? Math.min(
-          btnTop - pad * 0.5,
-          top + Math.max(h * 0.3, (h - top) * (kind === "tower" ? 0.42 : 0.48)),
-        )
-      : Math.max(top + h * (kind === "tower" ? 0.2 : 0.3), Math.min(heroTop, btnTop) - pad * 0.5);
-  if (o.hero) {
-    const a = o.hero.w / Math.max(1, o.hero.h);
-    // Зона персонажа: под текстом (перекрывая край зоны — текст рисуется поверх) до низа;
-    // у горизонтали — правая половина во всю высоту. Кнопка ложится поверх персонажа.
-    const zone = land
-      ? {
-          x: pad + colW + pad * 0.3,
-          y: pad * 0.3,
-          w: w - (pad + colW + pad * 0.3) - pad * 0.3,
-          h: h - pad * 0.3,
-        }
-      : {
-          x: (w - Math.min(w, colW * 1.3)) / 2,
-          y: bottom - pad * 0.3,
-          w: Math.min(w, colW * 1.3),
-          h: h - bottom + pad * 0.3,
-        };
-    const sc = Math.min(zone.w / a, zone.h);
-    const hh = sc;
-    const hw = sc * a;
-    const box = {
-      x: Math.round(zone.x + (zone.w - hw) / 2),
-      y: h - Math.round(hh),
-      w: Math.round(hw),
-      h: Math.round(hh),
-    };
-    // Под текст и кнопку: сразу после подложки и затемнения.
-    ops.splice(2, 0, { kind: "hero", box });
-  }
+  if (heroBox) ops.push({ kind: "hero", box: heroBox });
+  if (logoBox) ops.push({ kind: "logo", box: logoBox });
+
   if (o.logoHero && o.logo) {
     const zone = bottom - top;
-    let lw = colW;
+    let lw = colW * 0.94;
     let lh = (lw * o.logo.h) / Math.max(1, o.logo.w);
-    if (lh > zone * 0.5) [lh, lw] = [zone * 0.5, (zone * 0.5 * o.logo.w) / Math.max(1, o.logo.h)];
+    if (lh > zone * 0.6) [lh, lw] = [zone * 0.6, (zone * 0.6 * o.logo.w) / Math.max(1, o.logo.h)];
     ops.push({
       kind: "logo",
       box: {
@@ -949,82 +927,74 @@ function layoutColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m: Me
       },
     });
   }
-  const headline = o.texts.headline.trim().toUpperCase();
-  const offer = o.texts.offer.trim();
-  // Оффер афишей, как в промо-лендинге: числа огромные, слова к ним — строкой мельче
-  // («+200%» / «ДО 50 000 ₽» / «+» / «500» / «ФРИСПИНОВ»). Заголовок — над ним.
-  // Не влезает — сжимаем оффер, потом убираем заголовок, потом оставляем главное.
-  const variants: [string, string][] = [
-    [headline, offer],
-    [headline, compactOffer(offer)],
-    ["", compactOffer(offer)],
-    ["", mainPart(offer)],
-  ];
-  type Row = { text: string; size: number; color: string; gapBefore: number };
-  let rows: Row[] | null = null;
-  let blockH = 0;
-  for (const [vh, vo] of variants) {
-    if (rows) break;
-    const spec = offerRows(vo);
-    // Самая мелкая строка афиши — не мельче 8 px; иначе — следующий, более сжатый вариант.
-    const minRel = Math.min(vh ? 0.42 : 1, ...spec.map((r) => r.rel));
-    for (let k = Math.min(colW * 0.36, 140, (bottom - top) * 0.7); k * minRel >= 8; k -= 0.5) {
-      const out: Row[] = [];
-      let okFit = true;
-      const hs = k * 0.42;
-      const hl = vh ? wrap(m, vh, font(900, hs, HEAD_FONT), colW, 3) : [];
-      if (!hl) continue;
-      hl.forEach((l, i) =>
-        out.push({ text: l, size: hs, color: "#ffffff", gapBefore: i ? hs * 0.08 : 0 }),
-      );
-      spec.forEach((r, i) => {
-        if (!okFit) return;
-        const size = k * r.rel;
-        const ls = wrap(m, r.text, font(900, size, HEAD_FONT), colW, r.rel < 0.6 ? 2 : 1);
-        if (!ls) {
-          okFit = false;
-          return;
-        }
-        ls.forEach((l, j) =>
-          out.push({
-            text: l,
-            size,
-            color: r.accent ? o.accent : "#ffffff",
-            gapBefore: j ? size * 0.08 : i === 0 && hl.length ? hs * 0.7 : size * 0.12,
-          }),
-        );
-      });
-      if (!okFit) continue;
-      const hgt = out.reduce((sum, r) => sum + r.gapBefore + r.size * 1.02, 0);
-      if (hgt > (bottom - top) * 0.94) continue;
-      rows = out;
-      blockH = hgt;
-      break;
-    }
-  }
-  if (rows) {
-    let yy = top + (bottom - top - blockH) / 2;
-    for (const r of rows) {
-      yy += r.gapBefore;
-      ops.push({
-        kind: "text",
-        text: r.text,
-        x: cx,
-        y: yy + r.size * 0.52,
-        size: r.size,
-        font: font(900, r.size, HEAD_FONT),
-        color: r.color,
-        align: "center",
-        maxW: colW,
-      });
-      yy += r.size * 1.02;
-    }
-  }
 
+  // Самая мелкая строка — читаемая: доля меньшей стороны, но не меньше 8 px.
+  const p = poster(m, headFont, o.texts, colW, bottom - top, Math.max(8, Math.min(w, h) * 0.03));
+  let shiftBtn = 0;
+  if (p) {
+    // Лишнее место — воздухом между строками, а не дырой сверху и снизу.
+    // Строки одного заголовка не разносим.
+    const loose = p.rows.map((r, i) => i > 0 && (r.accent !== p.rows[i - 1].accent || Math.abs(r.size - p.rows[i - 1].size) > 0.5));
+    const n = loose.filter(Boolean).length;
+    const spread = n ? Math.min(((bottom - top - p.height) * 0.45) / n, Math.min(...p.rows.map((r) => r.size)) * 0.5) : 0;
+    const free = bottom - top - p.height - spread * n;
+    // Горизонталь: лого, текст и кнопка — одной группой по центру, без дыр между ними.
+    const lift = land && free > pad ? Math.min(free * 0.5, h * 0.12) : 0;
+    let y = top + (free - lift) / 2;
+    shiftBtn = Math.round(lift * 0.8);
+    for (const [i, r] of p.rows.entries()) {
+      y += r.gap + (loose[i] ? spread : 0);
+      ops.push(rowOp(r, cx, y, "center", colW, o));
+      y += r.size * LINE;
+    }
+  }
+  for (const b of btn.ops) {
+    if (b.kind === "button") ops.push({ ...b, box: { ...b.box, y: b.box.y - shiftBtn } });
+    else if (b.kind === "text") ops.push({ ...b, y: b.y - shiftBtn });
+  }
   return ops;
 }
 
 // ---------------------------------------------------------------- браузер
+
+/** Персонаж слоем: срезы по краям вырезки скруглены или погашены (heroEdge). */
+async function loadHero(src: string): Promise<{ img: HTMLImageElement; cuts: HeroCuts | null }> {
+  const img = await loadImg(src);
+  const c = document.createElement("canvas");
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  if (!g || !c.width || !c.height) return { img, cuts: null };
+  try {
+    g.drawImage(img, 0, 0);
+    const id = g.getImageData(0, 0, c.width, c.height);
+    const cuts = softenHeroCuts(id.data, c.width, c.height);
+    if (!cuts) return { img, cuts };
+    g.putImageData(id, 0, 0);
+    return { img: await loadImg(c.toDataURL("image/png")), cuts };
+  } catch {
+    return { img, cuts: null };
+  }
+}
+
+/** Надпись-ассет без огрызков соседних строк листа (у карточек, сохранённых раньше, они есть). */
+async function loadArt(src: string): Promise<HTMLImageElement> {
+  const img = await loadImg(src);
+  const c = document.createElement("canvas");
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const g = c.getContext("2d", { willReadFrequently: true });
+  if (!g || !c.width || !c.height) return img;
+  try {
+    g.drawImage(img, 0, 0);
+    const id = g.getImageData(0, 0, c.width, c.height);
+    if (!dropCrumbs(id.data, c.width, c.height)) return img;
+    g.putImageData(id, 0, 0);
+    return await loadImg(c.toDataURL("image/png"));
+  } catch {
+    return img;
+  }
+}
 
 const loadImg = (src: string) =>
   new Promise<HTMLImageElement>((resolve, reject) => {
@@ -1089,7 +1059,7 @@ export function bannerSlides(o: LayerOpts): { name: SlideName; opts: LayerOpts }
   const headline = t.headline.trim();
   const offer = t.offer.trim();
   const sub = (t.sub ?? "").trim();
-  const one = (text: string) => ({ ...t, headline: "", offer: text, sub: "" });
+  const one = (text: string) => ({ ...t, headline: "", offer: text, sub: "", note: "" });
   const out: { name: SlideName; opts: LayerOpts }[] = [];
   if (headline) out.push({ name: "headline", opts: { ...base, texts: one(headline) } });
   if (offer) out.push({ name: "offer", opts: { ...base, lineAccent: true, texts: one(offer) } });
@@ -1167,15 +1137,16 @@ export async function prepareBanner(
     o.logoSrc ? loadImg(o.logoSrc).catch(() => null) : Promise.resolve(null),
     Promise.all(
       (o.art ?? []).map((p) =>
-        loadImg(p.src)
+        loadArt(p.src)
           .then((img) => ({ ...p, img }))
           .catch(() => null),
       ),
     ),
   ]);
   const pieceImgs = await Promise.all((o.pieceSrc ?? []).map((s) => loadImg(s).catch(() => null)));
-  const ctaImg = o.cta ? await loadImg(o.cta.src).catch(() => null) : null;
-  const heroImg = o.heroSrc ? await loadImg(o.heroSrc).catch(() => null) : null;
+  const ctaImg = o.cta ? await loadArt(o.cta.src).catch(() => null) : null;
+  const heroLayer = o.heroSrc ? await loadHero(o.heroSrc).catch(() => null) : null;
+  const heroImg = heroLayer?.img ?? null;
   const decorImgs: Partial<Record<DecorName, HTMLImageElement>> = {};
   for (const [k, src] of Object.entries(o.decorSrc ?? {}) as [DecorName, string][])
     if (src) {
@@ -1210,9 +1181,10 @@ export async function prepareBanner(
   };
   const full: LayerOpts = {
     ...o,
+    plateSize: { w: plate.naturalWidth, h: plate.naturalHeight },
     logo: logo ? { w: logo.naturalWidth, h: logo.naturalHeight } : null,
     ctaArt: ctaImg ? { w: ctaImg.naturalWidth, h: ctaImg.naturalHeight } : null,
-    hero: heroImg ? { w: heroImg.naturalWidth, h: heroImg.naturalHeight } : null,
+    hero: heroImg ? { w: heroImg.naturalWidth, h: heroImg.naturalHeight, cuts: heroLayer?.cuts } : null,
     decor: Object.fromEntries(
       Object.entries(decorImgs).map(([k, img]) => [k, { w: img.naturalWidth, h: img.naturalHeight }]),
     ),
@@ -1498,7 +1470,8 @@ export async function prepareBanner(
           // Фон и герой стоят: в GIF вес — это пиксели, которые меняются; движутся надписи и кнопка.
           g.drawImage(bgBlur, 0, 0);
           g.drawImage(hero, op.box.x, op.box.y);
-        } else drawCover(g, plate, op.box, 0.5);
+        } else if (op.shift) drawShifted(g, plate, op.box, op.shift);
+        else drawCover(g, plate, op.box, 0.5);
       } else if (op.kind === "shade") {
         const b = op.box;
         const gr =
@@ -1732,7 +1705,7 @@ function drawText(g: CanvasRenderingContext2D, op: TextOp) {
   g.textBaseline = "middle";
   g.save();
   g.shadowColor = "rgba(0,0,0,.6)";
-  g.shadowBlur = op.color === "#ffffff" || op.color === "#0b0815" ? Math.round(op.size * 0.35) : 0;
+  g.shadowBlur = op.noArt ? 0 : op.color === "#ffffff" || op.color === "#0b0815" ? Math.round(op.size * 0.35) : 0;
   g.fillStyle = op.color;
   g.fillText(op.text, op.x, op.y, op.maxW);
   g.restore();
@@ -1779,6 +1752,29 @@ export function bannerFrames(
     b.draw(g, (start + (i / n) * loop) % loop, style);
     return g.getImageData(0, 0, b.w, b.h).data;
   });
+}
+
+/** Подложка «cover», сдвинутая вправо / вниз; открывшийся край — её же зеркало. */
+function drawShifted(g: CanvasRenderingContext2D, img: HTMLImageElement, b: Box, d: { x: number; y: number }) {
+  const s = Math.max(b.w / img.naturalWidth, b.h / img.naturalHeight);
+  const iw = img.naturalWidth * s, ih = img.naturalHeight * s;
+  const x = b.x + (b.w - iw) / 2 + d.x, y = b.y + (b.h - ih) / 2 + d.y;
+  g.save();
+  g.imageSmoothingQuality = "high";
+  g.drawImage(img, x, y, iw, ih);
+  if (x > b.x || y > b.y) {
+    g.save();
+    g.translate(x > b.x ? x : 0, y > b.y ? y : 0);
+    g.scale(x > b.x ? -1 : 1, y > b.y ? -1 : 1);
+    g.beginPath();
+    // Зеркалим только открывшуюся полосу (пиксель внахлёст — без шва).
+    if (x > b.x) g.rect(-1, b.y, x - b.x + 1, b.h);
+    else g.rect(b.x, -1, b.w, y - b.y + 1);
+    g.clip();
+    g.drawImage(img, x > b.x ? 0 : x, y > b.y ? 0 : y, iw, ih);
+    g.restore();
+  }
+  g.restore();
 }
 
 /** Картинка «cover» в рамку; fx — куда смещён кадр по горизонтали (0 — левый край, 0.5 — центр). */

@@ -112,3 +112,47 @@ export function sameWord(a: string, b: string): boolean {
       .replace(/[ABCEHKMOPTXY]/g, (c) => lat[c] ?? c);
   return n(a) === n(b);
 }
+
+/**
+ * Огрызки соседних строк листа: рамка слова с запасом захватывает верх или низ букв соседа —
+ * на баннере это чёрточки под надписью. Стираем отдельные пятна, которые лежат у самого
+ * верхнего или нижнего края рамки; само слово, точки и надстрочные знаки (Й, Ё, %) внутри
+ * неё и края не касаются. Возвращает true, если что-то стёрто.
+ */
+export function dropCrumbs(d: Uint8ClampedArray | Uint8Array, w: number, h: number): boolean {
+  const seen = new Uint8Array(w * h);
+  const touch = Math.max(3, Math.round(h * 0.02));
+  const spots: { px: number[]; y0: number; y1: number }[] = [];
+  for (let s = 0; s < w * h; s++) {
+    if (seen[s] || !d[s * 4 + 3]) continue;
+    seen[s] = 1;
+    const px = [s];
+    let y0 = h;
+    let y1 = 0;
+    for (let i = 0; i < px.length; i++) {
+      const p = px[i];
+      const x = p % w;
+      const y = (p - x) / w;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+      for (let yy = Math.max(0, y - 1); yy <= Math.min(h - 1, y + 1); yy++)
+        for (let xx = Math.max(0, x - 1); xx <= Math.min(w - 1, x + 1); xx++) {
+          const q = yy * w + xx;
+          if (!seen[q] && d[q * 4 + 3]) {
+            seen[q] = 1;
+            px.push(q);
+          }
+        }
+    }
+    spots.push({ px, y0, y1 });
+  }
+  const main = Math.max(0, ...spots.map((s) => s.px.length));
+  let hit = false;
+  for (const s of spots) {
+    if (s.px.length > main * 0.1 || s.y1 - s.y0 > h * 0.2) continue;
+    if (s.y0 > touch && s.y1 < h - 1 - touch) continue;
+    for (const p of s.px) d[p * 4 + 3] = 0;
+    hit = true;
+  }
+  return hit;
+}

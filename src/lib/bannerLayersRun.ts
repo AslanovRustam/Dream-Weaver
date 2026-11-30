@@ -3,13 +3,16 @@
 
 import { accentFromPalette, paletteFromImage } from "./imagePalette";
 import {
+  cleanTexts,
   compactOffer,
   gifKind,
   layerKind,
   offerRows,
+  plateForm,
   PLATES,
   renderBanner,
   type BannerTexts,
+  type Box01,
   type DecorName,
   type TextSlots,
   type LayerKind,
@@ -113,7 +116,7 @@ function textsFromRead(base: GeneratePayload, r: MasterRead): BannerTexts {
       if (head) t.headline = head;
     }
   }
-  return { ...t, layout: slotsFromRead(r) };
+  return cleanTexts({ ...t, layout: slotsFromRead(r) });
 }
 
 async function bannerTexts(base: GeneratePayload, master: string, read?: MasterRead | null): Promise<BannerTexts> {
@@ -166,7 +169,7 @@ async function bannerTexts(base: GeneratePayload, master: string, read?: MasterR
   const norm = (s: string) => s.toUpperCase().replace(/[^\p{L}\p{N}]/gu, "");
   // Тот же текст в заголовке и оффере — один раз.
   if (out.offer && norm(out.offer) === norm(out.headline)) out.offer = "";
-  return { ...out, sideL: free(side("-left")), sideR: free(side("-right")), age, brand };
+  return cleanTexts({ ...out, sideL: free(side("-left")), sideR: free(side("-right")), age, brand });
 }
 
 /** Число/процент строки — «+150%», «500», «50 000» — чтобы узнавать один оффер в разных записях. */
@@ -197,6 +200,7 @@ async function textArt(texts: BannerTexts, master: string): Promise<ArtPiece[]> 
   lines.push({ text: texts.offer }, { text: compactOffer(texts.offer) });
   // Доп-текст — последним: лист ограничен, недостающие слова кадр нарисует шрифтом.
   if (texts.sub) lines.push({ text: texts.sub, role: "light" });
+  if (texts.note) lines.push({ text: texts.note, role: "light" });
   // 10 слов + кнопка: на 1536 px строки со свечением ещё не слипаются (14 — уже да).
   const tokens = sheetTokens(
     lines.filter((l) => l.text.trim()),
@@ -309,7 +313,8 @@ function masterArt(ctx: LayeredCtx) {
       const saved = await savedOf(ctx);
       if (saved?.texts && saved.art?.length)
         return {
-          texts: saved.texts,
+          // Карточки, собранные раньше, хранят оффер с повторами.
+          texts: cleanTexts(saved.texts),
           accent: saved.accent ?? "#f5b324",
           art: saved.art.map(({ src, ...p }) => ({ ...p, src })),
         };
@@ -376,6 +381,36 @@ async function plateFor(kind: LayerKind, ctx: LayeredCtx): Promise<string> {
   ctx.plates.set(key, res.image);
   if (res.image.startsWith("data:")) persist(ctx, { plates: { [kind]: res.image } });
   return res.image;
+}
+
+/**
+ * Лица на подложке — граница текста и кнопки (разметка центовая, без кредитов); помнит карточка.
+ * Не ответила — раскладка считает, что герой там, где просили подложку.
+ */
+const facesCache = new Map<string, Promise<Box01[]>>();
+async function plateFaces(form: LayerKind, plate: string, ctx: LayeredCtx, texts: BannerTexts): Promise<Box01[] | undefined> {
+  // Полоса режется по левой трети подложки — лица ей не нужны.
+  if (form === "strip") return undefined;
+  const known = ctx.freshPlates ? undefined : texts.plateHeads?.[form];
+  if (known) return known;
+  const key = `${plate.length}|${plate.slice(-48)}`;
+  let p = facesCache.get(key);
+  if (!p) {
+    p = apiFetch("/api/read-layout", { method: "POST", json: { image: plate, mode: "heads" } })
+      .then(async (r) => {
+        if (!r.ok) throw new Error("read-layout");
+        return ((await r.json()) as MasterRead).faces.map(b01);
+      })
+      .then((faces) => {
+        // Лица живут в тех же текстах карточки: копим по формам.
+        texts.plateHeads = { ...texts.plateHeads, [form]: faces };
+        persist(ctx, { texts });
+        return faces;
+      });
+    p.catch(() => facesCache.delete(key));
+    facesCache.set(key, p);
+  }
+  return p.catch(() => undefined);
 }
 
 /** Фон без персонажа — горизонтальный или вертикальный, один на ориентацию и мастер. */
@@ -613,7 +648,7 @@ function decorFor(ctx: LayeredCtx) {
 /** Тексты и акцент мастера без листа надписей (лист — платная генерация, вырезкам не нужен). */
 async function masterTexts(ctx: LayeredCtx): Promise<{ texts: BannerTexts; accent: string }> {
   const saved = await savedOf(ctx);
-  if (saved?.texts) return { texts: saved.texts, accent: saved.accent ?? "#f5b324" };
+  if (saved?.texts) return { texts: cleanTexts(saved.texts), accent: saved.accent ?? "#f5b324" };
   const [texts, accent] = await Promise.all([
     masterRead(ctx).then((r) => bannerTexts(ctx.base, ctx.master, r)),
     paletteFromImage(ctx.master)
@@ -692,13 +727,16 @@ export async function layersFor(
 ): Promise<LayerSource> {
   const ctx = await withLogo(ctx0);
   const kind = gifKind(size.w, size.h);
-  const [{ texts, accent, art }, plate] = await Promise.all([masterArt(ctx), plateFor(kind, ctx)]);
+  const form = plateForm(kind);
+  const [{ texts, accent, art }, plate] = await Promise.all([masterArt(ctx), plateFor(form, ctx)]);
+  const faces = await plateFaces(form, plate, ctx, texts);
   return {
     kind,
     plate,
     opts: {
       texts,
       accent,
+      plateFaces: faces,
       logoSrc: ctx.logo?.src,
       art: art.filter((p) => p.role !== "button"),
       cta: art.find((p) => p.role === "button") ?? null,

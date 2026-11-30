@@ -4,9 +4,10 @@
 //    ONE image prompt — cinematic iGaming hero, and CRITICALLY: no
 //    text/letters/words in the image (numbers allowed), so the email stays
 //    easy to translate.
-// 2) OpenAI's images API (gpt-image-2.5-flare) renders it. A logo/reference
-//    banner can be passed as a style REFERENCE (never rendered as-is) via
-//    the i2i /v1/images/edits path. "Overlay" mode is handled on the client.
+// 2) OpenAI's images API (gpt-image-2.5-flare) renders it. A style-reference
+//    banner goes through the i2i /v1/images/edits path. The brand logo is never
+//    shown to the model: in "reference" mode the server places the file itself on
+//    the finished picture (logoComposite.ts); "overlay" mode is the client's job.
 //
 // Also used (via presetTemplate/feature) by the wheel/slot/crash landing
 // builders for their AI background + character generation — same engine,
@@ -26,6 +27,8 @@ import { imageUsageFromResponse } from "@/lib/openai-pricing";
 import { openAiSizeString } from "@/lib/imageSizes";
 import { HERO_PROMPT_RULES } from "@/lib/emailHeroRules";
 import { grokOnFailure, grokPrimaryText } from "@/lib/grokImage";
+import { composeLogo, logoColors } from "@/lib/logoComposite";
+import { bestSlot, judgeSlots } from "@/lib/logoSpot";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -59,16 +62,11 @@ const NO_TEXT =
   "ABSOLUTELY NO text, letters, words, captions, watermarks or logos anywhere in the image. " +
   "Numbers/digits are allowed. Leave clean negative space for text to be overlaid later.";
 
-// Когда логотип отдан референсом, запрет снимается — но только с него.
-// Остальной текст по-прежнему нельзя: письмо переводят, а текст в картинке не
-// переводится. Логотип — знак бренда, а не надпись, и от языка не зависит.
+// Логотип модель не рисует (перерисует): оставляет место, файл ставит код.
 const NO_TEXT_WITH_LOGO =
-  "NO text, letters, words, captions or watermarks anywhere in the image — with ONE exception: " +
-  "the brand logo from the attached reference image. Reproduce that logo faithfully: same shapes, " +
-  "proportions and colours, no redesign, no added or altered wording, no distortion. Place it ONCE, " +
-  "in a clean area near the top, at a modest size (about 15% of the image width), so it reads as " +
-  "branding and not as the subject. Numbers/digits are allowed. Leave clean negative space for text " +
-  "to be overlaid later.";
+  NO_TEXT +
+  " Keep ONE calm area at the TOP CENTER (about 34% of the width, 16% of the height): only a smooth, " +
+  "out-of-focus background there, no objects, faces, sparkles or frames — the brand logo is added later.";
 
 async function composePrompt(brief: string, apiKey: string, noText: string): Promise<string> {
   const system =
@@ -162,15 +160,14 @@ export async function POST(request: Request) {
 
   // A chosen preset drives the visual style directly; otherwise the agent
   // composes a prompt from the brief (which must then be non-empty).
-  // Логотип в режиме «референс» уходит входной картинкой в image-to-image, и
-  // модель рисует его в баннере. «Поверх» — другой путь: там логотип кладут
-  // на готовую картинку на клиенте, и генератору о нём знать незачем.
-  const drawsLogo = !!(
+  // Логотип в режиме «референс» сервер ставит из файла на готовую картинку.
+  // «Поверх» — другой путь: там его кладёт клиент, и генератору о нём знать незачем.
+  const placesLogo = !!(
     body.logoBase64 &&
     body.logoMode === "reference" &&
     body.logoBase64.startsWith("data:")
   );
-  const noText = drawsLogo ? NO_TEXT_WITH_LOGO : NO_TEXT;
+  const noText = placesLogo ? NO_TEXT_WITH_LOGO : NO_TEXT;
 
   const preset = (body.presetTemplate || "").trim();
   const hasSource = typeof body.textlessOf === "string" && body.textlessOf.startsWith("data:image/");
@@ -187,19 +184,10 @@ export async function POST(request: Request) {
   const isEmailHero = (body.feature || "email-hero") === "email-hero";
   const prompt = isEmailHero ? `${base}\n\n${HERO_PROMPT_RULES}\n\n${noText}` : `${base}\n\n${noText}`;
 
-  // Reference images (up to 4, per OpenAI's /v1/images/edits limit): the
-  // brand logo (style-only, never drawn) and/or a style-reference banner
-  // (palette/mood/lighting only, never its composition/text/logo).
+  // Reference images (up to 4, per OpenAI's /v1/images/edits limit): a
+  // style-reference banner (palette/mood/lighting only, never its
+  // composition/text/logo).
   const refs: { dataUrl: string; note: string }[] = [];
-  if (drawsLogo) {
-    refs.push({
-      dataUrl: body.logoBase64!,
-      note:
-        "BRAND LOGO: the attached image is the brand's logo. Draw it into the banner exactly as it is — " +
-        "same shapes, proportions and colours — once, near the top, small. Take the brand's colour accents " +
-        "from it as well. Do NOT redesign it, do NOT add any other text.",
-    });
-  }
   if (body.styleReferenceImage && body.styleReferenceImage.startsWith("data:")) {
     refs.push({
       dataUrl: body.styleReferenceImage,
@@ -214,31 +202,20 @@ export async function POST(request: Request) {
   // Источник уходит в image-to-image, промпт — «повтори, убери текст».
   const textlessOf = typeof body.textlessOf === "string" && body.textlessOf.startsWith("data:image/") ? body.textlessOf : "";
   if (textlessOf) {
-    // Лого бренда (если отдано референсом) остаётся: одна копия у верха, его символ — можно в декоре.
-    const logoRef = drawsLogo ? refs.find((r) => r.dataUrl === body.logoBase64) : undefined;
     refs.splice(0, refs.length, {
       dataUrl: textlessOf,
       note:
         "SOURCE: the attached campaign banner. Reproduce THIS SAME image — identical composition, framing, objects, " +
-        "characters, colours, materials and lighting — but REMOVE every piece of text: headline, letters, numbers, buttons " +
-        "and badges" +
-        (logoRef ? "" : ", logos and wordmarks") +
-        ". Repaint those areas naturally so the background continues seamlessly. Do not add anything new" +
-        (logoRef ? " except the brand logo described below." : "."),
+        "characters, colours, materials and lighting — but REMOVE every piece of text: headline, letters, numbers, buttons, " +
+        "badges, logos and wordmarks. Repaint those areas naturally so the background continues seamlessly. Do not add anything new.",
     });
-    if (logoRef) {
-      refs.push({
-        dataUrl: logoRef.dataUrl,
-        note:
-          "BRAND LOGO: the second attached image is the brand's logo. Draw it exactly as it is — same shapes, proportions, " +
-          "colours and wordmark — ONCE, in a clean area near the top, small (about 15% of the width). Its SYMBOL (icon part " +
-          "only, never the wordmark) may also appear as a decorative motif on props, coins or ornaments already in the scene.",
-      });
-    }
   }
   const aspectRatio = (body.aspectRatio || "").trim() || "3:2";
   const size = openAiSizeString(aspectRatio);
-  const fullPrompt = ((textlessOf ? `Clean text-free version of the attached banner, same image.\n\n${noText}` : prompt) + (refs.length ? "\n\n" + refs.map((r) => r.note).join("\n") : "")).slice(
+  // Знак модель не видит — гамму бренда отдаём цветами.
+  const brandColors = placesLogo && !textlessOf ? await logoColors(body.logoBase64!).catch(() => []) : [];
+  const brandLine = brandColors.length ? ` Brand colour accents: ${brandColors.join(", ")}.` : "";
+  const fullPrompt = ((textlessOf ? `Clean text-free version of the attached banner, same image.\n\n${noText}` : prompt + brandLine) + (refs.length ? "\n\n" + refs.map((r) => r.note).join("\n") : "")).slice(
     0,
     4000,
   );
@@ -333,7 +310,21 @@ export async function POST(request: Request) {
     await refund();
     return Response.json({ error: "No image payload" }, { status: 502 });
   }
-  const imageUrl = `data:image/png;base64,${b64}`;
+  let imageUrl = `data:image/png;base64,${b64}`;
+  if (placesLogo) {
+    try {
+      const placed = await composeLogo(imageUrl, body.logoBase64!, {
+        choose: async (img, slots) => {
+          const v = await judgeSlots(img, slots, apiKey, user.id);
+          return v && bestSlot(slots, v);
+        },
+      });
+      imageUrl = placed.image;
+    } catch (e) {
+      // Шапка без знака лучше, чем потерянная оплаченная генерация.
+      console.error("email hero logo failed", e);
+    }
+  }
 
   const iu = imageUsageFromResponse(json);
   await recordUsage(user.id, {
