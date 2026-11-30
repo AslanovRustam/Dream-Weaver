@@ -10,7 +10,8 @@
 // Серверный модуль. Все внешние запросы — через safe-fetch (SSRF-защита, прокси
 // для заблокированных сайтов).
 import { extractLogoCandidates, extractSiteName, nameFromHost } from "@/lib/brandExtract";
-import { fetchPublicHtml, fetchPublicImage, fetchPublicUrlFollowing } from "@/lib/safe-fetch";
+import { guessGeo } from "@/lib/geoBlock";
+import { fetchPublicHtml, fetchPublicImage, fetchPublicUrlFollowing, proxyUrl } from "@/lib/safe-fetch";
 import { sniffDocument } from "@/lib/request-guard";
 import { chromePath, withScreenshots, type Shot } from "./screenshot";
 
@@ -33,7 +34,15 @@ export type TzLinkInfo = {
   text: string;
   /** Почему не открылась. */
   error?: string;
+  /** Сайт закрыт для страны сервера (и через прокси, если он есть). */
+  blocked?: boolean;
 };
+
+/** Что пишем, когда сайт закрыт по стране: пользователю — что сделать. */
+const blockedNote = () =>
+  proxyUrl()
+    ? "сайт закрыт для нашего сервера даже через прокси — пришлите скриншоты сайта"
+    : "сайт закрыт для страны нашего сервера — пришлите скриншоты сайта";
 
 export type TzSource = { kind: "text" | "file" | "image" | "link"; name: string; ok: boolean; note?: string };
 
@@ -155,7 +164,7 @@ function googleExport(url: string): { kind: "doc" | "image"; url: string } | nul
   return null;
 }
 
-async function openLink(url: string): Promise<{ info: TzLinkInfo; images: TzImage[] }> {
+async function openLink(url: string, geo: string | null): Promise<{ info: TzLinkInfo; images: TzImage[] }> {
   const base: TzLinkInfo = { url, ok: false, kind: "page", name: nameFromHost(url), title: "", description: "", text: "" };
   const g = googleExport(url);
   try {
@@ -174,7 +183,9 @@ async function openLink(url: string): Promise<{ info: TzLinkInfo; images: TzImag
         images: [{ id: "", src: toDataUrl(buffer, mime), from: `ссылка ${url}` }],
       };
     }
-    const { html, finalUrl } = await withTimeout(fetchPublicHtml(url), LINK_TIMEOUT);
+    const { html, finalUrl, blocked } = await withTimeout(fetchPublicHtml(url, { geo }), LINK_TIMEOUT * 2);
+    // Блок по стране — не сайт: ни текст, ни картинки этой страницы не референс.
+    if (blocked) return { info: { ...base, url: finalUrl || url, blocked: true, error: blockedNote() }, images: [] };
     const head = html.slice(0, 80_000);
     const info: TzLinkInfo = {
       ...base,
@@ -265,6 +276,8 @@ export async function ingestTz(input: TzInput, onEvent: TzEvent = () => {}): Pro
 
   // Ссылки — из всего текста (и из файлов тоже), параллельно.
   const urls = findLinks(texts.join("\n"));
+  // Страна оффера — если сайт закрыт для страны сервера, смотрим через прокси этой страны.
+  const geo = urls.length ? guessGeo(texts.join("\n"), urls) : null;
   if (urls.length) onEvent(`Открываю ссылки: ${urls.length}`);
   const hostOf = (u: string) => {
     try {
@@ -280,14 +293,14 @@ export async function ingestTz(input: TzInput, onEvent: TzEvent = () => {}): Pro
     const shotsP = Promise.all(
       shotUrls.map((u) =>
         shoot(u).then((sh) => {
-          if (sh) onEvent(`Скриншот ${hostOf(u)} — смотрю стиль сайта`);
+          if (sh && !sh.blocked) onEvent(`Скриншот ${hostOf(u)}${sh.proxied ? ` (через ${(geo ?? "прокси").toUpperCase()})` : ""} — смотрю стиль сайта`);
           return [u, sh] as const;
         }),
       ),
     );
     const openedP = Promise.all(
       urls.map((u) =>
-        openLink(u).then((o) => {
+        openLink(u, geo).then((o) => {
         const host = (() => {
           try {
             return new URL(o.info.url).host.replace(/^www\./, "");
@@ -305,12 +318,23 @@ export async function ingestTz(input: TzInput, onEvent: TzEvent = () => {}): Pro
       ),
     );
     return { opened: await openedP, shots: new Map<string, Shot | null>(await shotsP) };
-  });
+  }, { geo });
   // Отрисованная страница главнее пустого HTML: её текст и скриншот — референс стиля.
   for (const o of opened) {
     const sh = shots.get(o.info.url) ?? shots.get(urls.find((u) => hostOf(u) === hostOf(o.info.url)) ?? "");
     if (!sh) continue;
-    if (sh.text.trim().length > o.info.text.length) o.info.text = sh.text.trim().slice(0, 2500);
+    if (sh.blocked) {
+      // Блок отрисовался скриптом (в HTML его не было) — сайт для нас закрыт.
+      if (o.info.kind === "page" && !o.info.blocked) {
+        o.info = { ...o.info, ok: false, blocked: true, text: "", error: blockedNote() };
+        o.images = [];
+        onEvent(`${hostOf(o.info.url)} закрыт для нашей страны`);
+      }
+      continue;
+    }
+    // HTML был блок-страницей, а скриншот (через прокси) — живой сайт: текст берём с него.
+    if (o.info.blocked || sh.text.trim().length > o.info.text.length) o.info.text = sh.text.trim().slice(0, 2500);
+    o.info.blocked = false;
     if (!o.info.title && sh.title) o.info.title = sh.title.slice(0, 160);
     o.info.ok = true;
     o.info.error = undefined;

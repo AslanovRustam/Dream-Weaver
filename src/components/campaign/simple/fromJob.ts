@@ -15,7 +15,7 @@ import { tzImageByRole, type TzUnderstood } from "@/lib/tz/client";
 import type { TzJob } from "@/lib/tz/understand";
 import { lookupBrand } from "@/lib/brandLookup";
 import { looksLikeUrl, nameFromHost } from "@/lib/brandExtract";
-import { shrinkPng } from "@/lib/imageCompress";
+import { prepareLogo } from "@/lib/imageCompress";
 import { paletteFromImage, type ImagePalette } from "@/lib/imagePalette";
 
 export type CampaignTicks = Record<CampaignPart, boolean>;
@@ -218,14 +218,14 @@ export async function jobImages(u: TzUnderstood, brief: CampaignBrief): Promise<
 
   const logo = tzImageByRole(u, "brand");
   if (logo) {
-    patch.logo = await shrinkPng(logo, 480).catch(() => logo);
+    patch.logo = await prepareLogo(logo).catch(() => logo);
     logoFrom = "brief";
   } else {
     const site = job.brand.site || job.links.find((l) => l.role === "brand")?.url || "";
     if (site) {
       try {
         const r = await lookupBrand(site);
-        patch.logo = await shrinkPng(r.logo_data_url, 256).catch(() => r.logo_data_url);
+        patch.logo = await prepareLogo(r.logo_data_url).catch(() => r.logo_data_url);
         logoFrom = "site";
         if (!brief.brand) patch.brand = (r.brand_name && !looksLikeUrl(r.brand_name) ? r.brand_name : nameFromHost(r.site_url || site)).slice(0, 40);
         if (!job.brand.colors.length && /^#[0-9a-f]{6}$/i.test(r.accent_color_hex)) {

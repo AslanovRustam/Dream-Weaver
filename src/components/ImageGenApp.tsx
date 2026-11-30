@@ -3,6 +3,7 @@
 import { track } from "@/lib/analytics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { prepareBanner, renderBanner, type LayerSource } from "@/lib/bannerLayers";
+import type { SavedLayers } from "@/lib/bannerLayersRun";
 import { idbSet } from "@/lib/idbStore";
 import { useRouter } from "next/navigation";
 import {
@@ -33,6 +34,7 @@ import { GenerationErrorCard } from "./GenerationErrorCard";
 import { ToolCoachmark } from "./ToolCoachmark";
 import { type Quality } from "./QualityPicker";
 import { toast } from "sonner";
+import { prepareLogo } from "@/lib/imageCompress";
 import { downloadAsJpg, type GeneratePayload } from "@/lib/imageGen";
 import { estimateBannerCredits, LANDING_FROM_BANNER_PRICE_CREDITS, RESIZE_CREDITS_PER_FORMAT } from "@/lib/credit-estimate";
 import { SimpleBannerInput, SimpleBannerStatus, type AutoCandidate, type AutoPhase, type AutoState } from "./banner/SimpleBannerPanel";
@@ -284,7 +286,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
         // Лица персонажей знают все варианты: на них не ложится ничего.
         const faces = layers.opts.slots?.faces;
         const variants: LayerSource["opts"][] = [layers.opts];
-        if (layers.opts.slots) variants.push({ ...layers.opts, slots: { blocks: [], faces } });
+        // Надписи вырезаны из самого мастера (на своих местах) — сравнивать не с чем, вариант один.
+        if (layers.opts.slots && !layers.opts.pieces) variants.push({ ...layers.opts, slots: { blocks: [], faces } });
         const srcs = await Promise.all(
           variants.map((op) => renderBanner(w, h, layers.kind, layers.plate, op)),
         );
@@ -313,13 +316,17 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
               r = await judge(srcs);
             }
             if (r.best >= 0 && r.best < srcs.length) pick = r.best;
+            // Раскладка по местам оригинала (0) держит его композицию; стандартная перекладывает
+            // текст в другую часть кадра и оставляет пустым место, где он был. Оценка шумная —
+            // уступаем только явному перевесу (≥ 2 балла).
+            if (pick !== 0 && layers.opts.slots && r.scores[0] !== undefined && r.scores[pick] - r.scores[0] < 2) pick = 0;
             note = `оценка композиции ${r.scores[pick]}/10`;
           } catch {
             /* оценка недоступна — берём раскладку по местам оригинала */
           }
         }
         const src = srcs[pick];
-        layeredPick.current = { forUrl: layeredMaster, w, h, kind: layers.kind, plate: layers.plate, opts: variants[pick] };
+        layeredPick.current ={ forUrl: layeredMaster, w, h, kind: layers.kind, plate: layers.plate, opts: variants[pick] };
         if (alive) setLayeredView({ forUrl: layeredMaster, status: "done", src, note });
       } catch (e) {
         if (alive)
@@ -332,6 +339,9 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     })();
     return () => {
       alive = false;
+      // Прерванный прогон не должен остаться «running»: мастер мигнул (A → null → A) —
+      // иначе проверка forUrl выше не даст пересобрать его заново, и спиннер висит вечно.
+      setLayeredView((v) => (v?.forUrl === layeredMaster && v.status === "running" ? null : v));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [layeredMaster]);
@@ -824,6 +834,12 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
           });
         }
 
+        // Логотип карточки — в форму: следующая генерация будет с ним же.
+        if (snap.banner_layers && (snap.banner_layers as { logo?: unknown }).logo)
+          apiJson<{ layers: SavedLayers | null }>(`/api/history/${card.id}/layers`)
+            .then((r) => r.layers?.logo && setBrandLogo(r.layers.logo.src))
+            .catch(() => undefined);
+
         gen.setMasterImage({
           image: card.master.image_url,
           payload: restoredPayload,
@@ -851,8 +867,12 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     if (typeof window === "undefined") return;
     localStorage.setItem("brand_name", brandName);
     localStorage.setItem("brand_language", language);
-    if (brandLogo) localStorage.setItem("brand_logo", brandLogo);
-    else localStorage.removeItem("brand_logo");
+    try {
+      if (brandLogo) localStorage.setItem("brand_logo", brandLogo);
+      else localStorage.removeItem("brand_logo");
+    } catch {
+      /* места в хранилище нет — лого останется до перезагрузки и в карточке */
+    }
   }, [brandName, brandLogo, language]);
 
   // Detach + auto-clone when the user moves the loaded master into a
@@ -967,7 +987,29 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     }
   };
 
-  const onLogoFile = (file: File | null) => compressImageFile(file, setBrandLogo, 256);
+  // Логотип ставит на баннер код — из самого файла, поэтому без белой подложки и JPEG.
+  const onLogoFile = (file: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith("image/") && !/\.svg$/i.test(file.name)) {
+      alert("Нужен файл изображения — PNG, JPG или SVG.");
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      alert("Файл слишком большой (макс 8 МБ).");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => alert("Не удалось прочитать файл. Попробуйте другой.");
+    reader.onload = () => {
+      let src = String(reader.result);
+      // Windows без записи о .svg отдаёт файл без типа — картинкой он так не откроется.
+      if (/\.svg$/i.test(file.name)) src = src.replace(/^data:[^;,]*/, "data:image/svg+xml");
+      prepareLogo(src)
+        .then(setBrandLogo)
+        .catch(() => alert("Не удалось обработать изображение. Попробуйте другой файл."));
+    };
+    reader.readAsDataURL(file);
+  };
 
   // Сколько вариантов баннера просить за одну кнопку. Выбор помним между
   // сессиями: у человека обычно есть своя привычка — одному хватает одного,
@@ -1412,7 +1454,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     if (job.brand.name) setBrandName(job.brand.name);
     const logoId = job.images.find((i) => i.role === "brand")?.id;
     const logo = images.find((i) => i.id === logoId)?.src;
-    if (logo) setBrandLogo(logo);
+    if (logo) setBrandLogo(await prepareLogo(logo).catch(() => logo));
     setReferenceImage(images.find((i) => i.id === b.mainRefId)?.src ?? "");
     const pal = job.brand.colors.length ? job.brand.colors : job.style.palette;
     setColorRoles((rs) => rs.map((r, i) => (pal[i] ? { ...r, enabled: true, hex: pal[i] } : { ...r, enabled: false })));

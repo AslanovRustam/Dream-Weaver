@@ -46,6 +46,7 @@ import {
   type GifNetwork,
   type GifNetworkId,
 } from "@/lib/gifNetworks";
+import { prepareLogo } from "@/lib/imageCompress";
 import { generateImage, type GeneratePayload } from "@/lib/imageGen";
 import {
   checkByTz,
@@ -444,6 +445,7 @@ export function GifGenApp() {
         }),
       },
     );
+    const tzLogo = tzImage(u, job.images.find((i) => i.role === "brand")?.id);
     // Форма баннер-генератора, собранная здесь же (свои поля у слота и события).
     const isSlot = tpl.id === "preset2";
     const eventLike = tpl.id === "preset3" || tpl.id === "preset5";
@@ -460,7 +462,7 @@ export function GifGenApp() {
       person_enabled: !isSlot,
       person_gender: isSlot ? null : "female",
       brand_name: job.brand.name,
-      brand_logo: tzImage(u, job.images.find((i) => i.role === "brand")?.id),
+      brand_logo: tzLogo ? await prepareLogo(tzLogo).catch(() => tzLogo) : tzLogo,
       language: CREATIVE_LANGUAGES.some((l) => l.value === job.language) ? job.language : "auto",
       reference_image: tzImage(u, b.mainRefId),
       subheadline_text: eventLike ? b.sub : "",

@@ -26,7 +26,8 @@ const SYSTEM = [
   "- text should not cover the main character's body or the key object either;",
   "- text should sit where the scene invites it (inside frames / plaques / empty areas), with a clear hierarchy headline → offer → button;",
   "- no empty plaques or frames left without text, no leftover remains of an old button behind the new one;",
-  "- balance and readability close to the original.",
+  "- HOLES are a serious flaw (−3 or more): a large empty area where the ORIGINAL had lettering (e.g. the original's text column on one side left blank while the text moved elsewhere), or the original's brand / logo name dropped;",
+  "- balance and readability close to the original: the text keeps the original's side and order (brand → headline → offer → button).",
   'Return strict JSON: {"scores": number[], "issues": string[][]} — one score and a short list of concrete problems (English, ≤ 3 items) per candidate, in candidate order.',
 ].join("\n");
 

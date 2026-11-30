@@ -20,6 +20,8 @@ const SYSTEM = [
   "You analyse the layout of an advertising banner image.",
   "1) List EVERY piece of readable text, one entry per visual block (a multi-line headline is ONE entry; an offer like '350 € + 250 free spins' spread over lines is ONE entry).",
   "   role: headline (main title) | offer (bonus / money / percent / free spins) | button (call-to-action label on a button) | feature (short benefit items, often with icons, in a list or row) | brand (brand / casino name, logo wordmark) | legal (18+, play responsibly, terms) | other (speech bubbles, labels inside the scene).",
+  "   A logo lockup (emblem / crown / icon + wordmark + the slogan or tagline set right under or beside it) is ONE brand entry: text = wordmark then slogan, box = the WHOLE lockup including the emblem. A slogan inside the lockup is brand, never headline.",
+  "   A small kicker line set right above or below the main title (e.g. 'APPARAT' over 'SLOT TOURNAMENT') is part of that headline entry.",
   "   box: the tight bounding box of that text block as [x, y, width, height] in FRACTIONS of the image (0..1, origin top-left). For a button, the box of the WHOLE button shape.",
   "2) faces: the bounding box of EVERY face or head of a character — people, mascots, cartoon characters, animals, dragons, gods — [x, y, width, height] in fractions, from the top of the hair/crown/horns to the chin.",
   'Return strict JSON: {"texts": [{"text": string, "role": string, "box": [number, number, number, number]}], "faces": [[number, number, number, number]]}.',

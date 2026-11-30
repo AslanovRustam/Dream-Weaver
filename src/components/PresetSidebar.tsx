@@ -31,6 +31,7 @@ import {
   type TemplateField,
 } from "@/lib/templateFields";
 import { PRESETS_BATCH_3 } from "@/lib/presetsBatch3";
+import { BATCH_4_GAMBLING_IDS, BATCH_4_SPORT_IDS, PRESETS_BATCH_4 } from "@/lib/presetsBatch4";
 
 export type { Preset, TemplateField };
 
@@ -1077,6 +1078,8 @@ The subject of the banner is the slot "{SUBJECT}". The reference images attached
   },
   // preset47–preset101 — third batch (Sep 2026), see src/lib/presetsBatch3.ts.
   ...PRESETS_BATCH_3,
+  // preset102–preset194 — fourth batch (Nov 2026), see src/lib/presetsBatch4.ts.
+  ...PRESETS_BATCH_4,
 ];
 
 // Generated 3:2 preview banners live in public/previews/<id>.webp —
@@ -1124,6 +1127,7 @@ export const CATEGORIES: Category[] = [
       "preset45",
       "preset46",
       "preset47", "preset48", "preset49", "preset50", "preset51", "preset52", "preset53", "preset54", "preset56", "preset57", "preset58", "preset60", "preset61", "preset62", "preset63", "preset64", "preset66", "preset67", "preset68", "preset69", "preset70", "preset72", "preset73", "preset74", "preset75", "preset77", "preset78", "preset80", "preset83", "preset84", "preset85", "preset87", "preset88", "preset89", "preset90", "preset91", "preset93", "preset94", "preset95", "preset96", "preset97", "preset98", "preset99", "preset100", "preset101",
+      ...BATCH_4_GAMBLING_IDS,
     ],
   },
   {
@@ -1152,6 +1156,7 @@ export const CATEGORIES: Category[] = [
       "preset37",
       "preset39",
       "preset59", "preset55", "preset65", "preset71", "preset76", "preset79", "preset81", "preset82", "preset86", "preset92",
+      ...BATCH_4_SPORT_IDS,
     ],
   },
 ];

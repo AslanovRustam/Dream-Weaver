@@ -16,6 +16,9 @@ import {
   type LayerSource,
 } from "./bannerLayers";
 import { slotsFromPixels } from "./textSlots";
+import { logoPiece, stripLogo } from "./logoCanvas";
+import type { LogoLayer } from "./logoLayer";
+import { cutMaster, hintsFromSlots } from "./masterCut";
 import { sheetTokens, type ArtPiece, type ArtRole } from "./textArt";
 import { apiFetch } from "./api-client";
 import { extractMasterDetails, generateImage, type GeneratePayload } from "./imageGen";
@@ -65,6 +68,15 @@ function slotsFromRead(r: MasterRead): TextSlots {
   return {
     blocks: [],
     head: union(of("headline")),
+    headRows: r.texts
+      .filter((t) => t.role === "headline")
+      .sort((a, b) => a.box[1] - b.box[1])
+      // Многострочная запись («SLOT\nTOURNAMENT») — строками, рамка делится поровну.
+      .flatMap((t) => {
+        const ls = t.text.split(/\n+/).map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+        const [x, y, w, h] = t.box;
+        return ls.map((text, i) => ({ text, box: { x, y: y + (h * i) / ls.length, w, h: h / ls.length } }));
+      }),
     offer: union(of("offer")),
     btn: union(of("button")),
     brand: union(of("brand")),
@@ -89,6 +101,18 @@ function textsFromRead(base: GeneratePayload, r: MasterRead): BannerTexts {
   };
   const norm = (s: string) => s.toUpperCase().replace(/[^\p{L}\p{N}]/gu, "");
   if (t.offer && norm(t.offer) === norm(t.headline)) t.offer = "";
+  // Логотип мастера = бренд + слоган: слоган — отдельной строкой под брендом. Название
+  // знаем из брифа — остальное в блоке бренда и есть слоган.
+  const lockup = join("brand");
+  if (base.brand_name && lockup) {
+    const tag = lockup.replace(new RegExp(base.brand_name.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"), "").replace(/^[\s\-–—|•·:]+|[\s\-–—|•·:]+$/g, "");
+    if (tag && tag.length <= 40 && norm(tag) !== norm(t.brand ?? "")) {
+      t.tagline = tag;
+      // Слоган уже в бренде — из заголовка его убираем («PLAY BIGGER APPARAT…» → «APPARAT…»).
+      const head = t.headline.replace(new RegExp(`^\\s*${tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*`, "i"), "").trim();
+      if (head) t.headline = head;
+    }
+  }
   return { ...t, layout: slotsFromRead(r) };
 }
 
@@ -209,6 +233,8 @@ export type LayeredCtx = {
   saved?: () => Promise<SavedLayers | null>;
   /** Перегенерация тайла: подложку рисуем заново, сохранённую не берём (тексты и надписи — берём). */
   freshPlates?: boolean;
+  /** Логотип, снятый с мастера (withLogo); null — логотипа нет. */
+  logo?: { src: string; box?: LogoLayer["box"]; treat?: LogoLayer["treat"] } | null;
 };
 
 /** Слои, сохранённые в карточке Истории (GET /api/history/[cardId]/layers). */
@@ -219,7 +245,38 @@ export type SavedLayers = {
   hero?: { src: string; w: number; h: number };
   bg?: Record<string, string>;
   plates?: Record<string, string>;
+  logo?: LogoLayer & { src: string };
 };
+
+/**
+ * Логотип мастера отдельно от мастера: знак — из файла (форма или карточка), мастер —
+ * с родными пикселями под ним. Дальше всё (тексты, чистая копия, вырезки, подложки)
+ * работает с мастером без логотипа, а знак ставится тем же файлом.
+ */
+const bareCache = new Map<string, Promise<string>>();
+async function withLogo(ctx: LayeredCtx): Promise<LayeredCtx> {
+  if (ctx.logo !== undefined) return ctx;
+  const saved = ctx.base.brand_logo && ctx.base.logo_layer ? null : (await savedOf(ctx))?.logo;
+  const src = saved?.src ?? ctx.base.brand_logo ?? "";
+  const layer = saved ?? ctx.base.logo_layer ?? null;
+  if (!src) return { ...ctx, logo: null };
+  let master = ctx.master;
+  if (layer) {
+    const key = ctxKey(ctx);
+    let p = bareCache.get(key);
+    if (!p) {
+      p = stripLogo(ctx.master, layer);
+      bareCache.set(key, p);
+    }
+    master = await p;
+  }
+  return {
+    ...ctx,
+    master,
+    base: { ...ctx.base, brand_logo: src, logo_layer: null },
+    logo: { src, box: layer?.box, treat: layer?.treat },
+  };
+}
 
 // Сохранение слоёв в карточку — по очереди: сервер дописывает манифест (чтение → запись),
 // параллельные запросы затёрли бы друг друга.
@@ -425,8 +482,9 @@ function heroFor(ctx: LayeredCtx) {
  */
 export async function gifLayersFor(
   size: { w: number; h: number },
-  ctx: LayeredCtx,
+  ctx0: LayeredCtx,
 ): Promise<LayerSource> {
+  const ctx = await withLogo(ctx0);
   const kind = gifKind(size.w, size.h);
   // Сначала дешёвое (фон ≈ 1.6 кр.), потом дорогое (персонаж и надписи — по 23):
   // упадёт фон — дорогие генерации не запускаются и не списываются.
@@ -440,7 +498,7 @@ export async function gifLayersFor(
     opts: {
       texts,
       accent,
-      logoSrc: ctx.base.brand_logo || undefined,
+      logoSrc: ctx.logo?.src,
       heroSrc: hero.src,
       art: art.filter((p) => p.role !== "button"),
       cta: art.find((p) => p.role === "button") ?? null,
@@ -458,6 +516,15 @@ async function cleanFor(ratio: string, ctx: LayeredCtx): Promise<string> {
     ctx.plates.set(key, fromCard);
     return fromCard;
   }
+  const image = await cleanCopy(ctx.master, ctx.base, ratio);
+  ctx.plates.set(key, image);
+  if (image.startsWith("data:")) persist(ctx, { plates: { clean: image } });
+  return image;
+}
+
+/** Генерация чистой копии (ластик по мастеру) — одна попытка, без кэша. */
+export async function cleanCopy(master: string, base: GeneratePayload, ratio: string): Promise<string> {
+  const ctx = { master, base };
   const [rw, rh] = ratio.split(":").map(Number);
   const r = rw && rh ? rw / rh : 1;
   const long = 1536;
@@ -482,8 +549,6 @@ async function cleanFor(ratio: string, ctx: LayeredCtx): Promise<string> {
     group_id: undefined,
     skip_history_attach: true,
   });
-  ctx.plates.set(key, res.image);
-  if (res.image.startsWith("data:")) persist(ctx, { plates: { clean: res.image } });
   return res.image;
 }
 
@@ -545,27 +610,61 @@ function decorFor(ctx: LayeredCtx) {
   return p.catch(() => ({}));
 }
 
+/** Тексты и акцент мастера без листа надписей (лист — платная генерация, вырезкам не нужен). */
+async function masterTexts(ctx: LayeredCtx): Promise<{ texts: BannerTexts; accent: string }> {
+  const saved = await savedOf(ctx);
+  if (saved?.texts) return { texts: saved.texts, accent: saved.accent ?? "#f5b324" };
+  const [texts, accent] = await Promise.all([
+    masterRead(ctx).then((r) => bannerTexts(ctx.base, ctx.master, r)),
+    paletteFromImage(ctx.master)
+      .then(accentFromPalette)
+      .catch(() => "#f5b324"),
+  ]);
+  return { texts, accent };
+}
+
 /**
- * Сам мастер, пересобранный по слоям (раздел «Слои»): подложка — чистая копия мастера
- * (композиция, персонаж, реквизит на месте), надписи модели — туда же, где они были
- * у мастера: заголовок сверху, оффер и кнопка снизу.
+ * Сам мастер, пересобранный по слоям (раздел «Слои»): подложка — мастер, где под надписями
+ * его чистая копия; надписи, лого и кнопка — вырезки из мастера на своих местах (masterCut).
+ * Вырезать не вышло — прежний путь: надписи модели по местам надписей мастера.
  */
 export async function masterLayers(
   size: { w: number; h: number },
   ratio: string,
-  ctx: LayeredCtx,
+  ctx0: LayeredCtx,
 ): Promise<LayerSource> {
-  const [plate, { texts, accent, art }, decorSrc] = await Promise.all([
-    cleanFor(ratio, ctx),
-    masterArt(ctx),
-    decorFor(ctx),
-  ]);
+  const ctx = await withLogo(ctx0);
+  const [plate, { texts, accent }] = await Promise.all([cleanFor(ratio, ctx), masterTexts(ctx)]);
   // Места: из разметки мастера (сохранена в тексты карточки); нет — по разнице с чистой копией
   // (лица всё равно берём из разметки, если она есть).
   const read = texts.layout ? null : await masterRead(ctx);
   const diff = texts.layout ? null : await textSlots(ctx.master, plate);
   const slots: TextSlots | null =
     texts.layout ?? (diff || read ? { blocks: [], ...(diff ?? {}), faces: read ? read.faces.map(b01) : diff?.faces } : null);
+  // Главный путь: надписи, лого и кнопка — вырезки из самого мастера на своих местах
+  // (тот же шрифт, то же лого, ничего не съезжает и не дублируется). Не вышло — перенабор.
+  const cutBy = (p: string) =>
+    cutMaster(ctx.master, p, size.w, size.h, hintsFromSlots(slots), slots?.faces ?? []).catch(() => null);
+  const cut = await cutBy(plate);
+  const L = ctx.logo;
+  if (cut) {
+    // Логотип — из файла на своём месте, поверх вырезок.
+    if (L?.box && L.treat)
+      cut.pieces.push({ ...(await logoPiece(L.src, L.box, L.treat, size.w, size.h)), role: "brand", text: "" });
+    return {
+      kind: gifKind(size.w, size.h),
+      plate: cut.plate,
+      opts: {
+        texts,
+        accent,
+        split: true,
+        slots,
+        pieces: cut.pieces.map(({ box, role }) => ({ box, role })),
+        pieceSrc: cut.pieces.map((p) => p.src),
+      },
+    };
+  }
+  const [{ art }, decorSrc] = await Promise.all([masterArt(ctx), decorFor(ctx)]);
   return {
     kind: gifKind(size.w, size.h),
     plate,
@@ -575,7 +674,8 @@ export async function masterLayers(
       split: true,
       slots,
       decorSrc,
-      logoSrc: ctx.base.brand_logo || undefined,
+      logoSrc: L?.src,
+      logoBox: L?.box,
       art: art.filter((p) => p.role !== "button"),
       cta: art.find((p) => p.role === "button") ?? null,
     },
@@ -588,8 +688,9 @@ export async function masterLayers(
  */
 export async function layersFor(
   size: { w: number; h: number },
-  ctx: LayeredCtx,
+  ctx0: LayeredCtx,
 ): Promise<LayerSource> {
+  const ctx = await withLogo(ctx0);
   const kind = gifKind(size.w, size.h);
   const [{ texts, accent, art }, plate] = await Promise.all([masterArt(ctx), plateFor(kind, ctx)]);
   return {
@@ -598,7 +699,7 @@ export async function layersFor(
     opts: {
       texts,
       accent,
-      logoSrc: ctx.base.brand_logo || undefined,
+      logoSrc: ctx.logo?.src,
       art: art.filter((p) => p.role !== "button"),
       cta: art.find((p) => p.role === "button") ?? null,
     },

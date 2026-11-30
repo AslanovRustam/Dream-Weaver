@@ -3,6 +3,7 @@ import { apiFetch } from "@/lib/api-client";
 import { refreshMe } from "@/components/AppHeader";
 import { CONTENT_FILTER_PREFIX, describeProviderError } from "@/lib/generation-errors";
 import { centerCrop } from "@/lib/resizePlan";
+import type { LogoLayer } from "@/lib/logoLayer";
 
 /** Подложка без текста под слоёную сборку (bannerLayers): форма кадра. */
 export type PlateKind = "wide" | "tall" | "square" | "landscape" | "portrait" | "bgwide" | "bgtall" | "clean";
@@ -25,6 +26,10 @@ export type GeneratePayload = {
   person_gender: "female" | "male" | null;
   brand_name?: string;
   brand_logo?: string;
+  /** Логотип, который код поставил на мастер: место и пиксели под ним. */
+  logo_layer?: LogoLayer | null;
+  /** Размеры, которые вырежут из этого источника (ресайз): от них размер знака и отступы. */
+  logo_targets?: { w: number; h: number }[];
   language?: string;
   slot_name?: string;
   slot_screenshot?: string;
@@ -189,6 +194,8 @@ export type GenerateResult = {
    *  or temporarily down. */
   card_id?: string | null;
   generation_id?: string | null;
+  /** Логотип из файла на этой картинке (если был в форме). */
+  logo_layer?: LogoLayer | null;
 };
 
 /** Тело запроса /api/generate-image — то же для вкладки и для серверной очереди генераций. */
@@ -210,6 +217,8 @@ export function bannerRequestBody(payload: GeneratePayload): Record<string, unkn
     brand_name: payload.brand_name || "",
     brand_logo: payload.brand_logo || "",
     brand_logo_decor: !!payload.brand_logo_decor,
+    logo_targets: payload.logo_targets,
+    logo_layer: payload.source_image && payload.logo_layer ? payload.logo_layer : undefined,
     language: payload.language || "auto",
     slot_name: payload.slot_name || "",
     slot_screenshot: payload.slot_screenshot || "",
@@ -266,6 +275,7 @@ export async function generateImage(payload: GeneratePayload): Promise<GenerateR
       detail?: string;
       card_id?: string | null;
       generation_id?: string | null;
+      logo_layer?: LogoLayer | null;
     };
     if (!res.ok || !data.image) {
       if (res.status === 401) {
@@ -320,6 +330,7 @@ export async function generateImage(payload: GeneratePayload): Promise<GenerateR
       usage,
       card_id: data.card_id ?? null,
       generation_id: data.generation_id ?? null,
+      logo_layer: data.logo_layer ?? null,
     };
   } finally {
     clearTimeout(timeout);

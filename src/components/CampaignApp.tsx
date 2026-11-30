@@ -26,7 +26,7 @@ import { browserLoader } from "@/lib/scenes/build";
 import { SCENES, scenePartsFor } from "@/lib/scenes/presets";
 import { buildEmailHtml } from "@/lib/emailExport";
 import { persistDraft } from "@/lib/emailDraftsStore";
-import { shrinkPng } from "@/lib/imageCompress";
+import { prepareLogo, shrinkPng } from "@/lib/imageCompress";
 import { apiFetch } from "@/lib/api-client";
 import { sourceHash, type CampaignI18n } from "@/lib/campaignI18n";
 import { EU_LANGS, isBuiltInLang } from "@/lib/euLangs";
@@ -314,7 +314,7 @@ export function CampaignApp() {
     if (fields.site && !isGuest) {
       try {
         const r = await lookupBrand(fields.site);
-        const logo = await shrinkPng(r.logo_data_url, 256).catch(() => r.logo_data_url);
+        const logo = await prepareLogo(r.logo_data_url).catch(() => r.logo_data_url);
         setB((p) => ({
           ...p,
           logo,
@@ -1108,7 +1108,7 @@ export function CampaignApp() {
   const pickLogo = async (file: File | undefined) => {
     if (!file || !file.type.startsWith("image/")) return;
     try {
-      set("logo", await shrinkPng(await readFile(file), 480));
+      set("logo", await prepareLogo(await readFile(file)));
     } catch {
       toast.error("Не удалось прочитать картинку");
     }

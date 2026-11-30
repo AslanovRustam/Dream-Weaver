@@ -16,6 +16,8 @@ import https from "node:https";
 import { isIP } from "node:net";
 import tls from "node:tls";
 
+import { htmlText, looksGeoBlocked } from "./geoBlock";
+
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 15_000;
 
@@ -290,27 +292,51 @@ function requestOnce(url: URL, ip: string, limit: number, proxy: URL | null): Pr
   });
 }
 
-/** Прокси для сайтов, недоступных из страны сервера: FETCH_PROXY_URL=http://user:pass@host:port. */
-function fetchProxy(): URL | null {
+/**
+ * Прокси для сайтов, закрытых для страны сервера:
+ *   FETCH_PROXY_URL=http://user:pass@host:port
+ * Страна выхода — шаблоном {geo} / {GEO} в адресе, как её задаёт провайдер
+ * (обычно в логине: http://user-country-{geo}:pass@host:port). Подставляется
+ * GEO оффера из ТЗ, без него — FETCH_PROXY_DEFAULT_GEO (по умолчанию ca).
+ */
+export function proxyUrl(geo?: string | null): URL | null {
   const raw = process.env.FETCH_PROXY_URL?.trim();
   if (!raw) return null;
+  const g = (geo || process.env.FETCH_PROXY_DEFAULT_GEO || "ca").trim().toLowerCase().replace(/[^a-z]/g, "").slice(0, 2) || "ca";
   try {
-    const u = new URL(raw);
+    const u = new URL(raw.replaceAll("{geo}", g).replaceAll("{GEO}", g.toUpperCase()));
     return u.protocol === "http:" ? u : null;
   } catch {
     return null;
   }
 }
 
-/** Сайт не ответил напрямую так, что стоит попробовать через прокси: сеть, таймаут, 403/451 (блок по стране). */
-const worthProxy = (r: RawResponse | null) => !r || r.status === 403 || r.status === 451;
+/** Ответ — блок по стране: 403/451 или страница «not allowed in your country». */
+function isGeoBlocked(r: RawResponse): boolean {
+  if (r.status === 403 || r.status === 451) return true;
+  if (r.status < 200 || r.status >= 300) return false;
+  const ct = String(r.headers["content-type"] ?? "").toLowerCase();
+  if (ct && !ct.includes("html")) return false;
+  const { text, title } = htmlText(r.body.subarray(0, 300_000).toString("utf8"));
+  return looksGeoBlocked(text, title);
+}
+
+export type FetchOpts = {
+  /** Страна оффера (ISO-2) — для прокси, если сайт закрыт для страны сервера. */
+  geo?: string | null;
+};
+
+/** Ответ с пометками: blocked — сайт закрыт по стране (и через прокси тоже,
+ *  если он был); proxied — ответ получен через прокси. */
+export type FollowedResponse = RawResponse & { blocked: boolean; proxied: boolean };
 
 /** Fetch an arbitrary public URL, manually following redirects (re-validating
  *  the target's IP at every hop) up to MAX_REDIRECTS times. Direct first; if
- *  the site is unreachable or geo-blocks us and FETCH_PROXY_URL is set — the
- *  same chain through the proxy. */
-export async function fetchPublicUrlFollowing(raw: string, limit: number): Promise<RawResponse> {
-  const proxy = fetchProxy();
+ *  the site is unreachable or geo-blocks us (403/451 or a «not allowed in your
+ *  country» page) and FETCH_PROXY_URL is set — the same chain through the
+ *  proxy, exiting in the offer's country (opts.geo). */
+export async function fetchPublicUrlFollowing(raw: string, limit: number, opts: FetchOpts = {}): Promise<FollowedResponse> {
+  const proxy = proxyUrl(opts.geo);
   const run = async (via: URL | null): Promise<RawResponse> => {
     let current = raw;
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -336,14 +362,19 @@ export async function fetchPublicUrlFollowing(raw: string, limit: number): Promi
     if (e instanceof UnsafeUrlError && !/timeout|ECONN|EHOST|ENET|socket/i.test(e.message)) throw e;
     directError = e;
   }
-  if (proxy && worthProxy(direct)) {
+  const directBlocked = direct ? isGeoBlocked(direct) : false;
+  if (proxy && (!direct || directBlocked)) {
     try {
-      return await run(proxy);
+      const via = await run(proxy);
+      const blocked = isGeoBlocked(via);
+      if (!blocked || !direct) return { ...via, blocked, proxied: true };
     } catch {
       /* прокси тоже не смог — отдаём прямой результат или его ошибку */
     }
+  } else if (directBlocked) {
+    console.warn(`[safe-fetch] ${new URL(raw).host} закрыт для страны сервера, FETCH_PROXY_URL не задан`);
   }
-  if (direct) return direct;
+  if (direct) return { ...direct, blocked: directBlocked, proxied: false };
   throw directError instanceof Error ? directError : new UnsafeUrlError("fetch failed");
 }
 
@@ -352,14 +383,15 @@ const header = (h: http.IncomingHttpHeaders, k: string) => String(h[k] ?? "").to
 /** Fetch a public webpage's HTML (size-capped, redirect-safe). Returns the
  *  final URL (post-redirects) alongside the text — callers resolve any
  *  relative asset URLs found in the markup against `finalUrl`, not `raw`. */
-export async function fetchPublicHtml(raw: string): Promise<{ html: string; finalUrl: string }> {
-  const res = await fetchPublicUrlFollowing(raw, MAX_HTML_BYTES);
+export async function fetchPublicHtml(raw: string, opts: FetchOpts = {}): Promise<{ html: string; finalUrl: string; blocked: boolean; proxied: boolean }> {
+  const res = await fetchPublicUrlFollowing(raw, MAX_HTML_BYTES, opts);
+  if (res.blocked) return { html: res.body.toString("utf8"), finalUrl: res.url || raw, blocked: true, proxied: res.proxied };
   if (res.status < 200 || res.status >= 300) throw new UnsafeUrlError(`upstream ${res.status}`);
   const ct = header(res.headers, "content-type");
   if (ct && !ct.includes("text/html") && !ct.includes("application/xhtml")) {
     throw new UnsafeUrlError("not an HTML page");
   }
-  return { html: res.body.toString("utf8"), finalUrl: res.url || raw };
+  return { html: res.body.toString("utf8"), finalUrl: res.url || raw, blocked: false, proxied: res.proxied };
 }
 
 /** Fetch an arbitrary public image URL (redirect-safe, unlike safeFetchImage

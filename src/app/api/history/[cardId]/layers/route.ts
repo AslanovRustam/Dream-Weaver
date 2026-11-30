@@ -14,6 +14,7 @@ import { getAdminClient } from "@/lib/supabase/admin";
 import { decodeDataUrl, uploadLayerAsset } from "@/lib/ftp/storage";
 import { assertImageDataUrl, rateLimitResponse, rejectLargeBody } from "@/lib/request-guard";
 import { safeFetchImage } from "@/lib/safe-fetch";
+import type { Frac, LogoTreat } from "@/lib/logoLayer";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -27,6 +28,8 @@ export type SavedLayers = {
   hero?: Img;
   bg?: Record<string, string>;
   plates?: Record<string, string>;
+  /** Логотип из файла (пишет generate-image): файл, место, подача и пиксели мастера под ним. */
+  logo?: { url: string; box: Frac; treat: LogoTreat; patch: string; patchBox: Frac };
 };
 
 type PostBody = {
@@ -154,6 +157,8 @@ export async function GET(request: Request, ctx: { params: Promise<{ cardId: str
       ? await Promise.all(saved.art.map(async (p) => ({ ...p, src: await data(p.url) })))
       : undefined;
     const heroSrc = await data(saved.hero?.url);
+    const L = saved.logo;
+    const [logoSrc, logoPatch] = L ? await Promise.all([data(L.url), data(L.patch)]) : [];
     return Response.json({
       layers: {
         texts: saved.texts,
@@ -164,6 +169,8 @@ export async function GET(request: Request, ctx: { params: Promise<{ cardId: str
           heroSrc && saved.hero ? { src: heroSrc, w: saved.hero.w, h: saved.hero.h } : undefined,
         bg: await map(saved.bg),
         plates: await map(saved.plates),
+        // Знак и пиксели под ним нужны вместе: без patch логотип мастера не снять.
+        logo: L && logoSrc && logoPatch ? { ...L, url: undefined, src: logoSrc, patch: logoPatch } : undefined,
       },
     });
   } catch (err) {

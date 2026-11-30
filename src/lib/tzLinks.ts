@@ -43,10 +43,12 @@ const decode = (s: string) =>
 async function openLink(url: string, timeoutMs: number): Promise<TzLink> {
   const fallback: TzLink = { url, name: nameFromHost(url), title: "", description: "", ok: false };
   try {
-    const { html, finalUrl } = await Promise.race([
+    const { html, finalUrl, blocked } = await Promise.race([
       fetchPublicHtml(url),
       new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), timeoutMs)),
     ]);
+    // Блок-страница по стране — не сайт: название из домена, как у недоступных.
+    if (blocked) return fallback;
     const head = html.slice(0, 60_000);
     const name = extractSiteName(html) || nameFromHost(finalUrl || url);
     return {

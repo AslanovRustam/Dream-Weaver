@@ -10,7 +10,7 @@ import { useAuth } from "@/lib/auth-context";
 // Вход в «Слои»: тот же каталог шаблонов, выбор открывает /banner-layers.
 export default function LayersTemplatesPage() {
   useEffect(() => {
-    document.title = "Слои · Шаблоны — GenGO";
+    document.title = "Баннеры · Шаблоны — GenGO";
   }, []);
 
   const { loading } = useAuth();

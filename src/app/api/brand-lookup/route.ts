@@ -163,7 +163,10 @@ export async function POST(request: Request) {
     let html: string;
     let finalUrl: string;
     try {
-      ({ html, finalUrl } = await fetchPublicHtml(siteUrl));
+      let blocked: boolean;
+      ({ html, finalUrl, blocked } = await fetchPublicHtml(siteUrl));
+      // Страница блокировки по стране — не сайт: лого и название с неё не берём.
+      if (blocked) throw new Error("geo-blocked");
     } catch {
       // Don't leak the raw fetch/network error (often just "не удалось открыть
       // сайт" with no actionable detail — e.g. a gambling operator's regional

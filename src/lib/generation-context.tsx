@@ -41,6 +41,8 @@ import { variationsFor } from "./bannerVariations";
 import { planResizes, type SourcePlan } from "./resizePlan";
 import { gifLayersFor, isLayered, masterLayers, runLayered, type SavedLayers } from "./bannerLayersRun";
 import type { LayerSource } from "./bannerLayers";
+import { stripLogo } from "./logoCanvas";
+import type { LogoLayer } from "./logoLayer";
 import type { SelectedSize } from "@/components/resize/ResizeBatchPanel";
 
 export type GenerationStatus = "idle" | "master_running" | "batch_running" | "done" | "error";
@@ -73,6 +75,8 @@ export type MasterVariant = {
   cardId?: string | null;
   usage?: UsageInfo | null;
   error?: string;
+  /** Логотип, который код поставил на этот вариант. */
+  logoLayer?: LogoLayer | null;
   /** Чем этот вариант отличался от соседей — уезжает в бриф вместе с ним. */
   variation?: string;
 };
@@ -330,6 +334,16 @@ export function GenerationProvider({ children }: ProviderProps) {
       return p;
     };
   }, []);
+  // Логотип мастера для ресайзов: после перезагрузки в памяти его нет — берём из карточки.
+  const withCardLogo = useCallback(
+    async (p: GeneratePayload): Promise<GeneratePayload> => {
+      // null — мастер сделан без логотипа из файла; undefined — не знаем (карточка из Истории).
+      if (p.logo_layer === null || (p.brand_logo && p.logo_layer)) return p;
+      const saved = (await savedFor(p.card_id)?.())?.logo;
+      return saved ? { ...p, brand_logo: saved.src, logo_layer: saved } : p;
+    },
+    [savedFor],
+  );
   const sourceCacheRef = useRef<Map<string, string>>(new Map());
 
   useEffect(() => {
@@ -441,7 +455,7 @@ export function GenerationProvider({ children }: ProviderProps) {
         lastUsage: v.usage ?? null,
         // Бриф запоминаем вместе с директивой варианта: «сгенерировать заново»
         // и карточка истории должны повторять именно этот кадр.
-        lastPayload: { ...payload, variation: v.variation ?? "", card_id: v.cardId ?? undefined },
+        lastPayload: { ...payload, variation: v.variation ?? "", card_id: v.cardId ?? undefined, logo_layer: v.logoLayer ?? null },
         lastMasterRatio: payload.aspect_ratio,
         activeVariantId: v.id,
         tiles: [],
@@ -495,6 +509,7 @@ export function GenerationProvider({ children }: ProviderProps) {
             imageUrl: result.image,
             cardId: result.card_id ?? null,
             usage: result.usage,
+            logoLayer: result.logo_layer ?? null,
           };
           if (n > 1) updateVariant(v.id, done);
           if (!first) {
@@ -544,15 +559,16 @@ export function GenerationProvider({ children }: ProviderProps) {
 
   const adoptMaster = useCallback<GenerationContextValue["adoptMaster"]>(
     ({ image, cardId, payload }) => {
-      activate({ id: `adopt${Date.now().toString(36)}`, status: "done", imageUrl: image, cardId, variation: payload.variation }, payload);
+      activate({ logoLayer: payload.logo_layer ?? null, id: `adopt${Date.now().toString(36)}`, status: "done", imageUrl: image, cardId, variation: payload.variation }, payload);
       patch({ status: "done", variants: [] });
     },
     [activate, patch],
   );
 
   const runBatch = useCallback<GenerationContextValue["runBatch"]>(
-    async ({ sizes, master, masterRatio, basePayload, reuseCache, resizeMode = "classic" }) => {
+    async ({ sizes, master, masterRatio, basePayload: basePayload0, reuseCache, resizeMode = "classic" }) => {
       if (sizes.length === 0 || !master) return;
+      const basePayload = await withCardLogo(basePayload0);
       resizeModeRef.current = resizeMode;
       cancelRef.current = false;
       const epoch = masterEpochRef.current;
@@ -637,7 +653,8 @@ export function GenerationProvider({ children }: ProviderProps) {
       let masterDetails: MasterDetails | null = null;
       if (needsVision) {
         try {
-          masterDetails = await extractMasterDetails(masterDataUrl);
+          // Надписи читаем без логотипа: его текст модель рисовать не должна.
+          masterDetails = await extractMasterDetails(await stripLogo(masterDataUrl, basePayload.logo_layer));
         } catch {
           masterDetails = null;
         }
@@ -683,6 +700,7 @@ export function GenerationProvider({ children }: ProviderProps) {
             master_details: isMicro ? undefined : masterDetails ?? undefined,
             group_id: isMicro ? plan.detail : rep.group_id,
             skip_history_attach: true,
+            logo_targets: planSizes.map((s) => ({ w: s.w, h: s.h })),
           };
           // t2i fallback: same prompt + aspect, no source image (used when i2i
           // trips content_filter — the master's prompt already passed safety).
@@ -756,7 +774,7 @@ export function GenerationProvider({ children }: ProviderProps) {
 
       patch({ status: "done" });
     },
-    [patch, updateTile],
+    [patch, updateTile, withCardLogo, savedFor],
   );
 
   const removeTile = useCallback((id: string) => {
@@ -794,7 +812,6 @@ export function GenerationProvider({ children }: ProviderProps) {
       // full-batch run is in flight) — ignore the second request so two calls
       // can't race and overwrite each other's result out of order.
       if (tile.status === "running" || snap.status === "batch_running") return;
-      const basePayload = snap.lastPayload ?? ({} as GeneratePayload);
       const masterRatio = snap.lastMasterRatio;
 
       updateTile(id, { status: "running", error: undefined });
@@ -812,6 +829,7 @@ export function GenerationProvider({ children }: ProviderProps) {
       };
 
       try {
+        const basePayload = await withCardLogo(snap.lastPayload ?? ({} as GeneratePayload));
         // Resolve a remote master to a dataURL first (canvas is CORS-tainted
         // otherwise), same as runBatch.
         let masterDataUrl = master;
@@ -851,7 +869,7 @@ export function GenerationProvider({ children }: ProviderProps) {
           let masterDetails: MasterDetails | null = null;
           if (!isMicro) {
             try {
-              masterDetails = await extractMasterDetails(masterDataUrl);
+              masterDetails = await extractMasterDetails(await stripLogo(masterDataUrl, basePayload.logo_layer));
             } catch {
               masterDetails = null;
             }
@@ -865,6 +883,7 @@ export function GenerationProvider({ children }: ProviderProps) {
             master_details: isMicro ? undefined : masterDetails ?? undefined,
             group_id: isMicro ? plan.detail : tile.size.group_id,
             skip_history_attach: true,
+            logo_targets: [{ w: tile.size.w, h: tile.size.h }],
           };
           try {
             const res = await generateImage(i2iPayload);
@@ -907,7 +926,7 @@ export function GenerationProvider({ children }: ProviderProps) {
         });
       }
     },
-    [updateTile],
+    [updateTile, withCardLogo, savedFor],
   );
 
   const totalTiles = state.tiles.length;

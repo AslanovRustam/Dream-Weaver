@@ -134,14 +134,17 @@ export async function deleteCardFiles(ftpPaths: string[]): Promise<void> {
  * Generation handlers receive images as base64 strings — this is the bridge.
  */
 export function decodeDataUrl(dataUrl: string): { buffer: Buffer; format: ImageFormat } {
-  const match = /^data:image\/(png|jpe?g|webp);base64,(.+)$/i.exec(dataUrl);
+  // Регулярку — только на заголовок: `(.+)$` по телу в несколько МБ падала с
+  // «Maximum call stack size exceeded», и большой мастер не попадал в Историю.
+  const comma = dataUrl.indexOf(",");
+  const match = comma > 0 ? /^data:image\/(png|jpe?g|webp);base64$/i.exec(dataUrl.slice(0, comma)) : null;
   if (!match) {
     // Fallback: treat as plain base64, assume PNG
     return { buffer: Buffer.from(dataUrl, "base64"), format: "png" };
   }
   const ext = match[1].toLowerCase();
   const format: ImageFormat = ext === "png" ? "png" : "jpg";
-  return { buffer: Buffer.from(match[2], "base64"), format };
+  return { buffer: Buffer.from(dataUrl.slice(comma + 1), "base64"), format };
 }
 
 /**

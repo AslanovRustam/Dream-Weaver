@@ -10,6 +10,10 @@ import { safeFetchImage } from "@/lib/safe-fetch";
 import { rateLimitResponse, MAX_DATAURL_BYTES, acquireSlot, assertImageDataUrl, rejectLargeBody } from "@/lib/request-guard";
 import { estimateBannerCredits, RESIZE_CREDITS_PER_FORMAT } from "@/lib/credit-estimate";
 import { grokOnFailure, grokPrimaryText } from "@/lib/grokImage";
+import { composeLogo, logoColors, removeLogo } from "@/lib/logoComposite";
+import { bestSlot, judgeSlots } from "@/lib/logoSpot";
+import type { Frac, LogoLayer } from "@/lib/logoLayer";
+import { decodeDataUrl, uploadLayerAsset } from "@/lib/ftp/storage";
 import { EU_LANGS } from "@/lib/euLangs";
 
 export const runtime = "nodejs";
@@ -57,8 +61,8 @@ function pricingModelKey(modelStr: string | undefined): "gemini-nano" | "gpt-ima
 // and give a positive redirect (blank/abstract surfaces). Appended on EVERY
 // prompt path.
 // Two flows, decided by whether the user supplied their own brand reference:
-//   • hasLogo=true  → reproduce ONLY that provided logo (+ the brand name text
-//     if given); forbid every OTHER real brand.
+//   • hasLogo=true  → логотип из файла поставит код: модель не рисует никакого
+//     бренда вовсе, даже этого.
 //   • hasLogo=false → no logo at all: brand name may appear as plain text if
 //     given, otherwise no brand identity whatsoever.
 // «Чистая подложка» для тонких форматов: текст, лого и кнопку потом кладёт код,
@@ -90,12 +94,15 @@ const PLATE_LAYOUT: Record<Exclude<PlateKind, "bgwide" | "bgtall" | "clean">, st
 function platePrompt(kind: PlateKind, ratio: string): string {
   if (kind === "clean")
     return [
-      `TASK: produce the attached approved advertising banner AGAIN, aspect ratio ${ratio}, with ALL TEXT REMOVED.`,
-      "Keep EVERYTHING else exactly as in the source: the same composition and framing, the same character in the same pose and place (identical face, hair, outfit, accessories), every prop and decoration (coins, chips, dice, money, slot machine, laurels, crowns, columns, glows, particles), the same lighting, palette and rendering style.",
-      "REMOVE: every letter, word, number, percent sign, headline, title lettering, feature list, icon list, logo, wordmark, badge, age-rating box and UI element. Paint the scene through where they were, continuing the surrounding background and props naturally.",
-      "BUTTONS: remove every call-to-action button COMPLETELY — the pill/plate shape itself, its fill colour, bevel, outline and glow, not only its label. No empty button shapes may remain.",
-      "Decorative frames, plaques or panels that held text may stay as part of the scene, but EMPTY.",
-      "The top ~25% and the bottom ~35% will get new lettering and a button later — keep them as the natural continuation of the scene (no empty boxes, no plates, no frames).",
+      // Копия накладывается на мастер пиксель в пиксель (masterCut режет надписи по разнице),
+      // поэтому это ЛАСТИК, а не перерисовка: сдвиг, другой свет или фон ломают вырезку.
+      `TASK: ERASE-ONLY EDIT of the attached advertising banner, aspect ratio ${ratio}: remove all text and buttons, change NOTHING else.`,
+      "The result is laid over the source pixel-for-pixel. Every pixel that is not lettering must stay EXACTLY as in the source: same framing and scale (no zoom, no shift, no crop), same character in the same pose and place, every prop and decoration (coins, chips, dice, slot machine, laurels, crowns, glows, particles) in the same place, same colours, same lighting, same sharpness.",
+      "Do NOT restyle, re-light, blur, soften, add glow, smoke, bokeh, particles or gradients. A flat or plain background stays flat and plain — fill erased areas with exactly the same colour / texture that surrounds them.",
+      "ERASE COMPLETELY every piece of advertising lettering laid over the picture: headline and title lettering, offer / bonus amounts, feature list with its icons, the ad's brand logo / wordmark lockup, badges and stickers with text, age-rating box, legal line. Not a single letter or partial word of them may remain. Fill where they were by continuing the immediately surrounding background and props.",
+      "Only exception: small text or logos printed ON objects of the scene (a cap, clothing, a gift box, a vehicle, a phone screen) stay as they are.",
+      "BUTTONS: erase every call-to-action button COMPLETELY — the pill/plate shape itself, its fill, bevel, outline and glow, not only its label. No empty button shapes may remain.",
+      "Decorative frames, plaques or panels that held text may stay, but EMPTY.",
       "No borders, no letterboxing, no collage.",
     ].join("\n");
   if (kind === "bgwide" || kind === "bgtall")
@@ -120,9 +127,9 @@ function noRealBrandLine(brandName: string, hasLogo: boolean): string {
   const name = brandName.trim();
   let allowed: string;
   if (hasLogo) {
-    allowed = name
-      ? `The ONLY brand identity allowed is the brand's OWN provided logo plus its name "${name}" as plain text; render no other brand. `
-      : "The ONLY brand identity allowed is the brand's OWN provided logo; render no other brand and add no other brand text. ";
+    allowed =
+      "No brand identity of any kind may be rendered — the advertiser's own logo is added later from a file" +
+      (name ? ` (do not write "${name}" unless it is part of a required text string). ` : ". ");
   } else {
     allowed = name
       ? `The ONLY brand identity allowed anywhere is "${name}", rendered as plain typographic text — never as a stylized logo. `
@@ -191,6 +198,10 @@ type Body = {
   person_gender?: "female" | "male" | null;
   brand_name?: string;
   brand_logo?: string;
+  /** Логотип мастера, который поставил код: пиксели под ним — чтобы снять его с source_image. */
+  logo_layer?: Pick<LogoLayer, "patch" | "patchBox"> & Partial<LogoLayer>;
+  /** Размеры, которые вырежут из этой картинки: от них размер логотипа и отступ от края. */
+  logo_targets?: { w: number; h: number }[];
   /** Кампания: символ из лого (без надписи) можно повторить в декоре — на фишках, монетах, орнаменте. */
   brand_logo_decor?: boolean;
   language?: string;
@@ -297,6 +308,8 @@ function eventPrompt(args: {
   language: string;
   brandName: string;
   hasLogo: boolean;
+  /** Цвета логотипа: сам файл модели не показываем, гамму передаём цветами. */
+  logoHex?: string[];
   eventText: string;
   personEnabled: boolean;
   personGender: "female" | "male" | null;
@@ -319,6 +332,7 @@ function eventPrompt(args: {
     language,
     brandName,
     hasLogo,
+    logoHex = [],
     eventText,
     personEnabled,
     personGender,
@@ -352,7 +366,7 @@ function eventPrompt(args: {
   if (brandName || hasLogo) {
     lines.push(`BRAND: ${brandName || "(unnamed brand)"}`);
     if (hasLogo)
-      lines.push("Use the provided logo as reference for brand identity and color palette.");
+      lines.push("The brand logo is added later from a file — do not draw it and do not write the brand name.");
     else if (brandName)
       lines.push("Derive a color palette that matches the brand name and gambling theme.");
   } else {
@@ -464,7 +478,7 @@ function eventPrompt(args: {
 
   if (hasLogo) {
     lines.push(
-      `LOGO PLACEMENT: Place the provided brand logo${brandName ? ` of "${brandName}"` : ""} at ${logoPos}, small and clean. Reproduce it exactly, do not redesign.`,
+      `LOGO AREA: wherever this brief mentions a logo (${logoPos}), leave that spot EMPTY — see the LOGO AREA rule at the top.`,
     );
   } else {
     lines.push(
@@ -473,8 +487,8 @@ function eventPrompt(args: {
   }
   lines.push(noRealBrandLine(brandName, hasLogo));
 
-  const paletteSource = hasLogo
-    ? "the uploaded logo"
+  const paletteSource = logoHex.length
+    ? `the brand colours ${logoHex.join(", ")}`
     : brandName
       ? "the brand name and gambling theme"
       : "creative freedom aligned with the gambling theme and event mood";
@@ -532,6 +546,7 @@ function sportPrompt(args: {
   language: string;
   brandName: string;
   hasBrandLogo: boolean;
+  logoHex?: string[];
   sportType: string;
   matchType: string;
   sideAName: string;
@@ -560,6 +575,7 @@ function sportPrompt(args: {
     language,
     brandName,
     hasBrandLogo,
+    logoHex = [],
     sportType,
     matchType,
     sideAName,
@@ -711,7 +727,7 @@ function sportPrompt(args: {
 
   if (hasBrandLogo) {
     lines.push(
-      `SPORTSBOOK BRAND: Place the provided ${brandName ? `"${brandName}" ` : ""}brand logo at ${logoPos} discreetly, reproduced exactly. Color palette should harmonize brand identity with team/sport colors.`,
+      `SPORTSBOOK BRAND: wherever this brief mentions the sportsbook logo (${logoPos}), leave that spot EMPTY — see the LOGO AREA rule at the top.${logoHex.length ? ` Brand colours to use as accents: ${logoHex.join(", ")}.` : ""}`,
     );
   } else {
     lines.push(
@@ -803,11 +819,11 @@ async function adaptPrompt(
   const languageLine = langLabel
     ? `OUTPUT LANGUAGE: All in-image rendered texts (headline, product name, feature lines, numbers captions, CTA) MUST be written in ${langLabel}. Override any brand-language inference. EXCEPTION: brand logos, wordmarks and emblems must be reproduced exactly as-is in their original language and lettering — NEVER translate or relocalize any text that is part of a logo.`
     : "OUTPUT LANGUAGE: auto-detect from the brand/subject as instructed in the system message. Brand logos and wordmarks must always be kept exactly as-is — never translate logo text.";
-  const brandLine = brandName
+  const brandLine = brandName && !hasLogo
     ? `BRAND NAME: "${brandName}". Treat this as the brand for which the banner is created. Use it consistently where a brand name appears.`
     : "";
   const logoLine = hasLogo
-    ? `BRAND LOGO: a logo is provided by the brand. Include a small, clean brand mark / wordmark in a corner (top-left or top-right) that visually represents the brand "${brandName || "the brand"}". Keep it understated and on-brand.`
+    ? "BRAND LOGO: the logo is added later from a file. The prompt must NOT describe any logo, wordmark, emblem, brand mark or the brand name as text anywhere — neither in the layout nor on props, clothes, vehicles, screens or chips. Remove every such mention the template has, and keep a small calm empty area above the headline for it."
     : `BRAND LOGO: No brand logo provided — do NOT invent, draw, or render any brand logo, wordmark, emblem, or brand mark anywhere in the image. The brand name may appear only as plain typographic text if explicitly required, never stylized as a logo.`;
 
   const userParts = [
@@ -857,56 +873,6 @@ async function adaptPrompt(
   return out;
 }
 
-// Inspect an uploaded brand logo (data URL) via gpt-4o-mini vision to tell
-// whether it contains a wordmark (readable text) or is a mark/icon only, and
-// what the wordmark says. Best-effort — on any failure returns {hasText:false}.
-async function analyzeLogo(dataUrl: string): Promise<{ hasText: boolean; wordmark: string }> {
-  const fallback = { hasText: false, wordmark: "" };
-  try {
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) return fallback;
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        temperature: 0,
-        response_format: { type: "json_object" },
-        messages: [
-          {
-            role: "system",
-            content:
-              'You classify brand logos. Reply STRICT JSON {"hasText":boolean,"wordmark":string}. ' +
-              "hasText=true if the logo contains readable letters/words (a wordmark or lettering baked into the logo), " +
-              "false if it is only an icon/symbol/emblem with NO text. wordmark = the exact text shown in the logo " +
-              "(empty string if none).",
-          },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: "Does this brand logo contain text? Return JSON only." },
-              { type: "image_url", image_url: { url: dataUrl } },
-            ],
-          },
-        ],
-      }),
-    });
-    if (!res.ok) return fallback;
-    const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-    const raw = data.choices?.[0]?.message?.content ?? "{}";
-    const j = JSON.parse(raw.replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim());
-    return {
-      hasText: !!j.hasText,
-      wordmark: typeof j.wordmark === "string" ? j.wordmark.slice(0, 120) : "",
-    };
-  } catch {
-    return fallback;
-  }
-}
-
 // Thin wrapper so the per-user in-flight slot taken inside is ALWAYS
 // released, whichever of the many return paths the handler takes.
 export async function POST(request: Request) {
@@ -916,6 +882,65 @@ export async function POST(request: Request) {
   } finally {
     slot.release?.();
   }
+}
+
+const isFrac = (b: unknown): b is Frac => {
+  const f = b as Frac | undefined;
+  return (
+    !!f &&
+    [f.x, f.y, f.w, f.h].every((v) => Number.isFinite(v) && v >= 0 && v <= 1) &&
+    f.w > 0 &&
+    f.h > 0
+  );
+};
+
+/** Файл логотипа и пиксели под ним → хранилище; ссылки — в слои карточки. */
+async function saveLogoLayer(cardId: string, userId: string, logo: string, layer: LogoLayer): Promise<void> {
+  try {
+    const put = async (src: string) => {
+      const { buffer, format } = decodeDataUrl(src);
+      return (await uploadLayerAsset(buffer, format)).url;
+    };
+    const url = await put(logo);
+    const patch = await put(layer.patch);
+    const admin = getAdminClient();
+    const { data } = await admin
+      .from("generation_cards")
+      .select("form_snapshot")
+      .eq("id", cardId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    const snap = (data?.form_snapshot ?? {}) as Record<string, unknown>;
+    const prev = (snap.banner_layers ?? {}) as Record<string, unknown>;
+    await admin
+      .from("generation_cards")
+      .update({
+        form_snapshot: {
+          ...snap,
+          banner_layers: { ...prev, logo: { url, box: layer.box, treat: layer.treat, patch, patchBox: layer.patchBox } },
+        },
+      })
+      .eq("id", cardId)
+      .eq("user_id", userId);
+  } catch (e) {
+    console.error("logo layer save failed", e);
+  }
+}
+
+/** Правило про логотип — одно и в начале промпта: знак ставит код, модель держит место. */
+function logoAreaRule(name: string, texts: string[], resize: boolean): string {
+  const inText = !!name && texts.some((t) => t.toLowerCase().includes(name.toLowerCase()));
+  return [
+    "===== LOGO AREA (PRIORITY 0 — overrides every mention of a logo below) =====",
+    "The brand logo is NOT drawn by you: it is added afterwards from a file. Do NOT draw any logo, wordmark, emblem, monogram, crown or crest used as a brand mark, or a placeholder for one — neither as an overlay nor printed on clothes, boxes, vehicles, chips, screens or signs." +
+      (name ? ` Do NOT write the brand name "${name}" anywhere${inText ? " except inside the required text strings" : ""}.` : ""),
+    "Reserve ONE clean empty area for it at the TOP of the canvas, inside the top 20% of the height: directly above the headline block, sharing its centre or left edge, when the headline is in the upper part; otherwise at the top centre (square and tall canvas) or in the top corner away from the hero (wide canvas). Size: about 34% of the canvas width and 14% of its height, kept 5% away from the edges.",
+    "Compose around it: the headline, the hero's head, hat, crown, raised props, frames and arches all start BELOW or BESIDE this area and leave a visible gap to it. Scale or shift the hero down if needed. Inside the area only a calm, even, out-of-focus background — no text, objects, faces, sparkles, light streaks, frames or plaques. Never fill it with an extra title, emblem or badge.",
+    ...(resize
+      ? ["If the master still shows the brand logo, erase it and paint the background through. Keep the same reserved empty area in the new frame."]
+      : []),
+    "",
+  ].join("\n");
 }
 
 async function generateImage(request: Request, slot: { release?: () => void }) {
@@ -1033,21 +1058,21 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
           : null;
         const brandName = (body.brand_name || "").trim().slice(0, 80);
         const hasLogo = !!(body.brand_logo && body.brand_logo.startsWith("data:"));
-        // If the logo carries a wordmark (text), we must reproduce THAT lettering
-        // from the reference rather than re-typesetting the brand name in a new
-        // font. Mark-only logos → no directive, flow stays as before.
-        let logoTextDirective = "";
-        if (hasLogo && body.brand_logo) {
-          const la = await analyzeLogo(body.brand_logo);
-          if (la.hasText) {
-            logoTextDirective =
-              "LOGO WORDMARK (CRITICAL): the provided brand logo already contains the brand's own text" +
-              (la.wordmark ? ` ("${la.wordmark}")` : "") +
-              ". Reproduce the logo INCLUDING its lettering EXACTLY as in the reference image — same letterforms, " +
-              "typography, weight, style and colours. Do NOT re-typeset the brand name in a new or different font, " +
-              "and do NOT add a second typographic version of the brand name; the brand name appears only through the " +
-              "logo's own wordmark.";
-          }
+        // Логотип из файла ставит код (logoComposite) — модель его не рисует и не видит.
+        const logoByCode = hasLogo && !body.plate;
+        const logoHex = logoByCode ? await logoColors(body.brand_logo!).catch(() => []) : [];
+        // В мастере логотип уже стоит: возвращаем под него родные пиксели, иначе модель
+        // перерисует знак, а код поставит второй.
+        if (body.source_image?.startsWith("data:") && body.logo_layer) {
+          const layer = body.logo_layer;
+          const badPatch = assertImageDataUrl("logo_layer.patch", layer.patch);
+          if (badPatch) return badPatch;
+          if (isFrac(layer.patchBox))
+            try {
+              body = { ...body, source_image: await removeLogo(body.source_image, layer) };
+            } catch (e) {
+              console.warn("logo removal skipped", e);
+            }
         }
         const language = (body.language || "auto").trim();
         const slotName = (body.slot_name || "").trim().slice(0, 120);
@@ -1115,6 +1140,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
               language,
               brandName,
               hasBrandLogo: hasLogo,
+              logoHex,
               sportType,
               matchType,
               sideAName,
@@ -1144,6 +1170,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
               language,
               brandName,
               hasLogo,
+              logoHex,
               eventText,
               personEnabled,
               personGender,
@@ -1164,7 +1191,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
               body.aspect_ratio || "1:1",
               language,
               hasSlotScreenshot,
-              hasSlotLogo || hasLogo,
+              hasSlotLogo,
               subject && subject !== slotName ? subject : "",
             );
           } else if (template) {
@@ -1179,7 +1206,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
               personGender,
               body.aspect_ratio || "1:1",
               brandName,
-              hasLogo || hasSlotLogo,
+              hasLogo,
               language,
             );
           } else {
@@ -1189,9 +1216,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
                 " Do not include any person, model, or face; hands are allowed. Focus on the product.";
             if (!adTextsEnabled)
               finalPrompt += " The image must contain no marketing text or callouts.";
-            if (brandName) finalPrompt += ` Brand: "${brandName}".`;
-            if (hasLogo)
-              finalPrompt += ` Include a small clean brand wordmark for "${brandName || "the brand"}" in a corner.`;
+            if (brandName && !hasLogo) finalPrompt += ` Brand: "${brandName}".`;
             if (LANG_LABELS[language])
               finalPrompt += ` All in-image texts must be written in ${LANG_LABELS[language]}.`;
             if (bannerText) finalPrompt += ` Use the exact banner headline text: "${bannerText}".`;
@@ -1271,7 +1296,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
         if (body.banner_text_enabled === true) pushFidelity("HEADLINE", bannerText);
         if (body.button_text_enabled === true) pushFidelity("CTA BUTTON", buttonText);
         if (subheadlineEnabled) pushFidelity("SUBHEADLINE", subheadlineText);
-        if (brandName) pushFidelity("BRAND NAME", brandName);
+        if (brandName && !logoByCode) pushFidelity("BRAND NAME", brandName);
 
         // Preset-specific text fields:
         // Slot preset is detected by presence of slot-related inputs
@@ -1316,7 +1341,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
         if (!hasSourceImage) {
           finalPrompt = [
             "===== SUPERSEDING COMPOSITION RULE (PRIORITY 0 — overrides EVERY positioning instruction below) =====",
-            "All critical visual elements — every text, every number, every digit, every brand logo / wordmark, the central object, the person's face, the CTA button, badges — MUST sit inside the CENTRAL 60% × 60% of the output canvas (between 20% and 80% on both axes).",
+            `All critical visual elements — every text, every number, every digit, ${logoByCode ? "the reserved logo area" : "every brand logo / wordmark"}, the central object, the person's face, the CTA button, badges — MUST sit inside the CENTRAL 60% × 60% of the output canvas (between 20% and 80% on both axes).`,
             "The OUTER 20% ring on every side is reserved EXCLUSIVELY for atmospheric background (sky, blur, lens flares, particles, decorations).",
             "If any rule, preset hint or composition example BELOW asks you to place something in a corner, on an edge, near a side, or close to a margin — IGNORE THAT instruction and move the element into the central 60% × 60% zone instead. This rule supersedes ALL conflicting placement guidance in the rest of this prompt.",
             "",
@@ -1343,7 +1368,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
           if (body.banner_text_enabled === true && bannerText) allowedTexts.push(`"${bannerText}"`);
           if (body.button_text_enabled === true && buttonText) allowedTexts.push(`"${buttonText}"`);
           if (subheadlineEnabled && subheadlineText) allowedTexts.push(`"${subheadlineText}"`);
-          if (brandName) allowedTexts.push(`brand name "${brandName}"`);
+          if (brandName && !logoByCode) allowedTexts.push(`brand name "${brandName}"`);
           if (eventName) allowedTexts.push(`event name "${eventName}"`);
           if (bonusEnabled && bonusText) allowedTexts.push(`"${bonusText}"`);
 
@@ -1364,7 +1389,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
             "",
             "===== MASTER COMPOSITION RULES (PRIORITY 1) =====",
             "MULTI-ASPECT SAFE ZONE — this banner will later be cropped and resized into multiple aspect ratios (Stories 9:16, YouTube 16:9, social posts 1:1 / 4:5, web banners, Pinterest 3:4, etc.). EVERY critical element MUST live inside the CENTRAL 60% × 60% region of your output canvas — that means from 20% to 80% horizontally AND from 20% to 80% vertically.",
-            "Critical elements include: every readable text, every number, every digit, every brand logo / wordmark, the central object (card / cup / chip / product / etc.), the person's face, the CTA button, badges.",
+            `Critical elements include: every readable text, every number, every digit, ${logoByCode ? "the reserved logo area" : "every brand logo / wordmark"}, the central object (card / cup / chip / product / etc.), the person's face, the CTA button, badges.`,
             "OUTSIDE the central 60% (the outer 20% ring on every side) only ATMOSPHERIC BACKGROUND is allowed: sky, blur, lens flares, particles, decorative motifs that may be cropped without losing meaning.",
             "PIXEL-EXPLICIT SAFE MARGIN scales with your output resolution — translate the 20% rule into actual pixels for the canvas you're producing. Examples: on a 1024×1024 canvas → ≥ 200 pixels from each edge; on a 1536×1024 → ≥ 300 horizontal / 200 vertical; on a 1024×1536 → ≥ 200 horizontal / 300 vertical.",
             "BUTTON RULE: if a CTA button is rendered, place it inside the central safe area, with at least 12% of the canvas height between the button and the bottom edge.",
@@ -1474,10 +1499,13 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
             if (md.style) {
               visualFactsLines.push(`VISUAL STYLE: ${md.style}`);
             }
+            // Надпись логотипа модель не рисует — её ставит код вместе с файлом.
+            const logoText = (t: string) =>
+              logoByCode && !!brandName && t.trim().toLowerCase() === brandName.toLowerCase();
             if (md.banner_texts && md.banner_texts.length > 0) {
-              const items = md.banner_texts.map((b) =>
-                typeof b === "string" ? { text: b, position: "" } : b,
-              );
+              const items = md.banner_texts
+                .map((b) => (typeof b === "string" ? { text: b, position: "" } : b))
+                .filter((b) => !logoText(b.text));
               visualFactsLines.push(
                 "TEXTS ON THE BANNER (outside the central object) — render ALL of these EXACTLY. Each item below carries the approximate POSITION it had in the master; place it in a similar relative position within the new frame (translated to the target aspect):",
                 ...items.map((b) => {
@@ -1561,7 +1589,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
             // enumerate exactly what may appear and forbid everything
             // else.
             "===== STRICT CONTENT INVENTORY (PRIORITY 0 — DO NOT INVENT) =====",
-            "The final image MUST contain ONLY the elements listed in the MASTER VISUAL FACTS block above, plus the brand logo / wordmark, plus pure atmospheric background. Nothing else.",
+            `The final image MUST contain ONLY the elements listed in the MASTER VISUAL FACTS block above${logoByCode ? "" : ", plus the brand logo / wordmark"}, plus pure atmospheric background. Nothing else.`,
             "",
             "STRICTLY FORBIDDEN — do NOT add ANY of the following, even if they would 'make the banner look more complete':",
             "- New CTA buttons or call-to-action labels that are not present in the master. If the master had no CTA, the result has no CTA. If the master had a numeric/code-style CTA pill (e.g. '1234567890'), keep that exact same pill — do NOT replace it with words like 'Join now', 'Учаснік', 'Долучитися', 'Bet now', etc.",
@@ -1609,7 +1637,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
             "Take from the master — and ONLY these things:",
             "- The exact central object (held / featured) — see Priority 0",
             "- The exact person (face, hair, clothing) and their pose",
-            "- The exact brand logo / wordmark (pixel-faithful)",
+            ...(logoByCode ? [] : ["- The exact brand logo / wordmark (pixel-faithful)"]),
             "- The exact color palette, lighting, mood, time of day",
             "- ONLY the readable text content that already exists in the master / MASTER VISUAL FACTS list — verbatim, character-for-character. Do NOT add any text that is not in that list.",
             "- Typographic family and weight",
@@ -1636,7 +1664,9 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
         }
 
         const langLabelStrict = LANG_LABELS[language];
-        if (langLabelStrict) {
+        // Подложке (plate) текст не нужен вовсе — правило языка «все надписи на …» только
+        // подталкивает модель их рисовать.
+        if (langLabelStrict && !body.plate) {
           const head = `STRICT LANGUAGE RULE: Every single piece of rendered, readable text inside the image — headline, subheadline, body copy, CTA button, badges, callouts, numbers with captions, stickers, watermarks — MUST be written in ${langLabelStrict}. Do NOT use English or any other language for any in-image text unless the brand name itself is in that language. This rule overrides any other language inference from the brand, subject, or template.\n\n`;
           const tail = `\n\nREMINDER: ALL in-image text MUST be in ${langLabelStrict}. No exceptions.`;
           finalPrompt = head + finalPrompt + tail;
@@ -1646,7 +1676,11 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
         // the brief. Truncation here just drops the tail of the original
         // brief, which is the least critical part when a master image is
         // attached (the master carries visual context).
-        if (finalPrompt.length > 6000) finalPrompt = finalPrompt.slice(0, 6000);
+        // У мастера хвост — это правила текста и вёрстки: их не режем (модель берёт до 32 000).
+        const promptCap = hasSourceImage ? 6000 : 16000;
+        if (finalPrompt.length > promptCap) finalPrompt = finalPrompt.slice(0, promptCap);
+        if (logoByCode)
+          finalPrompt = `${logoAreaRule(brandName, [bannerText, buttonText, subheadlineText, eventText, bonusText], hasSourceImage)}\n${finalPrompt}`;
 
         // Guarantee the real-brand ban reaches the model on the generative paths
         // (the adaptPrompt rewrite and the 6000-char cap above can otherwise drop
@@ -1660,9 +1694,6 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
           // adult, fully clothed in tasteful professional/smart-casual attire.
           if (personEnabled) {
             finalPrompt = `${finalPrompt}\n\nPEOPLE: any person shown is an adult, FULLY CLOTHED in tasteful professional or smart-casual attire, in a natural non-sexual pose. No nudity, no lingerie/swimwear, no revealing or suggestive clothing, no sexualized framing or emphasis on the body.`;
-          }
-          if (logoTextDirective) {
-            finalPrompt = `${finalPrompt}\n\n${logoTextDirective}`;
           }
         }
 
@@ -1720,14 +1751,20 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
             const r = dataUrlToBlob(body.side_b_logo);
             if (r) refs.push({ ...r, dataUrl: body.side_b_logo, role: "side_b_logo" });
           }
-          if (hasLogo && body.brand_logo) {
+          // Сам логотип модели не показываем — она начнёт его рисовать. Исключение — кампания:
+          // символ лого в декоре сцены (фишки, монеты), без надписи.
+          if (hasLogo && body.brand_logo && body.brand_logo_decor && !body.plate) {
             const r = dataUrlToBlob(body.brand_logo);
             if (r) refs.push({ ...r, dataUrl: body.brand_logo, role: "brand_logo" });
           }
 
           const refLines: string[] = [];
           refs.forEach((r) => {
-            if (r.role === "source_image" && body.plate) {
+            if (r.role === "source_image" && body.plate === "clean") {
+              refLines.push(
+                "The FIRST attached image is the banner to edit. Keep it exactly; only erase its texts, logos and buttons.",
+              );
+            } else if (r.role === "source_image" && body.plate) {
               refLines.push(
                 "The FIRST attached image is the approved banner. Take from it ONLY the scene, the character / key object, palette, lighting and style. IGNORE and REMOVE all of its texts, numbers, logos and buttons.",
               );
@@ -1758,10 +1795,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
               );
             } else {
               refLines.push(
-                `One attached reference image is the BRAND LOGO${brandName ? ` of "${brandName}"` : ""}. Reproduce it exactly (preserve shape, proportions, colors, wordmark) as a small clean brand mark in a corner. Do not redesign.` +
-                  (body.brand_logo_decor
-                    ? " In addition, weave the logo's SYMBOL (the icon part only, never its wordmark or letters) into the scene as a decorative motif — embossed on coins or chips, engraved on props, repeated in ornaments — so the visual feels branded."
-                    : ""),
+                "One attached reference image is the brand's SYMBOL, for decor only: weave its icon part (never its wordmark or letters) into the scene as a small decorative motif — embossed on coins or chips, engraved on props, repeated in ornaments. Do NOT place it as a logo or overlay anywhere and never reproduce its lettering.",
               );
             }
           });
@@ -1789,10 +1823,11 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
             Number(body.target_w) || undefined,
             Number(body.target_h) || undefined,
           );
-          const promptForOpenAI = promptWithRefs.slice(0, 4000);
+          // Ресайзу — прежние 4000: его правила подбирались под эту длину.
+          const promptForOpenAI = promptWithRefs.slice(0, hasSourceImage && !body.plate ? 4000 : 30000);
 
           // Тест: IMAGE_PROVIDER=grok — баннер сразу рисует Grok, OpenAI не вызывается.
-          const grokOpts = { prompt: promptWithRefs, size, transparent: false, format: "jpeg" as const, refs: refs.map((r) => r.dataUrl) };
+          const grokOpts = { prompt: promptWithRefs.slice(0, 8000), size, transparent: false, format: "jpeg" as const, refs: refs.map((r) => r.dataUrl) };
           const primary = await grokPrimaryText(grokOpts);
           if (primary) {
             res = new Response(primary.text, { status: 200 });
@@ -1968,6 +2003,32 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
             );
           }
 
+          // ---- Логотип из файла: ставим на готовую картинку ----
+          let logoLayer: LogoLayer | null = null;
+          if (logoByCode && body.brand_logo) {
+            try {
+              const src = image.startsWith("data:")
+                ? image
+                : await safeFetchImage(image).then((r) => `data:${r.mime};base64,${r.buffer.toString("base64")}`);
+              const targets = (Array.isArray(body.logo_targets) ? body.logo_targets : [])
+                .map((t) => ({ w: Number(t?.w), h: Number(t?.h) }))
+                .filter((t) => t.w >= 16 && t.h >= 16 && t.w <= 8000 && t.h <= 8000)
+                .slice(0, 60);
+              const placed = await composeLogo(src, body.brand_logo, {
+                targets,
+                choose: async (img, slots) => {
+                  const v = await judgeSlots(img, slots, process.env.OPENAI_API_KEY ?? "", authedUser.id);
+                  return v && bestSlot(slots, v);
+                },
+              });
+              image = placed.image;
+              logoLayer = placed.layer;
+            } catch (e) {
+              // Баннер без знака лучше, чем потерянная оплаченная генерация.
+              console.error("logo compose failed", e);
+            }
+          }
+
           // ---- Billing: total_tokens * coefficient(model, quality) ----
           // Anything we can't compute defaults to a tiny non-zero charge so
           // every successful generation still produces an audit trail. Bill on
@@ -2105,6 +2166,15 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
             finalPrompt,
           });
 
+          // Логотип — в карточку: после перезагрузки и из Истории пересборка и GIF берут его отсюда.
+          const layerCard = !hasSourceImage && logoLayer ? historyResult.cardId : null;
+          if (layerCard && logoLayer && body.brand_logo)
+            // Ждём недолго: GIF-генератор читает слои карточки сразу после мастера.
+            await Promise.race([
+              saveLogoLayer(layerCard, authedUser.id, body.brand_logo, logoLayer),
+              new Promise((r) => setTimeout(r, 10_000)),
+            ]);
+
           void logSystem({
             supa,
             level: "info",
@@ -2169,6 +2239,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
             },
             card_id: historyResult.cardId,
             generation_id: historyResult.generationId,
+            logo_layer: logoLayer,
           });
         } catch (e) {
           void logSystem({

@@ -26,6 +26,8 @@ import { persistPendingBuffer } from "./uploadRetryWorker";
 const DATA_URL_KEYS = new Set([
   "source_image",
   "brand_logo",
+  "logo_layer", // место и пиксели логотипа — в banner_layers.logo
+  "logo_targets",
   "slot_screenshot",
   "slot_logo",
   "side_a_logo",

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Settings, X } from "lucide-react";
+import { prepareLogo } from "@/lib/imageCompress";
 
 const KEY = "webhook_url";
 const BRAND_NAME_KEY = "brand_name";
@@ -73,59 +74,28 @@ export function SettingsDrawer({
   };
   const saveBrandLogo = (v: string) => {
     setBrandLogo(v);
-    if (v) localStorage.setItem(BRAND_LOGO_KEY, v);
-    else localStorage.removeItem(BRAND_LOGO_KEY);
+    try {
+      if (v) localStorage.setItem(BRAND_LOGO_KEY, v);
+      else localStorage.removeItem(BRAND_LOGO_KEY);
+    } catch {
+      alert("Не удалось сохранить логотип: в браузере не хватает места");
+    }
   };
-  const onLogoFile = async (file: File | null) => {
+  const onLogoFile = (file: File | null) => {
     if (!file) return;
-    if (file.size > 1024 * 1024) {
-      alert("Логотип слишком большой (макс 1MB)");
+    if (file.size > 8 * 1024 * 1024) {
+      alert("Логотип слишком большой (макс 8 МБ)");
       return;
     }
-    const isSvg = file.type === "image/svg+xml" || /\.svg$/i.test(file.name);
-    const maxPx = 256;
-    const rasterize = (src: string, asPng: boolean) => {
-      const img = new Image();
-      img.onload = () => {
-        const iw = img.width || maxPx;
-        const ih = img.height || maxPx;
-        const scale = Math.min(1, maxPx / Math.max(iw, ih));
-        const w = Math.max(1, Math.round(iw * scale));
-        const h = Math.max(1, Math.round(ih * scale));
-        const canvas = document.createElement("canvas");
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          saveBrandLogo(src);
-          return;
-        }
-        if (!asPng) {
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(0, 0, w, h);
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        saveBrandLogo(asPng ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.9));
-      };
-      img.onerror = () => saveBrandLogo(src);
-      img.src = src;
-    };
     const reader = new FileReader();
-    if (isSvg) {
-      reader.onload = () => {
-        const text = reader.result;
-        if (typeof text !== "string") return;
-        const svgUrl = `data:image/svg+xml;base64,${btoa(unescape(encodeURIComponent(text)))}`;
-        rasterize(svgUrl, true);
-      };
-      reader.readAsText(file);
-    } else {
-      reader.onload = () => {
-        const result = reader.result;
-        if (typeof result === "string") rasterize(result, false);
-      };
-      reader.readAsDataURL(file);
-    }
+    reader.onload = () => {
+      let src = String(reader.result);
+      if (/.svg$/i.test(file.name)) src = src.replace(/^data:[^;,]*/, "data:image/svg+xml");
+      prepareLogo(src)
+        .then(saveBrandLogo)
+        .catch(() => alert("Не удалось обработать изображение. Попробуйте другой файл."));
+    };
+    reader.readAsDataURL(file);
   };
 
   return (

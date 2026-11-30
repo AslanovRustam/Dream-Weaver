@@ -13,44 +13,17 @@ import { Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { lookupBrand, BrandLookupError, type BrandLookupResult } from "@/lib/brandLookup";
 import { looksLikeUrl, nameFromHost } from "@/lib/brandExtract";
+import { prepareLogo } from "@/lib/imageCompress";
 
 export type BrandLookupFound = {
   brandName: string;
-  /** Already rasterized to a ≤256px square PNG data URL — ready to use as-is. */
+  /** PNG с прозрачностью, без полей, до 1024 px (prepareLogo) — готов к работе. */
   logoDataUrl: string;
   accentHex: string;
   style: string;
   palette: string[];
   isCleanLogo: boolean;
 };
-
-/** Normalise a fetched image to a small square-capped PNG data URL (keeps a
- *  transparent favicon/icon transparent, unlike a forced-white-background
- *  JPEG) before it's handed to the caller. */
-function rasterizeToPng(src: string, maxPx = 256): Promise<string> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => {
-      const iw = img.naturalWidth || maxPx;
-      const ih = img.naturalHeight || maxPx;
-      const scale = Math.min(1, maxPx / Math.max(iw, ih));
-      const w = Math.max(1, Math.round(iw * scale));
-      const h = Math.max(1, Math.round(ih * scale));
-      const canvas = document.createElement("canvas");
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) {
-        resolve(src);
-        return;
-      }
-      ctx.drawImage(img, 0, 0, w, h);
-      resolve(canvas.toDataURL("image/png"));
-    };
-    img.onerror = () => resolve(src);
-    img.src = src;
-  });
-}
 
 export function BrandLookup({
   onFound,
@@ -72,7 +45,7 @@ export function BrandLookup({
     setError("");
     try {
       const r: BrandLookupResult = await lookupBrand(q);
-      const logoDataUrl = await rasterizeToPng(r.logo_data_url);
+      const logoDataUrl = await prepareLogo(r.logo_data_url).catch(() => r.logo_data_url);
       setLastStyle(r.style);
       setLastPalette(r.palette);
       onFound({
