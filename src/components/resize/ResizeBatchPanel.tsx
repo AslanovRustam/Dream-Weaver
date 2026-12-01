@@ -40,7 +40,9 @@ import { PLAYABLE_ASSET_PRICE_CREDITS, resizeCredits } from "@/lib/credit-estima
 import { gifKind, layerKind, plateForm, type LayerSource } from "@/lib/bannerLayers";
 import { GifDialog } from "./GifDialog";
 import { buildGif } from "@/lib/gifRender";
-import { GIF_NETWORKS, GIF_NETWORK_BY_ID, type GifNetworkId } from "@/lib/gifNetworks";
+import { WeightField } from "@/components/gif/WeightField";
+import { parseKb } from "@/lib/gifWeight";
+import { GIF_NETWORKS, GIF_NETWORK_BY_ID, withLimit, type GifNetworkId } from "@/lib/gifNetworks";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -470,8 +472,9 @@ export function ResizeBatchPanel({
   // Все GIF пакета под одну сеть — ZIP. Слои (персонаж, фон, надписи) общие на пакет:
   // генерируются один раз на баннер и сохраняются в карточку; сценарий — по плану сети;
   // в архиве ТТ.txt — проверка каждого GIF на требования сети.
+  const [gifWeight, setGifWeight] = useState("");
   const downloadGifZip = async (netId: GifNetworkId) => {
-    const net = GIF_NETWORK_BY_ID.get(netId)!;
+    const net = withLimit(GIF_NETWORK_BY_ID.get(netId)!, parseKb(gifWeight));
     const ready = tiles.filter((t) => t.status === "done" && t.dataUrl);
     if (ready.length === 0) return;
     setZipping(true);
@@ -1030,6 +1033,9 @@ export function ResizeBatchPanel({
                     <div className="px-2.5 pb-1 pt-1 ds-caption text-muted-foreground">
                       Все форматы — GIF одним ZIP. Персонаж, фон и надписи собираются один раз на баннер и сохраняются в Историю.
                     </div>
+                    <div className="px-2.5 py-1.5">
+                      <WeightField value={gifWeight} onChange={setGifWeight} placeholder="по сети" />
+                    </div>
                     {GIF_NETWORKS.map((n) => (
                       <DropdownMenuItem
                         key={n.id}
@@ -1105,7 +1111,7 @@ export function ResizeBatchPanel({
       ) : null}
 
       {gifTile?.dataUrl ? (
-        <GifDialog open onOpenChange={(v) => !v && setGifTile(null)} src={gifTile.dataUrl} size={{ w: gifTile.size.w, h: gifTile.size.h }} layers={gifTile.layers} buildLayers={gifLayers} />
+        <GifDialog open onOpenChange={(v) => !v && setGifTile(null)} maxKb={parseKb(gifWeight)} src={gifTile.dataUrl} size={{ w: gifTile.size.w, h: gifTile.size.h }} layers={gifTile.layers} buildLayers={gifLayers} />
       ) : null}
     </div>
   );

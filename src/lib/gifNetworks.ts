@@ -12,6 +12,8 @@
 //   150 КБ как ориентир. Анимация свободная: плавно, вес подгоняем.
 // Свободный вес: прямые размещения, сайты, партнёры — анимация как у дизайнеров.
 
+import { kbLabel } from "./gifWeight";
+
 export type GifNetworkId = "google" | "net150" | "free";
 
 export type GifNetwork = {
@@ -88,57 +90,100 @@ export const GIF_NETWORKS: GifNetwork[] = [
   },
 ];
 
+/**
+ * Сеть со своим лимитом веса (ТЗ или поле). Google выше своих 150 КБ не примет — там лимит
+ * только ужесточается; у остальных заданный вес главнее ориентира.
+ */
+export function withLimit(net: GifNetwork, kb: number | null | undefined): GifNetwork {
+  if (!kb) return net;
+  const maxBytes = net.id === "google" ? Math.min(net.maxBytes, kb * KB) : kb * KB;
+  if (maxBytes === net.maxBytes) return net;
+  const limit = kbLabel(Math.round(maxBytes / KB));
+  return {
+    ...net,
+    maxBytes,
+    label: net.id === "google" ? `${net.label}, до ${limit}` : `Вес до ${limit}`,
+    rules: net.id === "google" ? net.rules.replace("До 150 КБ", `До ${limit}`) : `До ${limit}, анимация свободная.`,
+  };
+}
+
+/** Просят больше, чем сеть принимает, — КБ сети; иначе null. */
+export const cappedKb = (net: GifNetwork, kb: number | null | undefined) =>
+  kb && net.id === "google" && kb * KB > net.maxBytes ? Math.round(net.maxBytes / KB) : null;
+
 export const GIF_NETWORK_BY_ID = new Map(GIF_NETWORKS.map((n) => [n.id, n]));
 
-/** scene — элементы влетают; light — двигаются кнопка/блик; slides — кадры по очереди; flat — блик поверх картинки. */
-export type GifMode = "scene" | "light" | "slides" | "flat";
+/**
+ * scene — элементы влетают; light — двигаются кнопка/блик; slides — кадры по очереди;
+ * build — надписи добавляются шагами, без плавного движения; flat — блик поверх картинки.
+ */
+export type GifMode = "scene" | "light" | "build" | "slides" | "flat";
 
 export type GifPlan = {
   mode: GifMode;
   /** Ступени подгонки веса (частота, цвета). */
-  ladder: { fps: number; colors: number }[];
+  ladder: { fps: number; colors: number; lossy?: number }[];
   maxBytes: number;
   /** Почему так — одной строкой для интерфейса. */
   why: string;
 };
 
-/** Мелкий формат: всё сразу не помещается — текст читается только по кадрам. */
+/** Мелкий формат: всё сразу не помещается — текст читается только по кадрам. У башни места хватает. */
 export const isSmallFormat = (w: number, h: number) =>
-  w / h >= 3.2 ? h <= 60 : h / w >= 2.2 ? w <= 160 : w * h <= 240 * 240;
+  w / h >= 3.2 ? h <= 60 : h / w < 2.2 && w * h <= 240 * 240;
 
+// Допуск (lossy) раньше цветов и частоты: шум меньше заметен, чем грязные переходы и рывки.
 const SMOOTH = [
   { fps: 15, colors: 256 },
-  { fps: 15, colors: 128 },
-  { fps: 12.5, colors: 128 },
-  { fps: 10, colors: 128 },
-  { fps: 10, colors: 64 },
+  { fps: 15, colors: 256, lossy: 30 },
+  { fps: 15, colors: 128, lossy: 60 },
+  { fps: 12.5, colors: 128, lossy: 80 },
+  { fps: 10, colors: 128, lossy: 110 },
 ];
 const FLAT = [
   { fps: 12.5, colors: 256 },
-  { fps: 12.5, colors: 128 },
-  { fps: 10, colors: 128 },
-  { fps: 10, colors: 64 },
-  { fps: 8, colors: 64 },
-  { fps: 8, colors: 32 },
+  { fps: 12.5, colors: 256, lossy: 30 },
+  { fps: 12.5, colors: 128, lossy: 60 },
+  { fps: 10, colors: 128, lossy: 110 },
+  { fps: 8, colors: 64, lossy: 150 },
 ];
+/** Свой лимит меньше 100 КБ: ступени ниже обычных — лучше грубее, чем мимо лимита. */
+const TIGHT = 100 * KB;
+const TINY = [
+  { fps: 4, colors: 48, lossy: 240 },
+  { fps: 4, colors: 32, lossy: 320 },
+  { fps: 2, colors: 32, lossy: 400 },
+];
+/** Вес свободный: лёгкий допуск — заметно легче, на глаз то же. */
+const FREE = [{ fps: 15, colors: 256, lossy: 20 }];
 /** Google: 4 кадр/с (кадр 250 мс) — с запасом медленнее 5 кадр/с. */
-const STEPS = [
+export const STEPS = [
   { fps: 4, colors: 256 },
-  { fps: 4, colors: 128 },
-  { fps: 4, colors: 64 },
-  { fps: 4, colors: 32 },
+  { fps: 4, colors: 256, lossy: 30 },
+  { fps: 4, colors: 128, lossy: 50 },
+  { fps: 4, colors: 128, lossy: 90 },
+  { fps: 4, colors: 64, lossy: 120 },
+  { fps: 4, colors: 64, lossy: 180 },
 ];
+
+/** Ступени сборки шагами. */
+export const stepsFor = (net: GifNetwork) => (net.maxBytes < TIGHT ? [...STEPS, ...TINY] : STEPS);
 
 /** Ступени частоты/цветов: у Google — только шаги (сеть проверяет fps), иначе по режиму. */
 export function ladderFor(net: GifNetwork, mode: GifMode) {
-  if (net.minFrameMs > 0) return STEPS;
-  return mode === "flat" ? FLAT : SMOOTH;
+  if (net.minFrameMs > 0) return stepsFor(net);
+  if (net.maxBytes === Infinity && mode !== "flat") return FREE;
+  if (mode === "flat") return net.maxBytes < TIGHT ? [...FLAT, ...TINY] : FLAT;
+  return SMOOTH;
 }
 
 /**
  * Сценарий под сеть и формат. layered — баннер собран слоями (можно двигать элементы);
  * slides — сколько кадров «по очереди» есть (заголовок, оффер, доп-текст, лого).
  */
+/** От этого веса есть место движению всех надписей. */
+const SCENE_BYTES = 300 * KB;
+
 export function planGif(
   net: GifNetwork,
   f: { w: number; h: number; layered: boolean; slides: number },
@@ -146,7 +191,7 @@ export function planGif(
   const small = isSmallFormat(f.w, f.h);
   const canSlides = f.layered && f.slides > 1;
   if (net.id === "google") {
-    if (canSlides)
+    if (canSlides && (small || (f.w / f.h >= 3.2 && f.h < 160)))
       return {
         mode: "slides",
         ladder: STEPS,
@@ -155,10 +200,10 @@ export function planGif(
       };
     if (f.layered)
       return {
-        mode: "light",
+        mode: "build",
         ladder: STEPS,
         maxBytes: net.maxBytes,
-        why: "Google: медленнее 5 кадр/с — кнопка и блик шагами.",
+        why: "Google: медленнее 5 кадр/с — надписи добавляются по одной, в конце весь баннер.",
       };
     return {
       mode: "flat",
@@ -181,18 +226,19 @@ export function planGif(
       maxBytes: net.maxBytes,
       why: "Мелкий формат: всё сразу не читается — показываем по кадрам.",
     };
-  if (net.id === "net150")
+  if (net.maxBytes < SCENE_BYTES)
     return {
       mode: "light",
       ladder: SMOOTH,
       maxBytes: net.maxBytes,
-      why: "150 КБ: надписи стоят, двигаются кнопка, блик и искры.",
+      why: `${kbLabel(Math.round(net.maxBytes / KB))}: надписи стоят, двигаются кнопка, блик и искры.`,
     };
+  const limited = net.maxBytes !== Infinity;
   return {
     mode: "scene",
-    ladder: SMOOTH,
+    ladder: limited ? SMOOTH : FREE,
     maxBytes: net.maxBytes,
-    why: "Вес свободный: надписи влетают, оффер бьётся, кнопка выскакивает.",
+    why: `${limited ? `До ${kbLabel(Math.round(net.maxBytes / KB))}` : "Вес свободный"}: надписи влетают, оффер бьётся, кнопка выскакивает.`,
   };
 }
 
@@ -224,7 +270,7 @@ export function checkGif(
     net.maxBytes === Infinity
       ? { label: `Вес ${kb} КБ — без лимита`, ok: true }
       : {
-          label: `Вес ${kb} КБ из ${Math.round(net.maxBytes / KB)} КБ`,
+          label: `Вес ${g.bytes > net.maxBytes ? Math.ceil(g.bytes / KB) : kb} КБ из ${Math.round(net.maxBytes / KB)} КБ`,
           ok: g.bytes <= net.maxBytes,
         },
   );

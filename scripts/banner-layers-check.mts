@@ -173,6 +173,7 @@ for (const s of [...sizes, ...gifSizes]) {
   ok(names({ texts: full, accent: "#f5b324", logo: { w: 300, h: 100 } }) === "headline>offer>sub>brand", "кадры: порядок с лого и доп-текстом");
   ok(names({ texts: { ...full, sub: "" }, accent: "#f5b324" }) === "headline>offer", "кадры: без лого и доп-текста");
   ok(bannerSlides({ texts: { headline: "", offer: "+200%", cta: "Играть" }, accent: "#f5b324" }).length === 1, "кадры: одна надпись — чередовать нечего");
+  ok(names({ texts: { ...full, sub: "", note: "Первый депозит · Кэшбэк 10% · До 5 мая" }, accent: "#f5b324" }) === "headline>offer>note>note", "кадры: условия своими кадрами");
   for (const s of [...sizes, ...gifSizes]) {
     const kind = gifKind(s.w, s.h);
     for (const ctaArt of [null, { w: 460, h: 130 }]) {

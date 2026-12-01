@@ -13,6 +13,7 @@ import {
   ladderFor,
   planGif,
   playsFor,
+  stepsFor,
   type GifCheck,
   type GifMode,
   type GifNetwork,
@@ -49,8 +50,13 @@ export const slidesOf = (layers?: LayerSource) =>
 
 export type BuiltGif = {
   bytes: Uint8Array;
+  /** Как собран на самом деле: «кадры» вместо плана, если не весь текст поместился. */
+  mode: GifMode;
+  /** Плавное движение не влезло в вес — собран шагами. */
+  stepped: boolean;
   fps: number;
   colors: number;
+  lossy: number;
   plays: number;
   checks: GifCheck[];
 };
@@ -70,21 +76,62 @@ export async function buildGif(a: {
   wantPlays?: number;
 }): Promise<BuiltGif> {
   const { net, w, h, layers } = a;
-  const mode =
+  let mode =
     a.mode ?? planGif(net, { w, h, layered: !!layers, slides: slidesOf(layers).length }).mode;
   const ladder = ladderFor(net, mode);
   const wanted = a.wantPlays ?? 0;
   let r;
   let plays;
+  let stepped = false;
   if (mode !== "flat" && layers) {
     const b = await prepareBanner(w, h, layers.kind, await toDataUrl(layers.plate), layers.opts);
-    const style = mode === "light" ? "light" : mode === "slides" ? "slides" : "full";
+    // Мало кадров (Google) — без плавного движения: полупрозрачные надписи между кадрами выглядят браком.
+    const steps = net.minFrameMs > 0;
+    const asPlan = mode === planGif(net, { w, h, layered: true, slides: b.slides.length }).mode;
+    // По плану сети, но часть текста не поместилась — показываем всё по кадрам.
+    if (asPlan && mode !== "slides" && b.slides.length > 1 && b.missing.length) mode = "slides";
+    const style =
+      mode === "slides"
+        ? steps
+          ? "cuts"
+          : "slides"
+        : mode === "build" || steps
+          ? "build"
+          : mode === "light"
+            ? "light"
+            : "full";
     plays = playsFor(net, b.timing(style).loop, wanted);
     r = makeGifFromFrames((fps) => bannerFrames(b, fps, style), w, h, {
       plays,
       maxBytes: net.maxBytes,
       ladder,
     });
+    // Сцена не влезла — сначала спокойнее: надписи стоят, двигаются кнопка и блик.
+    if (r.overLimit && style === "full") {
+      const lightPlays = playsFor(net, b.timing("light").loop, wanted);
+      const s = makeGifFromFrames((fps) => bannerFrames(b, fps, "light"), w, h, {
+        plays: lightPlays,
+        maxBytes: net.maxBytes,
+        ladder,
+      });
+      if (!s.overLimit) {
+        r = s;
+        plays = lightPlays;
+        mode = "light";
+      }
+    }
+    // Плавное движение не влезло в вес сети — те же надписи шагами: легче и резко, без грязи сжатия.
+    if (r.overLimit && style !== "build" && style !== "cuts") {
+      const alt = style === "slides" ? "cuts" : "build";
+      const altPlays = playsFor(net, b.timing(alt).loop, wanted);
+      const s = makeGifFromFrames((fps) => bannerFrames(b, fps, alt), w, h, { plays: altPlays, maxBytes: net.maxBytes, ladder: stepsFor(net) });
+      if (s.bytes.length < r.bytes.length) {
+        r = s;
+        plays = altPlays;
+        stepped = true;
+        if (alt === "build") mode = "build";
+      }
+    }
   } else {
     if (!a.src) throw new Error("Нет картинки баннера");
     const px = await pixelsFromImage(await toDataUrl(a.src), w, h);
@@ -99,6 +146,9 @@ export async function buildGif(a: {
   }
   return {
     bytes: r.bytes,
+    mode,
+    stepped,
+    lossy: r.lossy,
     fps: r.fps,
     colors: r.colors,
     plays,

@@ -1050,7 +1050,7 @@ export type LayerSource = {
  * оффер, доп-текст), поэтому показываем по одному — заголовок → оффер → доп-текст →
  * лого крупно. Фон, герой и кнопка общие для всех кадров.
  */
-export type SlideName = "headline" | "offer" | "sub" | "brand";
+export type SlideName = "headline" | "offer" | "note" | "sub" | "brand";
 export function bannerSlides(o: LayerOpts): { name: SlideName; opts: LayerOpts }[] {
   // Надписи мастера — картинки на своих местах: по кадрам их не разложить.
   if (o.pieces) return [];
@@ -1059,18 +1059,25 @@ export function bannerSlides(o: LayerOpts): { name: SlideName; opts: LayerOpts }
   const headline = t.headline.trim();
   const offer = t.offer.trim();
   const sub = (t.sub ?? "").trim();
-  const one = (text: string) => ({ ...t, headline: "", offer: text, sub: "", note: "" });
+  const notes = (t.note ?? "").split(" · ").map((x) => x.trim()).filter(Boolean);
+  const none = { ...t, headline: "", offer: "", sub: "", note: "" };
+  const one = (text: string) => ({ ...none, offer: text });
   const out: { name: SlideName; opts: LayerOpts }[] = [];
-  if (headline) out.push({ name: "headline", opts: { ...base, texts: one(headline) } });
+  if (headline) out.push({ name: "headline", opts: { ...base, texts: { ...none, headline } } });
   if (offer) out.push({ name: "offer", opts: { ...base, lineAccent: true, texts: one(offer) } });
+  // Условия из ТЗ обязательны — им свои кадры (не больше двух: ролик не растягиваем).
+  const half = Math.ceil(notes.length / 2);
+  for (const part of notes.length > 2 ? [notes.slice(0, half), notes.slice(half)] : notes.map((x) => [x]))
+    out.push({ name: "note", opts: { ...base, texts: { ...none, headline: part.join(" · ") } } });
   if (sub) out.push({ name: "sub", opts: { ...base, texts: one(sub) } });
   if (o.logo)
     out.push({ name: "brand", opts: { ...base, logo: o.logo, logoHero: true, texts: one("") } });
   return out;
 }
 
-/** Длина одного кадра «по очереди», с. */
+/** Длина одного кадра «по очереди», с (без плавных переходов — кратна шагу 250 мс). */
 export const SLIDE_S = 1.8;
+export const CUT_S = 1.75;
 
 /** Собранный баннер: раскладка готова, картинки загружены; draw рисует кадр. */
 export type PreparedBanner = {
@@ -1080,6 +1087,8 @@ export type PreparedBanner = {
   draw: (g: CanvasRenderingContext2D, t?: number, style?: BannerMotion) => void;
   /** Кадры «по очереди» (пусто, если показывать нечего — одна надпись без лого). */
   slides: SlideName[];
+  /** Что из текста в раскладку целиком не вошло (заголовок, часть оффера, условие). */
+  missing: SlideName[];
   /** Цикл GIF и с какой секунды его начинать (всё уже на месте). */
   timing: (style: BannerMotion) => { loop: number; start: number };
   /** Баннер по слоям для анимированного hero: фон (JPEG) и каждый элемент — прозрачный PNG со своей рамкой. */
@@ -1097,8 +1106,9 @@ export type BannerSprite = {
 export type BannerSprites = { w: number; h: number; bg: string; items: BannerSprite[] };
 
 /** full — надписи влетают по словам; light — надписи стоят, двигаются кнопка, оффер, блик, искры (лёгкий GIF). */
-/** slides — кадры по очереди (мелкие размеры: лого, заголовок, оффер, доп-текст). */
-export type BannerMotion = "full" | "light" | "slides";
+/** slides — кадры по очереди (мелкие размеры: лого, заголовок, оффер, доп-текст); cuts — они же без переходов. */
+/** build — заголовок и кнопка стоят, остальные надписи добавляются по одной (4 кадр/с). */
+export type BannerMotion = "full" | "light" | "slides" | "cuts" | "build";
 
 /** Длина цикла анимации баннера, с. */
 export const BANNER_LOOP_S = 4;
@@ -1199,6 +1209,13 @@ export async function prepareBanner(
     ),
   );
 
+  // Всё ли из текстов влезло: сверяем по словам (сокращения «50K», «FS» — не потеря).
+  const bag = (x: string) => new Set(compactOffer(x).toUpperCase().match(/[\p{L}\d]+/gu) ?? []);
+  const onBanner = bag(ops.map((op) => (op.kind === "text" && !op.noArt ? op.text : "")).join(" "));
+  const lost = (x?: string) => !!x && [...bag(x)].some((word) => !/^(И|AND|Y|E|UND|ET|VE|ТА|І)$/.test(word) && !onBanner.has(word));
+  const missing: SlideName[] =
+    o.pieces || o.split ? [] : (["headline", "offer", "note"] as const).filter((key) => lost(o.texts[key]));
+
   // Статичные слои — один раз: размытый фон полосы и резкий герой с мягким краем.
   let bgBlur: HTMLCanvasElement | null = null;
   let hero: HTMLCanvasElement | null = null;
@@ -1242,6 +1259,41 @@ export async function prepareBanner(
     }
   const btnIn = 0.35 + k * 0.1;
   const L = BANNER_LOOP_S;
+  // «Сборка»: первая группа (до оффера) и лого стоят всегда, дальше — по надписи раз в полсекунды.
+  const buildAt = new Map<Op, number>();
+  {
+    const list = ops.filter(
+      (op) => (op.kind === "text" && !op.noArt) || (op.kind === "piece" && op.role !== "button" && op.role !== "brand"),
+    );
+    const acc = list.findIndex((op) => op.kind === "text" && op.color === o.accent);
+    // Строки одного текста (тот же кегль и цвет) — одним шагом.
+    let at = 0.25;
+    let prev: Op | null = null;
+    const seen: Op[] = list.slice(0, Math.max(1, acc));
+    const row = (a: Op, b: Op) => {
+      if (a.kind !== "piece" || b.kind !== "piece") return false;
+      const over = Math.min(a.box.y + a.box.h, b.box.y + b.box.h) - Math.max(a.box.y, b.box.y);
+      return over > Math.min(a.box.h, b.box.h) * 0.4;
+    };
+    for (const op of list.slice(Math.max(1, acc))) {
+      // Вырезки одной строки («UP TO» и «€500» бывают в разных) появляются вместе.
+      const mate = seen.find((x) => row(x, op));
+      seen.push(op);
+      if (mate) {
+        buildAt.set(op, buildAt.get(mate) ?? 0);
+        continue;
+      }
+      const same =
+        op.kind === "text" && prev?.kind === "text" && op.color === prev.color && Math.abs(op.size - prev.size) < 0.5;
+      if (!same) at += 0.5;
+      buildAt.set(op, at);
+      prev = op;
+    }
+  }
+  const buildReady = Math.max(0, ...buildAt.values());
+  const buildLoop = buildReady + 3.5;
+  /** Шаг 250 мс, начиная с c: кнопка и оффер «щёлкают» одним кадром. */
+  const tick = (t: number, c: number) => t >= c - 0.01 && t < c + 0.24;
   // Удары оффера и блики кнопки — после того, как всё появилось.
   // Между событиями — тишина: в GIF вес — это пиксели, которые меняются.
   const beats = [Math.min(L - 1.2, btnIn + 0.75)];
@@ -1257,7 +1309,7 @@ export async function prepareBanner(
     for (const op of list) if (op.kind === "text") m.set(op, 0.06 + n++ * 0.06);
     return { m, ready: 0.06 + Math.max(0, n - 1) * 0.06 + 0.3 };
   });
-  const slideExit = (lt: number) => clamp01((lt - (SLIDE_S - 0.24)) / 0.2);
+  const slideExit = (lt: number) => clamp01((lt - (SLIDE_S - 0.16)) / 0.14);
   const slideWord = (si: number, op: TextOp, _i: number, lt: number): Motion => {
     const p = clamp01((lt - (slideWordAt[si].m.get(op) ?? 0)) / 0.28);
     const q = slideExit(lt);
@@ -1275,17 +1327,6 @@ export async function prepareBanner(
       dy: 0,
     };
   };
-  /** Персонаж в «Элементах»: выезжает снизу в начале цикла и уходит вместе с надписями. */
-  const heroMotion = (t: number | undefined, style: BannerMotion, hh: number): Motion => {
-    if (t === undefined || style !== "full") return STILL;
-    const p = clamp01((t - 0.05) / 0.45);
-    const out = 1 - clamp01((t - (L - 0.3)) / 0.25);
-    return {
-      alpha: Math.min(1, p * 2) * out,
-      scale: 0.92 + 0.08 * easeOutBack(p),
-      dy: (1 - easeOutCubic(p)) * hh * 0.25,
-    };
-  };
   const slideButton = (lt: number): Motion => ({
     alpha: 1,
     scale: 1 + beat(lt, 0.6, 0.11) * 0.08,
@@ -1300,7 +1341,7 @@ export async function prepareBanner(
     return {
       alpha: Math.min(1, p * 3) * out,
       scale: 0.55 + 0.45 * easeOutBack(p),
-      dy: -(1 - easeOutCubic(p)) * op.size * 0.9,
+      dy: -(1 - easeOutCubic(p)) * op.size * 0.5,
     };
   };
   /** Появление вырезанной надписи мастера целиком (масштаб от центра, лёгкий сдвиг сверху). */
@@ -1377,9 +1418,10 @@ export async function prepareBanner(
       }
       og.globalCompositeOperation = "source-in";
       const x = -b.w * 0.4 + p * b.w * 1.8;
-      const gr = og.createLinearGradient(x - b.h, 0, x + b.h * 0.4, b.h);
+      // Узкая и полупрозрачная: надпись на кнопке под бликом читается.
+      const gr = og.createLinearGradient(x - b.h * 0.55, 0, x + b.h * 0.35, b.h * 0.6);
       gr.addColorStop(0, "rgba(255,255,255,0)");
-      gr.addColorStop(0.5, "rgba(255,255,255,.85)");
+      gr.addColorStop(0.5, "rgba(255,255,255,.55)");
       gr.addColorStop(1, "rgba(255,255,255,0)");
       og.fillStyle = gr;
       og.fillRect(0, 0, b.w, b.h);
@@ -1444,21 +1486,32 @@ export async function prepareBanner(
 
   const draw = (g: CanvasRenderingContext2D, t?: number, style: BannerMotion = "full", pick?: (op: Op) => boolean) => {
     // Лёгкий вариант: надписи стоят (без вылета, удара и затухания) — двигаются кнопка, блик, искры.
-    const wordT = style === "light" ? undefined : t;
+    const wordT = style === "light" || style === "build" ? undefined : t;
+    const build = style === "build" && t !== undefined;
     // Кадры по очереди: общие слои из основной раскладки + надписи/лого текущего кадра.
-    const sl = style === "slides" && t !== undefined && slides.length > 1;
-    const si = sl ? Math.floor(t / SLIDE_S) % slides.length : 0;
-    const lt = sl ? t - Math.floor(t / SLIDE_S) * SLIDE_S : 0;
+    const sl = (style === "slides" || style === "cuts") && t !== undefined && slides.length > 1;
+    const cuts = sl && style === "cuts";
+    const slideS = cuts ? CUT_S : SLIDE_S;
+    const si = sl ? Math.floor(t / slideS + 1e-6) % slides.length : 0;
+    const lt = sl ? t - Math.floor(t / slideS + 1e-6) * slideS : 0;
     const layer = sl
       ? [
           ...ops.filter((op) => op.kind !== "logo" && !(op.kind === "text" && !op.noArt)),
           ...slideOps[si],
         ]
       : ops;
-    const only = pick ? layer.filter(pick) : layer;
+    const shownNow = build ? layer.filter((op) => t! + 0.01 >= (buildAt.get(op) ?? 0)) : layer;
+    const only = pick ? shownNow.filter(pick) : shownNow;
     const wm = (op: TextOp, i: number) =>
-      sl ? slideWord(si, op, i, lt) : wordMotion(op, i, wordT);
-    const lm = (op: TextOp) => (sl ? STILL : lineMotion(op, wordT));
+      cuts ? STILL : sl ? slideWord(si, op, i, lt) : wordMotion(op, i, wordT);
+    const lm = (op: TextOp): Motion =>
+      sl
+        ? STILL
+        : build
+          ? { ...STILL, scale: op.color === o.accent && tick(t!, buildReady + 0.5) ? 1.05 : 1 }
+          : lineMotion(op, style === "light" ? t : wordT);
+    /** Кнопка в «Сборке» и кадрах без переходов: стоит и щёлкает. */
+    const clickButton = (at: number[]): Motion => ({ ...STILL, scale: at.some((c) => tick(sl ? lt : t!, c)) ? 1.07 : 1 });
     if (!pick) {
       g.fillStyle = "#0b0815";
       g.fillRect(0, 0, w, h);
@@ -1497,10 +1550,8 @@ export async function prepareBanner(
         g.fillRect(b.x, b.y, b.w, b.h);
       } else if (op.kind === "hero") {
         const b = op.box;
-        if (heroImg)
-          moved(g, heroMotion(t, style, b.h), b.x + b.w / 2, b.y + b.h, () =>
-            g.drawImage(heroImg, b.x, b.y, b.w, b.h),
-          );
+        // Персонаж стоит: в цикле без него баннер на полсекунды пустой, а весит это как вся картинка.
+        if (heroImg) g.drawImage(heroImg, b.x, b.y, b.w, b.h);
       } else if (op.kind === "decor") {
         const img = decorImgs[op.name];
         const b = op.box;
@@ -1520,7 +1571,9 @@ export async function prepareBanner(
           moved(
             g,
             op.role === "button"
-              ? style === "light" && t !== undefined
+              ? build
+                ? clickButton([buildReady + 1, buildReady + 2])
+                : style === "light" && t !== undefined
                 ? buttonLight(t)
                 : buttonMotion(t)
               : pieceMotion(op.i, b.h, wordT),
@@ -1549,14 +1602,18 @@ export async function prepareBanner(
         const lw = logo.naturalWidth * sc,
           lh = logo.naturalHeight * sc;
         const at = { x: b.x + (b.w - lw) / 2, y: b.y + (b.h - lh) / 2, w: lw, h: lh };
-        moved(g, sl ? slideLogo(lt) : STILL, b.x + b.w / 2, b.y + b.h / 2, () =>
+        moved(g, sl && !cuts ? slideLogo(lt) : STILL, b.x + b.w / 2, b.y + b.h / 2, () =>
           drawLogo(g, logo, at, treatAt(at)),
         );
       } else if (op.kind === "button") {
         const b = op.box;
         moved(
           g,
-          sl
+          build
+            ? clickButton([buildReady + 1, buildReady + 2])
+            : cuts
+              ? clickButton([1])
+              : sl
             ? slideButton(lt)
             : style === "light" && t !== undefined
               ? buttonLight(t)
@@ -1584,6 +1641,7 @@ export async function prepareBanner(
             // Подпись кодовой кнопки — вместе с кнопкой.
             for (const lb of ops) if (lb.kind === "text" && lb.noArt) drawText(g, lb);
             // В кадрах — блик на первом и последнем (лого/CTA), не на каждом: вес.
+            if (build || cuts) return;
             if (sl) btnShine(g, b, si === 0 || si === slides.length - 1 ? lt : undefined, [0.85]);
             else btnShine(g, b, t);
           },
@@ -1627,7 +1685,7 @@ export async function prepareBanner(
       }
     }
     // Искры: у оффера и кнопки, по очереди после появления (в кадрах — нет: вес).
-    if (t !== undefined && !sl && !pick) {
+    if (t !== undefined && !sl && !build && !pick) {
       const r = Math.max(6, Math.min(w, h) * 0.2);
       sparkAt.slice(0, 4).forEach((p, i) => {
         const c = btnIn + 0.6 + i * 0.55;
@@ -1638,7 +1696,12 @@ export async function prepareBanner(
     }
   };
   const timing = (style: BannerMotion) =>
-    style === "slides" && slides.length > 1
+    style === "build"
+      ? // Первый и последний кадр — весь баннер.
+        { loop: buildLoop, start: buildLoop - 1.25 }
+      : style === "cuts" && slides.length > 1
+        ? { loop: slides.length * CUT_S, start: 0 }
+        : style === "slides" && slides.length > 1
       ? { loop: slides.length * SLIDE_S, start: slideWordAt[0].ready }
       : { loop: BANNER_LOOP_S, start: BANNER_GIF_START };
   const sprites = (): BannerSprites => {
@@ -1682,7 +1745,7 @@ export async function prepareBanner(
     }
     return { w, h, bg, items };
   };
-  return { w, h, draw, slides: slides.map((s) => s.name), timing, sprites };
+  return { w, h, draw, slides: slides.map((s) => s.name), missing, timing, sprites };
 }
 
 /** Рамка непрозрачных пикселей (alpha > 8); пусто — null. */

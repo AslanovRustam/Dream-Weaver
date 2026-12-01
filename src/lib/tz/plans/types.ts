@@ -22,5 +22,5 @@ export type TzPlanSpec = {
   /** Форма JSON плана, например «{mechanic:string, blocks:string[]}». */
   planShape: string;
   /** Привести ответ модели к безопасной форме (обрезать строки, проверить enum). */
-  normalize?: (raw: Record<string, unknown>) => Record<string, unknown>;
+  normalize?: (raw: Record<string, unknown>, briefText?: string) => Record<string, unknown>;
 };

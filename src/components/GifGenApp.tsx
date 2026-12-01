@@ -41,6 +41,7 @@ import {
   GIF_DEFAULT_SIZES,
   GIF_NETWORKS,
   GIF_NETWORK_BY_ID,
+  withLimit,
   GIF_SIZE_GROUPS,
   type GifCheck,
   type GifMode,
@@ -68,6 +69,8 @@ import {
 } from "@/lib/tz/client";
 import { takeTzHandoff } from "@/lib/tz/handoff";
 import { normalizeGifPlan } from "@/lib/tz/plans/gif";
+import { WeightField } from "@/components/gif/WeightField";
+import { isWeightOnly, limitFor, parseGifWeight, parseKb, type GifWeight } from "@/lib/gifWeight";
 
 type Source = GifSource;
 type CardItem = {
@@ -82,6 +85,8 @@ type Result = {
   kb?: number;
   checks?: GifCheck[];
   layers?: LayerSource;
+  /** Лимит веса из ТЗ или поля, КБ; null — по сети. */
+  limitKb?: number | null;
   error?: string;
 };
 
@@ -147,6 +152,10 @@ export function GifGenApp() {
   const [netId, setNetId] = useState<GifNetworkId>("google");
   useEffect(() => setNetId(savedNetwork()), []);
   const net = GIF_NETWORK_BY_ID.get(netId)!;
+  // Лимит веса из поля — главнее ТЗ и ориентира сети.
+  const [weightText, setWeightText] = useState("");
+  // Под что собраны GIF на экране: сеть и лимит могли потом поменять.
+  const [ranAs, setRanAs] = useState<{ label: string; rules: string } | null>(null);
   const [sizes, setSizes] = useState<Set<string>>(new Set(GIF_DEFAULT_SIZES));
   // Есть ли у карточки сохранённые слои (тогда сборка бесплатна): null — ещё не знаем.
   const [savedReady, setSavedReady] = useState<boolean | null>(null);
@@ -288,9 +297,13 @@ export function GifGenApp() {
     sizes?: string[];
     mode?: GifMode;
     plays?: number;
+    /** Лимит из ТЗ и из поля; без них — поле на экране. */
+    weight?: GifWeight;
+    fieldKb?: number | null;
     /** Перед каждым размером — для живого хода в простом режиме. */
     onSize?: (k: string) => void;
   }): Promise<Map<string, Result>> {
+    const fieldKb = opts ? (opts.fieldKb ?? null) : parseKb(weightText);
     const list = opts?.sizes ? opts.sizes.filter(accepts) : chosen;
     const out = new Map<string, Result>();
     if (!source || !list.length) return out;
@@ -300,22 +313,25 @@ export function GifGenApp() {
     };
     const flat = opts?.mode === "flat";
     setRunning(true);
+    const common = withLimit(net, fieldKb ?? opts?.weight?.maxKb);
+    setRanAs({ label: common.label, rules: common.rules });
     setResults(new Map(list.map((k) => [k, { status: "queued" } as Result])));
     try {
       const ctx = await ctxFor(source);
       for (const k of list) {
         const [w, h] = k.split("x").map(Number);
+        const target = withLimit(net, limitFor(k, opts?.weight, fieldKb));
         opts?.onSize?.(k);
         put(k, { status: "running" });
         try {
           const layers = flat ? undefined : await gifLayersFor({ w, h }, ctx);
           const g = await buildGif({
-            net,
+            net: target,
             w,
             h,
             layers,
             src: ctx.master,
-            mode: modeFor(opts?.mode, net, layers),
+            mode: modeFor(opts?.mode, target, layers),
             wantPlays: opts?.plays,
           });
           const url = URL.createObjectURL(new Blob([g.bytes as BlobPart], { type: "image/gif" }));
@@ -326,6 +342,7 @@ export function GifGenApp() {
             kb: g.bytes.length / 1024,
             checks: g.checks,
             layers,
+            limitKb: limitFor(k, opts?.weight, fieldKb),
           });
         } catch (e) {
           put(k, { status: "error", error: e instanceof Error ? e.message : String(e) });
@@ -535,6 +552,8 @@ export function GifGenApp() {
       sizes: a.sizes ?? GIF_DEFAULT_SIZES,
       mode: plan.motion === "auto" ? undefined : plan.motion,
       plays: plan.loops,
+      weight: plan.weight,
+      fieldKb: a.fieldKb ?? null,
     };
     patchAuto({ phase: "gif", source: src, image: src.image, run, built: undefined });
     say(`Собираю GIF под «${GIF_NETWORK_BY_ID.get(plan.network)!.label}»`);
@@ -568,7 +587,7 @@ export function GifGenApp() {
       openGate();
       return;
     }
-    const init: GifAutoState = { phase: "reading", log: [], input, handoffImage: image };
+    const init: GifAutoState = { phase: "reading", log: [], input, handoffImage: image, fieldKb: parseKb(weightText) };
     autoRef.current = init;
     setAuto(init);
     setAutoGif(null);
@@ -591,6 +610,7 @@ export function GifGenApp() {
   async function confirmPlan(clarifications: string) {
     const a = autoRef.current;
     if (!a?.u || !a.input) return;
+    patchAuto({ fieldKb: parseKb(weightText) });
     try {
       if (clarifications) {
         const input = withClarifications(a.input, clarifications);
@@ -620,7 +640,7 @@ export function GifGenApp() {
       if (a.input) void runAuto(a.input, undefined, a.handoffImage);
       return;
     }
-    patchAuto({ error: undefined, interrupted: false, log: [] });
+    patchAuto({ error: undefined, interrupted: false, log: [], fieldKb: parseKb(weightText) });
     try {
       if (a.source && a.failedAt === "gif") return gifStage(a.source);
       if (a.source && a.from === "generated" && (a.failedAt === "checking" || a.failedAt === "fixing")) {
@@ -656,7 +676,7 @@ export function GifGenApp() {
   function acceptCheck() {
     const a = autoRef.current;
     if (!a?.source) return;
-    patchAuto({ accepted: true });
+    patchAuto({ accepted: true, fieldKb: parseKb(weightText) });
     gifStage(a.source);
   }
 
@@ -668,6 +688,17 @@ export function GifGenApp() {
     const a = autoRef.current;
     if (!a?.u || !a.input || !a.source) return;
     patchAuto({ log: [], retried: false });
+    // Вес в правке — новый лимит; только вес — баннер не трогаем, пересобираем GIF бесплатно.
+    const tweakKb = parseGifWeight(text).maxKb;
+    if (tweakKb) {
+      setWeightText(String(tweakKb));
+      patchAuto({ fieldKb: tweakKb });
+    }
+    if (isWeightOnly(text)) {
+      say(`Правка: ${text} — пересобираю GIF, баннер не трогаю`);
+      gifStage(a.source);
+      return;
+    }
     try {
       if (a.from === "generated" && a.payload) {
         say(`Правка: ${text}`);
@@ -702,6 +733,8 @@ export function GifGenApp() {
       sizes: go.sizes,
       mode: go.mode,
       plays: go.plays,
+      weight: go.weight,
+      fieldKb: go.fieldKb,
       onSize: (k) => say(`Собираю GIF ${k.replace("x", "×")}…`),
     }).then((res) => {
       if (!autoRef.current) return;
@@ -752,6 +785,7 @@ export function GifGenApp() {
         ? { ...snap, phase: "error", failedAt: snap.phase, error: "Прервано перезагрузкой", interrupted: true }
         : snap;
       autoRef.current = restored;
+      if (restored.fieldKb) setWeightText(String(restored.fieldKb));
       setAuto(restored);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -761,7 +795,7 @@ export function GifGenApp() {
     const done = [...results.entries()].filter(([, r]) => r.status === "done" && r.bytes);
     if (!done.length) return;
     const zip = new JSZip();
-    const report = [`GIF под «${net.label}» — ${net.rules}`, ""];
+    const report = [`GIF под «${(ranAs ?? net).label}» — ${(ranAs ?? net).rules}`, ""];
     for (const [k, r] of done) {
       zip.file(`banner-${k}.gif`, r.bytes!);
       const ok = r.checks!.every((c) => c.ok);
@@ -819,7 +853,13 @@ export function GifGenApp() {
             onGate={(c) => void confirmPlan(c)}
             onBackToInput={backToInput}
             onRetry={() => void resume()}
-            onRebuild={() => auto?.source && gifStage(auto.source)}
+            weightText={weightText}
+            onWeight={setWeightText}
+            onRebuild={() => {
+              if (!auto?.source) return;
+              patchAuto({ fieldKb: parseKb(weightText) });
+              gifStage(auto.source);
+            }}
             onAccept={acceptCheck}
             onRetryCheck={() => void retryCheck()}
             onTweak={(t) => void tweak(t)}
@@ -935,8 +975,17 @@ export function GifGenApp() {
             ))}
           </div>
           <p className="ds-caption mt-2 text-muted-foreground">
-            {net.hint}. {net.rules}
+            {net.hint}. {withLimit(net, parseKb(weightText)).rules}
           </p>
+          <div className="mt-3">
+            <WeightField
+              value={weightText}
+              onChange={setWeightText}
+              net={net}
+              disabled={running}
+              placeholder={net.maxBytes === Infinity ? "без лимита" : String(net.maxBytes / 1024)}
+            />
+          </div>
         </section>
 
         <section>
@@ -1026,7 +1075,7 @@ export function GifGenApp() {
           <>
             <div className="mb-3 flex items-center justify-between gap-3">
               <div className="text-sm text-muted-foreground">
-                Готово {doneCount} из {results.size} · под «{net.label}»
+                Готово {doneCount} из {results.size} · под «{(ranAs ?? net).label}»
               </div>
               <button
                 type="button"
@@ -1120,6 +1169,8 @@ export function GifGenApp() {
           src={ctxRef.current?.ctx.master ?? source.image}
           size={{ w: Number(tune.split("x")[0]), h: Number(tune.split("x")[1]) }}
           layers={tuning.layers}
+          maxKb={tuning.limitKb}
+          startNet={netId}
         />
       ) : null}
     </div>

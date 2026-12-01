@@ -13,10 +13,13 @@ import { toast } from "sonner";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { type GifEffects } from "@/lib/bannerGif";
 import { type LayerSource, type SlideName } from "@/lib/bannerLayers";
+import { WeightField } from "@/components/gif/WeightField";
+import { parseKb } from "@/lib/gifWeight";
 import { buildGif, slidesOf } from "@/lib/gifRender";
 import {
   GIF_NETWORKS,
   GIF_NETWORK_BY_ID,
+  withLimit,
   planGif,
   type GifCheck,
   type GifMode,
@@ -32,6 +35,10 @@ type Props = {
   /** Слои уже есть (тонкий формат из пакета) — анимируем сразу. */
   layers?: LayerSource;
   /** Собрать слои под размер GIF (подложка формы + надписи мастера; стоит генерации). */
+  /** Сеть, под которую уже собирали; нет — последняя выбранная. */
+  startNet?: GifNetworkId;
+  /** Лимит веса из ТЗ или поля, КБ. */
+  maxKb?: number | null;
   buildLayers?: (size: { w: number; h: number }) => Promise<LayerSource>;
 };
 
@@ -51,6 +58,7 @@ const GIF_SIZES = [
 const SLIDE_LABEL: Record<SlideName, string> = {
   headline: "заголовок",
   offer: "оффер",
+  note: "условия",
   sub: "доп-текст",
   brand: "лого",
 };
@@ -77,7 +85,7 @@ function savedNetwork(): GifNetworkId {
 const chip = (on: boolean) =>
   `rounded-full border px-3 py-1.5 text-sm transition ${on ? "border-accent-green bg-accent-green/15 text-foreground" : "border-border text-muted-foreground hover:bg-white/5"}`;
 
-export function GifDialog({ open, onOpenChange, src, size, layers: given, buildLayers }: Props) {
+export function GifDialog({ open, onOpenChange, src, size, layers: given, buildLayers, maxKb, startNet }: Props) {
   // Размер: у ресайза — его; у мастера — из ходовых дисплейных.
   const [pick, setPick] = useState("300x250");
   const dims = useMemo(() => {
@@ -111,8 +119,16 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
   // Кадры по очереди — если есть что чередовать (заголовок, оффер, доп-текст, лого).
   const slideNames = useMemo(() => slidesOf(layers), [layers]);
   const canSlides = slideNames.length > 1;
-  const [netId, setNetId] = useState<GifNetworkId>(savedNetwork);
-  const net = GIF_NETWORK_BY_ID.get(netId)!;
+  const [netId, setNetId] = useState<GifNetworkId>(() => startNet ?? savedNetwork());
+  const baseNet = GIF_NETWORK_BY_ID.get(netId)!;
+  // Свой лимит веса: после паузы в наборе — иначе GIF пересобирается на каждую цифру.
+  const [weight, setWeight] = useState(maxKb ? String(maxKb) : "");
+  const [limitKb, setLimitKb] = useState<number | null>(maxKb ?? null);
+  useEffect(() => {
+    const t = setTimeout(() => setLimitKb(parseKb(weight)), 500);
+    return () => clearTimeout(t);
+  }, [weight]);
+  const net = useMemo(() => withLimit(baseNet, limitKb), [baseNet, limitKb]);
   const plan = useMemo(
     () => planGif(net, { w: dims.w, h: dims.h, layered: !!layers, slides: slideNames.length }),
     [net, dims, layers, slideNames.length],
@@ -129,6 +145,8 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
     colors: number;
     checks: GifCheck[];
     plays: number;
+    mode: GifMode;
+    stepped: boolean;
   } | null>(null);
   const [busy, setBusy] = useState(false);
   // Старый GIF освобождаем, когда его сменил новый (или окно закрыли), — не раньше:
@@ -161,6 +179,8 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
           fps: r.fps,
           colors: r.colors,
           plays: r.plays,
+          mode: r.mode,
+          stepped: r.stepped,
           checks: r.checks,
         });
       } catch (e) {
@@ -182,12 +202,14 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
   const allOk = !!gif && gif.checks.every((c) => c.ok);
   const MODES: { id: GifMode; label: string; show: boolean }[] = [
     { id: "scene", label: "Элементы", show: !!layers },
+    { id: "build", label: "Сборка", show: !!layers },
     { id: "slides", label: "Кадры", show: canSlides },
     { id: "light", label: "Лёгкая", show: !!layers },
     { id: "flat", label: "Блик поверх", show: true },
   ];
   const modeNote: Record<GifMode, string> = {
     scene: "Надписи влетают по словам, оффер «бьётся», кнопка выскакивает, по ней бежит блик.",
+    build: "Заголовок и кнопка стоят, остальные надписи добавляются по одной, в конце — весь баннер.",
     slides: `По очереди: ${slideNames.map((n) => SLIDE_LABEL[n]).join(" → ")}. Фон и кнопка стоят, меняется текст.`,
     light: "Надписи стоят; кнопка выскакивает и толкается, по ней бежит блик, мерцают искры.",
     flat: "Блик и искры поверх готовой картинки.",
@@ -268,6 +290,13 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
                 </ul>
                 <div className="ds-caption mt-1 text-muted-foreground">
                   {gif.fps} кадр/с · {gif.colors} цветов ·{" "}
+                  {gif.mode === "light" && mode === "scene"
+                    ? "влёт надписей не влез в вес — двигаются кнопка и блик · "
+                    : ""}
+                  {gif.mode === "slides" && mode !== "slides"
+                    ? "весь текст сразу не поместился — показан по кадрам · "
+                    : ""}
+                  {gif.stepped ? "плавное движение не влезло в вес — собран шагами · " : ""}
                   {gif.plays > 0 ? `${gif.plays} ${showsWord(gif.plays)}` : "бесконечно"}
                 </div>
               </div>
@@ -292,6 +321,14 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
               <p className="ds-caption mt-2 text-muted-foreground">
                 {net.hint}. {net.rules}
               </p>
+              <div className="mt-3">
+                <WeightField
+                  value={weight}
+                  onChange={setWeight}
+                  net={baseNet}
+                  placeholder={baseNet.maxBytes === Infinity ? "без лимита" : String(baseNet.maxBytes / 1024)}
+                />
+              </div>
             </div>
             <div>
               <div className="ds-caption mb-2 text-muted-foreground">Анимация</div>

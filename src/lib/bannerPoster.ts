@@ -29,7 +29,8 @@ export function wrapUnits(text: string): string[][] {
     const next = words[i + 1];
     const glue =
       next !== undefined &&
-      (isSep(w) || isPrep(w) || (isNum(w) && !isNum(next) && !isSep(next) && !isPrep(next)));
+      // Разделитель условий — в конце строки, не в начале.
+      (next === "·" || isSep(w) || isPrep(w) || (isNum(w) && !isNum(next) && !isSep(next) && !isPrep(next)));
     if (!glue) {
       units.push(cur);
       cur = [];
@@ -223,7 +224,11 @@ export function poster(
   const add = (h: string, o: string, n: string, k: number) => {
     if ((h || o) && !variants.some((v) => v.h === h && v.o === o && v.n === n)) variants.push({ h, o, n, k });
   };
-  if (note) add(headline, offer, note, 1.04);
+  // Условие из ТЗ обязательно: влезает читаемо — раскладка с ним главнее более крупных букв.
+  if (note) {
+    add(headline, offer, note, 3);
+    add(headline, compactOffer(offer), note, 2.8);
+  }
   add(headline, offer, "", 1);
   add(headline, compactOffer(offer), "", 0.94);
   add(headline, mainPart(offer), "", 0.55);
@@ -242,7 +247,7 @@ export function poster(
       for (let nh = v.h ? 1 : 0; nh <= (v.h ? Math.min(6, words) : 0); nh++) {
         const hl = nh ? balance(v.h, nh, widthOf) : [];
         if (!hl) continue;
-        for (const nw of [1, 2])
+        for (const [nw, nl] of v.n ? [[1, 1], [2, 1], [1, 2], [2, 2], [1, 3], [2, 3]] : [[1, 0], [2, 0]])
           for (const rh of [0.85, 0.66, 0.5]) {
             const list: Item[] = hl.map((text) => ({ text, cls: "head", accent: false }));
             let dead = false;
@@ -256,7 +261,11 @@ export function poster(
             }
             if (nw === 2 && !items.some((i) => i.cls !== "num")) dead = true;
             if (dead) continue;
-            if (v.n) list.push({ text: v.n, cls: "note", accent: false });
+            if (v.n) {
+              const ls = balance(v.n, nl, widthOf);
+              if (!ls) continue;
+              ls.forEach((text) => list.push({ text, cls: "note", accent: false }));
+            }
             // Кегль класса — по самой длинной его строке.
             const lim = (c: Cls) => Math.min(Infinity, ...list.filter((i) => i.cls === c).map((i) => fit(i.text, colW)));
             const L = { head: lim("head"), num: lim("num"), word: lim("word"), note: lim("note") };
@@ -275,7 +284,7 @@ export function poster(
               list.forEach((it, i) => {
                 const size = z[it.cls];
                 const prev = list[i - 1];
-                const gap = !prev ? 0 : prev.cls === "head" && it.cls !== "head" ? size * 0.14 + z.head * 0.1 : it.cls === "note" ? size * 0.5 : 0;
+                const gap = !prev ? 0 : prev.cls === "head" && it.cls !== "head" ? size * 0.14 + z.head * 0.1 : it.cls === "note" && prev.cls !== "note" ? size * 0.5 : 0;
                 rows.push({ text: it.text, size, accent: it.accent, gap });
                 height += gap + size * LINE;
               });

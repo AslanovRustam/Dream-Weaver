@@ -7,8 +7,16 @@
 // в лимит Google Ads (150 КБ), блик и искры не трогают тёмный фон, цикл замкнут
 // (первый и последний кадр почти совпадают), повторы записаны как просили.
 
+import * as gifenc from "gifenc";
+
+import { encodeFrames } from "../src/lib/gifEncode";
 import { GDN_GIF_LIMIT, makeGifFromFrames, makeGifFromPixels, mergeStill, renderFrame, shineMask, sparkPoints } from "../src/lib/bannerGif";
-import { GIF_NETWORK_BY_ID, checkGif, ladderFor, planGif, playsFor } from "../src/lib/gifNetworks";
+import { isWeightOnly, limitFor, parseGifWeight, parseKb } from "../src/lib/gifWeight";
+import { normalizeGifPlan } from "../src/lib/tz/plans/gif";
+import { GIF_NETWORK_BY_ID, cappedKb, checkGif, withLimit, ladderFor, planGif, playsFor } from "../src/lib/gifNetworks";
+
+// В node у gifenc всё лежит в default (CommonJS), в сборке — именованными.
+const { applyPalette, quantize } = "quantize" in gifenc ? gifenc : (gifenc as unknown as { default: typeof import("gifenc") }).default;
 
 let pass = 0;
 const fails: string[] = [];
@@ -151,13 +159,102 @@ for (const [w, h] of [
   ok(m.frames.length === 2 && m.delays.join(",") === "300,300", `mergeStill: ${m.delays.join(",")}`);
 }
 
+// Кодировщик: GIF распаковывается обратно — без потерь точно, с допуском близко и легче.
+{
+  const decode = (b: Uint8Array) => {
+    const u16 = (p: number) => b[p] | (b[p + 1] << 8);
+    const w = u16(6), h = u16(8);
+    const n = 2 << (b[10] & 7);
+    const pal = b.subarray(13, 13 + n * 3);
+    let p = 13 + n * 3;
+    const px = new Uint8Array(w * h * 3);
+    const out: Uint8Array[] = [];
+    let T = -1;
+    while (b[p] !== 0x3b) {
+      if (b[p] === 0x21) {
+        if (b[p + 1] === 0xf9) T = b[p + 6];
+        p += 2;
+        while (b[p]) p += b[p] + 1;
+        p++;
+        continue;
+      }
+      const [x0, y0, fw, fh] = [u16(p + 1), u16(p + 3), u16(p + 5), u16(p + 7)];
+      p += 10;
+      const bits = b[p++];
+      const data: number[] = [];
+      while (b[p]) {
+        for (let i = 1; i <= b[p]; i++) data.push(b[p + i]);
+        p += b[p] + 1;
+      }
+      p++;
+      const clear = 1 << bits;
+      let size = bits + 1, acc = 0, have = 0, at = 0;
+      let dict: number[][] = [];
+      let prev: number[] | null = null;
+      const idx: number[] = [];
+      for (;;) {
+        while (have < size) {
+          acc |= (data[at++] ?? 0) << have;
+          have += 8;
+        }
+        const code = acc & ((1 << size) - 1);
+        acc >>>= size;
+        have -= size;
+        if (code === clear) {
+          dict = Array.from({ length: clear + 2 }, (_, i) => [i]);
+          size = bits + 1;
+          prev = null;
+          continue;
+        }
+        if (code === clear + 1 || at > data.length + 4) break;
+        const cur: number[] = dict[code] ?? [...prev!, prev![0]];
+        if (prev && dict.length < 4096) dict.push([...prev, cur[0]]);
+        if (dict.length === 1 << size && size < 12) size++;
+        for (const v of cur) idx.push(v);
+        prev = cur;
+      }
+      if (idx.length !== fw * fh) return null;
+      idx.forEach((v, k) => {
+        if (v === T) return;
+        const q = ((y0 + Math.floor(k / fw)) * w + x0 + (k % fw)) * 3;
+        px.set(pal.subarray(v * 3, v * 3 + 3), q);
+      });
+      out.push(px.slice());
+    }
+    return out;
+  };
+  for (const colors of [16, 127, 255]) {
+    const [w, h] = [300, 250];
+    const base = banner(w, h);
+    const mask = shineMask(base, w, h);
+    const sp = sparkPoints(mask, w, h, 4);
+    const frames = Array.from({ length: 12 }, (_, i) => renderFrame(base, mask, sp, w, h, i / 12, FX));
+    const palette = quantize(new Uint8Array(frames[2]), colors);
+    const delays = frames.map(() => 100);
+    const exact = encodeFrames(frames, w, h, { palette, delays, plays: 0 });
+    const d = decode(exact);
+    ok(d?.length === 12, `декодер ${colors}: кадров ${d?.length}`);
+    let bad = 0;
+    d?.forEach((f, i) => applyPalette(frames[i], palette).forEach((k, q) => void (palette[k].slice(0, 3).some((v, c) => v !== f[q * 3 + c]) && bad++)));
+    ok(bad === 0, `без потерь ${colors}: отличий ${bad}`);
+    const lossy = encodeFrames(frames, w, h, { palette, delays, plays: 0, lossy: 60 });
+    const l = decode(lossy);
+    ok(!!l && lossy.length < exact.length * 0.8, `с допуском ${colors}: ${lossy.length} из ${exact.length}`);
+    let sum = 0, cnt = 0;
+    l?.forEach((f, i) => f.forEach((v, q) => ((sum += Math.abs(v - frames[i][Math.floor(q / 3) * 4 + (q % 3)])), cnt++)));
+    ok(sum / cnt < 14, `с допуском ${colors}: среднее отличие ${(sum / cnt).toFixed(1)}`);
+  }
+}
+
 // Сети: план под сеть и формат, готовый GIF проходит требования своей сети.
 {
   const google = GIF_NETWORK_BY_ID.get("google")!;
   const net150 = GIF_NETWORK_BY_ID.get("net150")!;
   const free = GIF_NETWORK_BY_ID.get("free")!;
   const p = (n: typeof google, w: number, h: number, layered: boolean, slides: number) => planGif(n, { w, h, layered, slides }).mode;
-  ok(p(google, 728, 90, true, 3) === "slides" && p(google, 728, 90, true, 1) === "light" && p(google, 300, 250, false, 0) === "flat", "план Google");
+  ok(p(google, 728, 90, true, 3) === "slides" && p(google, 728, 90, true, 1) === "build" && p(google, 300, 250, false, 0) === "flat", "план Google");
+  ok(p(google, 300, 250, true, 3) === "build" && p(google, 970, 250, true, 3) === "build" && p(google, 160, 600, true, 3) === "build", "план Google: сборка шагами");
+  ok(p(net150, 160, 600, true, 3) === "light", "башня: место есть, кадры не нужны");
   ok(p(net150, 320, 50, true, 3) === "slides" && p(net150, 728, 90, true, 3) === "light", "план сети 150 КБ");
   ok(p(free, 728, 90, true, 3) === "scene" && p(free, 468, 60, true, 3) === "slides" && p(free, 468, 60, true, 1) === "scene", "план свободный вес");
   ok(ladderFor(google, "scene").every((s) => 1000 / s.fps > google.minFrameMs), "Google: все ступени медленнее 5 кадр/с");
@@ -174,6 +271,61 @@ for (const [w, h] of [
   // Бесконечные повторы под Google не проходят.
   ok(!checkGif(google, { bytes: 1000, seconds: 3, plays: 0, minFrameMs: 250 }).every((x) => x.ok), "Google: бесконечный цикл не проходит");
   ok(!checkGif(google, { bytes: 1000, seconds: 3, plays: 2, minFrameMs: 100 }).every((x) => x.ok), "Google: 10 кадр/с не проходит");
+}
+
+// Вес из ТЗ: любые слова и единицы, чужие веса не в счёт, уточнение главнее.
+{
+  const w = (t: string) => JSON.stringify(parseGifWeight(t));
+  const all = (kb: number | null) => JSON.stringify({ maxKb: kb, bySize: {} });
+  for (const [t, kb] of [
+    ["GIF 300×250 и 300×100, до 150 КБ.", 150],
+    ["Вес не больше 0,5 МБ", 512],
+    ["вес до 200", 200],
+    ["вес 150к", 150],
+    ["max file size 100kb", 100],
+    ["не тяжелее 120 килобайт", 120],
+    ["лимит 150 000 байт", 146],
+    ["GIF до 150 КБ, видео до 5 МБ", 150],
+    ["статика до 100 КБ, GIF — до 200 КБ", 200],
+    ["видео до 5 МБ", null],
+    ["Вес GIF до 150 КБ.\nCLARIFICATIONS:\n- теперь до 90 КБ", 90],
+    ["не менее 30 КБ и не более 150 КБ", 150],
+    ["150% на первый депозит + 100 фриспинов, вес не ограничен", null],
+    ["фрибет 1000 ₽, вес баннера любой", null],
+    ["Weight: 45 free spins", null],
+    ["Вес 728×90", null],
+  ] as [string, number | null][])
+    ok(w(t) === all(kb), `вес из ТЗ «${t}»: ${w(t)}`);
+  ok(w("300×250 — 100 КБ, 728×90 — до 80 кб") === JSON.stringify({ maxKb: null, bySize: { "300x250": 100, "728x90": 80 } }), "вес по размерам");
+  ok(w("до 100 КБ для 300×250, до 200 КБ для 300×600") === JSON.stringify({ maxKb: null, bySize: { "300x250": 100, "300x600": 200 } }), "вес до размера");
+  ok(parseKb("0,5 МБ") === 512 && parseKb("200") === 200 && parseKb("abc") === null && parseKb("5") === null && parseKb("") === null, "поле веса");
+  ok(isWeightOnly("сделай до 100 КБ") && isWeightOnly("Вес не более 80 кб") && !isWeightOnly("фон темнее, до 100 КБ") && !isWeightOnly("крупнее оффер"), "правка только про вес");
+  // План: слова модели → КБ, модель промолчала → из текста, повторно — без изменений.
+  const a = normalizeGifPlan({ maxWeight: "до 0,2 МБ", weightBySize: [{ size: "728×90", weight: "60 KB" }] }, "");
+  ok(a.weight.maxKb === 204 && a.weight.bySize["728x90"] === 60, `план: вес ${JSON.stringify(a.weight)}`);
+  ok(normalizeGifPlan({}, "гифки до 90 кб").weight.maxKb === 90 && normalizeGifPlan({}).weight.maxKb === null, "план: вес из текста");
+  ok(JSON.stringify(normalizeGifPlan(a as unknown as Record<string, unknown>)) === JSON.stringify(a), "план: повторный разбор");
+  ok(limitFor("728x90", a.weight, null) === 60 && limitFor("300x250", a.weight, null) === 204 && limitFor("728x90", a.weight, 500) === 500, "поле главнее ТЗ");
+}
+
+// Свой лимит: Google не выше 150 КБ, у остальных — как задано; GIF укладывается и чек-лист про него.
+{
+  const google = GIF_NETWORK_BY_ID.get("google")!;
+  const net150 = GIF_NETWORK_BY_ID.get("net150")!;
+  const free = GIF_NETWORK_BY_ID.get("free")!;
+  const mode = (n: typeof google) => planGif(n, { w: 300, h: 250, layered: true, slides: 3 }).mode;
+  ok(withLimit(google, 200) === google && cappedKb(google, 200) === 150 && withLimit(google, 80).maxBytes === 80 * 1024, "Google: выше 150 КБ нельзя");
+  ok(withLimit(net150, null) === net150 && withLimit(net150, 400).maxBytes === 400 * 1024 && cappedKb(net150, 400) === null, "сеть: лимит заменяется");
+  ok(mode(withLimit(net150, 400)) === "scene" && mode(withLimit(free, 100)) === "light" && mode(withLimit(free, 1024)) === "scene", "движение — по лимиту");
+  ok(ladderFor(withLimit(free, 1024), "scene").length > 1, "свободный вес с лимитом: есть чем ужимать");
+  for (const n of [withLimit(google, 60), withLimit(net150, 60), withLimit(google, 20)])
+    ok(ladderFor(n, "flat").every((s) => !n.minFrameMs || 1000 / s.fps >= n.minFrameMs), `${n.label}: кадры не короче нормы`);
+  for (const kb of [100, 60, 40]) {
+    const n = withLimit(net150, kb);
+    const r = makeGifFromPixels(banner(300, 250), 300, 250, { ...FX, seconds: 2.4, plays: 0, maxBytes: n.maxBytes, ladder: ladderFor(n, "flat") });
+    const c = checkGif(n, { bytes: r.bytes.length, seconds: r.seconds, plays: 0, minFrameMs: r.minFrameMs });
+    ok(c.every((x) => x.ok) && c.some((x) => x.label.includes(`из ${kb} КБ`)), `лимит ${kb} КБ: ${c.map((x) => x.label).join("; ")}`);
+  }
 }
 
 if (fails.length) {

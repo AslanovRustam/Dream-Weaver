@@ -7,13 +7,14 @@
 //   • наезд — лёгкий зум туда-обратно (меняет каждый пиксель → GIF заметно тяжелее).
 // Кадры зациклены по фазе: последний кадр плавно переходит в первый.
 //
-// Кодирование — gifenc: одна палитра на весь ролик (фон не мерцает), в кадрах
-// после первого меняются только пиксели, которые отличаются от предыдущего, остальное
-// прозрачно — так статичная картинка с бликом весит десятки КБ, а не мегабайты.
-// Вес подгоняем под лимит площадки (GDN — 150 КБ): меньше цветов, потом ниже fps.
+// Кодирование — gifEncode: одна палитра на весь ролик (фон не мерцает), в кадрах
+// после первого — только изменившиеся пиксели в рамке изменений.
+// Вес подгоняем под лимит площадки (GDN — 150 КБ): допуск по цвету, меньше цветов, потом ниже fps.
 //
 // Всё, кроме загрузки картинки, — чистые функции над RGBA: проверяется в node.
-import { GIFEncoder, applyPalette, quantize, type Palette } from "gifenc";
+import { quantize, type Palette } from "gifenc";
+
+import { encodeFrames } from "./gifEncode";
 
 export type GifEffects = { shine: boolean; sparkles: boolean; zoom: boolean };
 export type GifOptions = GifEffects & {
@@ -27,12 +28,14 @@ export type GifOptions = GifEffects & {
   ladder?: GifLadder;
 };
 /** Ступени подгонки веса: частота кадров и число цветов, по порядку. */
-export type GifLadder = { fps: number; colors: number }[];
+export type GifLadder = { fps: number; colors: number; lossy?: number }[];
 
 export type GifResult = {
   bytes: Uint8Array;
   fps: number;
   colors: number;
+  /** Допуск сжатия (gifEncode), 0 — без потерь. */
+  lossy: number;
   frames: number;
   overLimit: boolean;
   /** Длина одного цикла, с. */
@@ -197,7 +200,7 @@ export function renderFrame(
 
 /** Палитра на весь ролик: выборка пикселей из нескольких кадров. */
 function rollPalette(frames: Uint8ClampedArray[], colors: number): Palette {
-  const pick = [0, Math.floor(frames.length * 0.2), Math.floor(frames.length * 0.45)];
+  const pick = [0, 0.2, 0.45, 0.7].map((k) => Math.floor(frames.length * k));
   const step = Math.max(1, Math.floor(((frames[0].length / 4) * pick.length) / 120_000));
   const sample: number[] = [];
   for (const fi of pick)
@@ -213,42 +216,16 @@ export function encodeGif(
   frames: Uint8ClampedArray[],
   w: number,
   h: number,
-  opts: { fps?: number; delays?: number[]; colors: number; plays: number },
+  opts: { fps?: number; delays?: number[]; colors: number; plays: number; lossy?: number },
 ): Uint8Array {
-  // Один индекс резервируем под «прозрачно» (пиксель не изменился).
-  const pal = rollPalette(frames, opts.colors - 1);
-  const T = pal.length;
-  let size = 2;
-  while (size < T + 1) size *= 2;
-  const palette: Palette = [...pal];
-  while (palette.length < size) palette.push([0, 0, 0]);
-  const gif = GIFEncoder();
   const uniform = Math.round(1000 / (opts.fps ?? 10) / 10) * 10;
-  const delayOf = (i: number) => Math.max(20, Math.round((opts.delays?.[i] ?? uniform) / 10) * 10);
-  // repeat: 0 — бесконечно, n — ещё n повторов после первого показа.
-  const repeat = opts.plays <= 0 ? 0 : opts.plays === 1 ? -1 : opts.plays - 1;
-  let prev: Uint8Array | null = null;
-  for (const [i, f] of frames.entries()) {
-    const delay = delayOf(i);
-    const idx = applyPalette(f, pal);
-    if (!prev) {
-      gif.writeFrame(idx, w, h, {
-        palette,
-        delay,
-        repeat,
-        transparent: true,
-        transparentIndex: T,
-        dispose: 1,
-      });
-    } else {
-      const d = new Uint8Array(idx.length);
-      for (let p = 0; p < idx.length; p++) d[p] = idx[p] === prev[p] ? T : idx[p];
-      gif.writeFrame(d, w, h, { delay, transparent: true, transparentIndex: T, dispose: 1 });
-    }
-    prev = idx;
-  }
-  gif.finish();
-  return gif.bytes();
+  // Один индекс палитры — под «прозрачно» (пиксель не изменился).
+  return encodeFrames(frames, w, h, {
+    palette: rollPalette(frames, opts.colors - 1),
+    delays: opts.delays ?? frames.map(() => uniform),
+    plays: opts.plays,
+    lossy: opts.lossy,
+  });
 }
 
 /**
@@ -291,14 +268,16 @@ function encodeLoop(
   colors: number,
   plays: number,
   maxBytes: number,
+  lossy = 0,
 ): GifResult {
   const step = Math.round(1000 / fps / 10) * 10;
   const m = mergeStill(frames, step);
-  const bytes = encodeGif(m.frames, w, h, { delays: m.delays, colors, plays });
+  const bytes = encodeGif(m.frames, w, h, { delays: m.delays, colors, plays, lossy });
   return {
     bytes,
     fps,
     colors,
+    lossy,
     frames: m.frames.length,
     overLimit: bytes.length > maxBytes,
     seconds: (frames.length * step) / 1000,
@@ -322,13 +301,13 @@ export function makeGifFromPixels(
     : [];
   const tries: GifLadder = o.ladder ?? [
     { fps: 12.5, colors: 256 },
-    { fps: 12.5, colors: 128 },
-    { fps: 10, colors: 128 },
-    { fps: 10, colors: 64 },
-    { fps: 8, colors: 64 },
-    { fps: 8, colors: 32 },
+    { fps: 12.5, colors: 256, lossy: 30 },
+    { fps: 12.5, colors: 128, lossy: 60 },
+    { fps: 10, colors: 128, lossy: 100 },
+    { fps: 10, colors: 64, lossy: 120 },
+    { fps: 8, colors: 64, lossy: 160 },
   ];
-  // Лимит недостижим (крупный размер, наезд) — отдаём 128 цветов: 32 цвета на фото уже грязь.
+  // Лимит недостижим (крупный размер, наезд) — отдаём последнюю ступень со 128 цветами.
   let fallback: GifResult | null = null;
   const cache = new Map<number, Uint8ClampedArray[]>();
   for (const tr of tries) {
@@ -338,8 +317,8 @@ export function makeGifFromPixels(
       frames = Array.from({ length: n }, (_, i) => renderFrame(base, mask, sparks, w, h, i / n, o));
       cache.set(tr.fps, frames);
     }
-    const r = encodeLoop(frames, w, h, tr.fps, tr.colors, plays, maxBytes);
-    if ((tr.colors === 128 && !fallback) || tries.length === 1) fallback ??= r;
+    const r = encodeLoop(frames, w, h, tr.fps, tr.colors, plays, maxBytes, tr.lossy);
+    if (tr.colors >= 128) fallback = r;
     if (!r.overLimit) return r;
   }
   return (fallback ??
@@ -356,7 +335,7 @@ export function makeGifFromPixels(
 
 /**
  * GIF из готовых кадров (анимация баннера по слоям): render(fps) даёт кадры цикла.
- * Подгонка веса — сначала цвета, потом fps; ниже 10 кадр/с движение рвётся, не идём.
+ * Подгонка веса — сначала допуск по цвету, потом цвета и fps; ниже 10 кадр/с движение рвётся, не идём.
  */
 export function makeGifFromFrames(
   render: (fps: number) => Uint8ClampedArray[],
@@ -368,19 +347,19 @@ export function makeGifFromFrames(
   const maxBytes = o.maxBytes ?? GDN_GIF_LIMIT;
   const tries: GifLadder = o.ladder ?? [
     { fps: 15, colors: 256 },
-    { fps: 15, colors: 128 },
-    { fps: 12.5, colors: 128 },
-    { fps: 10, colors: 128 },
-    { fps: 10, colors: 64 },
+    { fps: 15, colors: 256, lossy: 30 },
+    { fps: 15, colors: 128, lossy: 60 },
+    { fps: 12.5, colors: 128, lossy: 100 },
+    { fps: 10, colors: 64, lossy: 140 },
   ];
   const cache = new Map<number, Uint8ClampedArray[]>();
   let fallback: GifResult | null = null;
   for (const tr of tries) {
     let frames = cache.get(tr.fps);
     if (!frames) cache.set(tr.fps, (frames = render(tr.fps)));
-    const r = encodeLoop(frames, w, h, tr.fps, tr.colors, plays, maxBytes);
-    // Лимит недостижим — отдаём 128 цветов на самой частой ступени (или первую, если 128 нет).
-    if (tr.colors === 128 && tr.fps === tries[0].fps) fallback ??= r;
+    const r = encodeLoop(frames, w, h, tr.fps, tr.colors, plays, maxBytes, tr.lossy);
+    // Лимит недостижим — отдаём последнюю ступень со 128 цветами: 64 на фото уже грязь.
+    if (tr.colors >= 128) fallback = r;
     if (!r.overLimit) return r;
   }
   return (

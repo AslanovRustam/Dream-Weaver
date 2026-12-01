@@ -277,7 +277,7 @@ export function normalizeJob(
     plan: (() => {
       const raw = o(j.plan);
       try {
-        return spec.normalize ? spec.normalize(raw) : raw;
+        return spec.normalize ? spec.normalize(raw, briefText) : raw;
       } catch {
         return {};
       }

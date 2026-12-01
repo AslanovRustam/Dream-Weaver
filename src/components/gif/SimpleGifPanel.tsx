@@ -16,7 +16,9 @@ import { TzEditBox } from "@/components/simple/TzEditBox";
 import { TzInputBox, type TzExample } from "@/components/simple/TzInputBox";
 import { JobRow, TzJobCard } from "@/components/simple/TzJobCard";
 import { TzPlanGate } from "@/components/simple/TzPlanGate";
-import { GIF_NETWORK_BY_ID, type GifMode, type GifNetworkId } from "@/lib/gifNetworks";
+import { WeightField } from "@/components/gif/WeightField";
+import { kbLabel, parseKb, type GifWeight } from "@/lib/gifWeight";
+import { cappedKb, GIF_NETWORK_BY_ID, withLimit, type GifMode, type GifNetwork, type GifNetworkId } from "@/lib/gifNetworks";
 import type { GeneratePayload } from "@/lib/imageGen";
 import type { TzCheck, TzRequirement, TzRunInput, TzUnderstood } from "@/lib/tz/client";
 import type { GifTzPlan } from "@/lib/tz/plans/gif";
@@ -41,7 +43,7 @@ export type GifSource =
   | { kind: "upload"; name: string; image: string };
 
 /** Сборка GIF: баннер, сеть, размеры, движение, повторы. */
-export type GifRun = { image: string; net: GifNetworkId; sizes: string[]; mode?: GifMode; plays: number };
+export type GifRun = { image: string; net: GifNetworkId; sizes: string[]; mode?: GifMode; plays: number; weight?: GifWeight; fieldKb?: number | null };
 
 /** Всё состояние автопилота — оно же снимок для восстановления после перезагрузки. */
 export type GifAutoState = {
@@ -53,6 +55,8 @@ export type GifAutoState = {
   interrupted?: boolean;
   log?: string[];
   input?: TzRunInput;
+  /** Лимит веса из поля, КБ — главнее ТЗ. */
+  fieldKb?: number | null;
   /** Баннер, переданный другим инструментом. */
   handoffImage?: string;
   u?: TzUnderstood;
@@ -110,6 +114,28 @@ export const GIF_TZ_EXAMPLES: TzExample[] = [
   },
 ];
 
+/** Под какой вес собираю и откуда это известно. */
+function weightLine(net: GifNetwork, auto: GifAutoState): string {
+  const field = auto.fieldKb ?? null;
+  const w = auto.plan?.weight;
+  const real = (kb: number) => kbLabel(Math.round(withLimit(net, kb).maxBytes / 1024));
+  const cap = (kb: number, where: string) =>
+    cappedKb(net, kb)
+      ? `до ${real(kb)} — ${where} до ${kbLabel(kb)}, но ${net.label} больше не принимает`
+      : `до ${real(kb)} — ${where}`;
+  if (field) return cap(field, "из поля");
+  const own = Object.entries(w?.bySize ?? {}).filter(([k]) => !auto.sizes || auto.sizes.includes(k));
+  const base = w?.maxKb
+    ? cap(w.maxKb, "из ТЗ")
+    : net.maxBytes === Infinity
+      ? "без лимита"
+      : `до ${kbLabel(net.maxBytes / 1024)} — ${net.id === "google" ? "требование сети" : "ориентир сетей, в ТЗ не указан"}`;
+  if (!own.length) return base;
+  const list = own.map(([k, kb]) => `${k.replace("x", "×")} до ${real(kb)}`).join(", ");
+  const rest = !auto.sizes || auto.sizes.some((k) => !w?.bySize[k]);
+  return rest ? `из ТЗ: ${list}; остальные — ${base}` : `из ТЗ: ${list}`;
+}
+
 /** Решения GIF строками JobRow — для карточки «Как я понял ТЗ» и для плана перед запуском. */
 function Decisions({ auto }: { auto: GifAutoState }) {
   const { u, plan } = auto;
@@ -126,6 +152,7 @@ function Decisions({ auto }: { auto: GifAutoState }) {
         {net?.label ?? plan.network}
         {plan.networkWhy ? ` — ${plan.networkWhy}` : ""}
       </JobRow>
+      {net ? <JobRow label="Вес">{weightLine(net, auto)}</JobRow> : null}
       {auto.sizes?.length ? (
         <JobRow label="Размеры">
           {auto.sizes.map((k) => k.replace("x", "×")).join(", ")}
@@ -170,6 +197,8 @@ export function SimpleGifPanel({
   onGate,
   onBackToInput,
   onRetry,
+  weightText,
+  onWeight,
   onRebuild,
   onAccept,
   onRetryCheck,
@@ -189,12 +218,17 @@ export function SimpleGifPanel({
   onGate: (clarifications: string) => void;
   onBackToInput: () => void;
   onRetry: () => void;
+  /** Лимит веса из поля, как набран. */
+  weightText: string;
+  onWeight: (v: string) => void;
   onRebuild: () => void;
   onAccept: () => void;
   onRetryCheck: () => void;
   onTweak: (text: string) => void;
 }) {
   const u = auto?.u;
+  const net = auto?.plan ? GIF_NETWORK_BY_ID.get(auto.plan.network) : undefined;
+  const fieldKb = parseKb(weightText);
   const phase = auto?.phase;
   const steps = [
     { id: "reading", label: "Читаю ТЗ, файлы и ссылки" },
@@ -231,6 +265,12 @@ export function SimpleGifPanel({
           "Напишите задачу своими словами или вставьте ТЗ целиком: оффер, гео, тексты, сеть (Google Ads, ExoClick…), размеры GIF, ссылки.\nМожно приложить готовый баннер — анимируем его; нет баннера — сделаем новый. Файл ТЗ (.docx, .pdf) и картинки — перетащить сюда."
         }
         options={[{ id: "useAttached", label: "Если в ТЗ приложен готовый баннер — анимировать его", default: true }]}
+        extra={
+          // В плане и в готовом результате поле — там же, рядом с решением.
+          phase === "review" || phase === "done" ? null : (
+            <WeightField value={weightText} onChange={onWeight} placeholder="из ТЗ" disabled={busy} />
+          )
+        }
         onRun={onRun}
       />
 
@@ -252,6 +292,7 @@ export function SimpleGifPanel({
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
             <Decisions auto={auto} />
           </dl>
+          <WeightField value={weightText} onChange={onWeight} placeholder="из ТЗ" net={net} disabled={busy} />
         </TzPlanGate>
       ) : auto && u ? (
         <TzJobCard u={u} check={auto.check} rows={<Decisions auto={auto} />}>
@@ -287,6 +328,20 @@ export function SimpleGifPanel({
 
       {auto && u && phase === "done" ? (
         <div className="flex flex-col gap-4 rounded-xl border border-border p-3">
+          <div className="flex flex-col gap-2">
+            <WeightField value={weightText} onChange={onWeight} placeholder="из ТЗ" net={net} disabled={busy} />
+            {hasResults && fieldKb !== (auto.run?.fieldKb ?? null) ? (
+              <button
+                type="button"
+                disabled={busy || !auto.source}
+                onClick={onRebuild}
+                className="flex items-center justify-center gap-2 rounded-lg border border-accent-green/50 px-3 py-2 text-sm transition hover:bg-accent-green/10 disabled:opacity-50"
+              >
+                <ImagePlay className="h-4 w-4" />
+                {fieldKb ? `Пересобрать до ${kbLabel(fieldKb)} — бесплатно` : "Пересобрать под вес из ТЗ — бесплатно"}
+              </button>
+            ) : null}
+          </div>
           {!hasResults && auto.source ? (
             <button
               type="button"

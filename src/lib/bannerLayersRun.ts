@@ -22,7 +22,7 @@ import { slotsFromPixels } from "./textSlots";
 import { logoPiece, stripLogo } from "./logoCanvas";
 import type { LogoLayer } from "./logoLayer";
 import { cutMaster, hintsFromSlots } from "./masterCut";
-import { briefFacts, unsupported } from "./offerTruth";
+import { briefFacts, readTextsLine, unsupported } from "./offerTruth";
 import { sheetTokens, type ArtPiece, type ArtRole } from "./textArt";
 import { apiFetch } from "./api-client";
 import { extractMasterDetails, generateImage, type GeneratePayload } from "./imageGen";
@@ -134,6 +134,26 @@ function honest(t: BannerTexts, base: GeneratePayload): BannerTexts {
     sideL: list(t.sideL),
     sideR: list(t.sideR),
   };
+}
+
+/**
+ * Тексты ТЗ («ТЕКСТЫ ИЗ ТЗ…»), которых нет ни в заголовке, ни в оффере, — условия: сроки, депозит,
+ * 18+. На мастере они мелкие, при перенаборе терялись — несём подписью (note).
+ */
+function withConditions(t: BannerTexts, base: GeneratePayload): BannerTexts {
+  const items = readTextsLine(briefFacts(base));
+  if (!items?.length) return t;
+  const words = (x: string) => compactOffer(x).toUpperCase().match(/[\p{L}\d]+/gu) ?? [];
+  const main = [t.headline, t.offer, t.cta, t.brand ?? "", t.sub ?? ""].join(" ");
+  const cyr = (x: string) => /[а-яёіїєґ]/i.test(x);
+  const has = new Set(words(main));
+  const rest = items.filter((x) => {
+    const ws = words(x);
+    // Другой язык, чем на баннере, — это исходник перевода, а не потерянный текст.
+    if (!ws.length || (/\p{L}/u.test(x) && cyr(x) !== cyr(main))) return false;
+    return ws.filter((w) => has.has(w)).length < ws.length * 0.6;
+  });
+  return rest.length ? { ...t, note: [...new Set(rest)].join(" · ") } : t;
 }
 
 async function bannerTexts(base: GeneratePayload, master: string, read?: MasterRead | null): Promise<BannerTexts> {
@@ -331,14 +351,14 @@ function masterArt(ctx: LayeredCtx) {
       if (saved?.texts && saved.art?.length)
         return {
           // Карточки, собранные раньше, хранят оффер с повторами.
-          texts: honest(cleanTexts(saved.texts), ctx.base),
+          texts: withConditions(honest(cleanTexts(saved.texts), ctx.base), ctx.base),
           accent: saved.accent ?? "#f5b324",
           art: saved.art.map(({ src, ...p }) => ({ ...p, src })),
         };
       const [texts, accent] = await Promise.all([
         masterRead(ctx)
           .then((r) => bannerTexts(ctx.base, ctx.master, r))
-          .then((t) => honest(t, ctx.base)),
+          .then((t) => withConditions(honest(t, ctx.base), ctx.base)),
         paletteFromImage(ctx.master)
           .then(accentFromPalette)
           .catch(() => "#f5b324"),
