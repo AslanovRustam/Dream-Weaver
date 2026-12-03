@@ -173,6 +173,13 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
   const { isGuest, openGate } = useAuthGate();
   const router = useRouter();
   const imageUrl = gen.imageUrl;
+  // Вход в раздел — с чистого листа: прошлые генерации открываются из Истории (?card=).
+  // Идущие генерацию и ресайзы не трогаем (clear() их и не сбросит) — иначе работа пропадёт.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("card")) return;
+    gen.clear();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const hasBanner = DEV_PREVIEW_RESULT || imageUrl !== null;
   const lastPayload = gen.lastPayload;
   const lastMasterRatio = gen.lastMasterRatio;
@@ -1750,6 +1757,9 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       const snap = await loadAutoSnapshot<AutoState>(autoTool);
       if (!snap || autoRef.current) return;
       const midRun = !["done", "error", "review", "decide"].includes(snap.phase);
+      // Вход в раздел — с чистого листа (баннер сбрасывается выше): поднимаем только прогон,
+      // оборванный посреди работы, — его можно продолжить. Готовые прогоны — в Истории.
+      if (!midRun && !snap.interrupted) return;
       const restored: AutoState = midRun ? { ...snap, phase: "error", interrupted: true, error: "Прервано перезагрузкой страницы." } : snap;
       autoRef.current = restored;
       setAuto(restored);
