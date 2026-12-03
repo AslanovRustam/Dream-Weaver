@@ -9,7 +9,7 @@ import { assertImageDataUrl, rateLimitResponse, rejectLargeBody } from "@/lib/re
 import { safeFetchImage } from "@/lib/safe-fetch";
 import { extractUsage, recordUsage } from "@/lib/usage";
 import { llmJson } from "@/lib/llm";
-import { extraClaims } from "@/lib/offerTruth";
+import { extraClaims, seenExactly } from "@/lib/offerTruth";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -92,6 +92,15 @@ export async function POST(request: Request) {
       .filter((r) => known.has(String(r.id)))
       .map((r) => ({ id: String(r.id), ok: r.ok === true, note: String(r.note ?? "").slice(0, 200) }));
     const texts = (Array.isArray(j.texts) ? j.texts : []).filter((t): t is string => typeof t === "string").map((t) => t.slice(0, 160));
+    // Модель сказала «нет текста», но сама его выписала — верим выписанному: ложное «не по ТЗ»
+    // стоит пользователю перегенерации («Фріспіни» крупно на баннере, а пункт не прошёл).
+    for (const r of results) {
+      const q = reqs.find((x) => x.id === r.id);
+      if (!r.ok && q?.exact && seenExactly(q.exact, texts)) {
+        r.ok = true;
+        r.note = `Текст «${q.exact}» на баннере есть.`;
+      }
+    }
     return Response.json({ results, faceCovered: j.faceCovered === true, extra: extraClaims(texts, facts).slice(0, 6) });
   } catch {
     return Response.json({ error: "Проверка недоступна" }, { status: 502 });

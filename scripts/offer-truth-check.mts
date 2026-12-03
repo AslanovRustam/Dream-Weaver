@@ -2,8 +2,9 @@
 //
 //   npx tsx scripts/offer-truth-check.mts
 
+import { humanizeOffer } from "../src/lib/offerText";
 import { normalizeJob } from "../src/lib/tz/understand";
-import { brandForTz, isGenericBrand, quotedIn, readTextsLine, statedClaims, textsLine, tzTexts, TEXTS_FREE_ANSWER, briefFacts, dropInventedFigures, dropNote, extraClaims, truthBlock, unsupported, claimsIn } from "../src/lib/offerTruth";
+import { seenExactly, brandForTz, isGenericBrand, quotedIn, readTextsLine, statedClaims, textsLine, tzTexts, TEXTS_FREE_ANSWER, briefFacts, dropInventedFigures, dropNote, extraClaims, truthBlock, unsupported, claimsIn } from "../src/lib/offerTruth";
 
 let pass = 0;
 const fails: string[] = [];
@@ -143,6 +144,23 @@ ok(brandForTz({ name: "Other" }, SAVED).logo === "", "логотип чужог�
 ok(brandForTz({ name: "ASTRIA" }, SAVED).logo === "data:a", "тот же бренд — его логотип");
 ok(brandForTz({ name: "Astria", logo: "data:b" }, SAVED).logo === "data:b", "логотип из ТЗ главнее");
 ok(run("Баннер", { brand: { name: "Онлайн-казино" } }, {}).brand.name === "", "«Онлайн-казино» — не бренд");
+
+// Тысячи — как пишет язык креатива: английское «₦50,000» из ТЗ не превращается в «₦50 000».
+for (const [t, l, want] of [
+  ["100% Welcome Bonus up to ₦50,000", "en", "100% Welcome Bonus up to ₦50,000"],
+  ["up to 50000 USD", "en", "up to 50,000\u00a0$"],
+  ["222fs+50.000rub", "ru", "222 фриспина + 50\u00a0000\u00a0₽"],
+  ["Bonus bis 50.000€", "de", "Bonus bis 50.000€"],
+  ["odds 1.85", "en", "odds 1.85"],
+] as const)
+  ok(humanizeOffer(t, l) === want, `тысячи (${l}) «${t}» → «${humanizeOffer(t, l)}»`);
+
+// Проверка по ТЗ: точный текст, который модель сама выписала с баннера, — есть.
+ok(seenExactly("Фріспіни", ["ФРІСПІНИ", "Запускай слоти та лови драйв", "ЧЕКАЮТЬ!"]), "seenExactly: регистр");
+ok(seenExactly("Фріспіни", ["Фрiспiни чекають"]), "seenExactly: латинская i");
+ok(seenExactly("100% Welcome Bonus up to ₦50,000", ["100% WELCOME BONUS", "UP TO ₦50 000"]), "seenExactly: строки и тысячи");
+ok(!seenExactly("Bet Now", ["BET", "Champions League Night", "NOW"]), "seenExactly: порядок слов");
+ok(!seenExactly("200 FS", ["100 FS"]), "seenExactly: другое число");
 
 if (fails.length) {
   console.log(fails.map((f) => "✗ " + f).join("\n"));

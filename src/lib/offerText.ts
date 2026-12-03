@@ -51,24 +51,38 @@ function spins(n: number, lang: string): string {
   }
 }
 
-/** Тысячи через неразрывный пробел: 50.000 / 50,000 / 50000 → 50 000 (дроби вроде 1.85 не трогаем). */
-function thousands(s: string): string {
+/** Разделитель тысяч, как пишут на языке креатива: 50,000 — en; 50.000 — de/es/pt/it/tr/id; иначе неразрывный пробел. */
+export function thousandsSep(lang: string): string {
+  const l = lang.toLowerCase().slice(0, 2);
+  if (l === "en") return ",";
+  if (["de", "es", "pt", "it", "tr", "id"].includes(l)) return ".";
+  return " ";
+}
+
+/**
+ * Тысячи — разделителем языка креатива: 50.000 / 50,000 / 50000 → 50 000 (ru) или 50,000 (en).
+ * Дроби вроде 1.85 не трогаем. Раньше всё шло через пробел — и «₦50,000» из английского ТЗ
+ * на баннере становилось «₦50 000», хотя тексты просили не менять.
+ */
+function thousands(s: string, lang: string): string {
+  const sep = thousandsSep(lang);
+  const group = (digits: string) => digits.replace(/\B(?=(\d{3})+(?!\d))/g, sep);
   return s
-    .replace(/(?<![\d.,])(\d{1,3})(?:[.,\s ](\d{3}))+(?![\d.,]\d)/g, (m) => m.replace(/[.,\s ]/g, ""))
-    .replace(/(?<![\d.,])(\d{5,})(?![\d.,]\d)/g, (m) => m.replace(/\B(?=(\d{3})+(?!\d))/g, " "));
+    .replace(/(?<![\d.,])(\d{1,3})(?:[.,\s ](\d{3}))+(?![\d.,]\d)/g, (m) => group(m.replace(/[.,\s ]/g, "")))
+    .replace(/(?<![\d.,])(\d{5,})(?![\d.,]\d)/g, (m) => group(m));
 }
 
 export function humanizeOffer(text: string, lang = "ru"): string {
   if (!text) return text;
   let s = text;
   // Число и валюта/фриспины слитно или через пробел: 222fs, 50.000rub, 100 FS.
-  s = thousands(s);
-  s = s.replace(/(\d[\d ]*)\s*(fs|фс|free\s?spins?|фриспин(?:ов|а)?)(?![a-zа-яё])/gi, (_m, n: string) => {
-    const num = Number(n.replace(/ /g, ""));
+  s = thousands(s, lang);
+  s = s.replace(/(\d[\d ,.]*)\s*(fs|фс|free\s?spins?|фриспин(?:ов|а)?)(?![a-zа-яё])/gi, (_m, n: string) => {
+    const num = Number(n.replace(/[ ,.]/g, ""));
     return `${n} ${spins(num, lang)}`;
   });
   for (const [re, sign] of CURRENCY) {
-    s = s.replace(new RegExp(`(\\d[\\d\\u00a0]*)\\s*${re.source}(?![a-zа-яё])`, "gi"), `$1 ${sign}`);
+    s = s.replace(new RegExp(`(\\d[\\d\\u00a0,.]*)\\s*${re.source}(?![a-zа-яё])`, "gi"), `$1 ${sign}`);
   }
   // «+» слитно между частями оффера («фриспина+50 000») — с пробелами; «+200%», «до +50%» не трогаем.
   s = s.replace(/([^\s+])\+(?=[^\s%])/g, "$1 + ");
@@ -85,4 +99,4 @@ export function humanizeUnit(unit: string): string {
 
 /** Правило для подсказок моделям — пишут сразу как надо. */
 export const OFFER_RULE =
-  "Expand brief shorthand the way a player reads it: fs/фс = free spins (write the word in the creative's language, e.g. «фриспинов»), rub/руб = ₽, uah/грн = ₴, eur = €, usd = $, kzt = ₸; thousands with a space (50.000 → 50 000); spaces around + between offer parts.";
+  "Expand brief shorthand the way a player reads it: fs/фс = free spins (write the word in the creative's language, e.g. «фриспинов»), rub/руб = ₽, uah/грн = ₴, eur = €, usd = $, kzt = ₸; thousands separated the way the creative's language writes them (Russian/Ukrainian: 50 000; English: 50,000; German/Spanish/Portuguese: 50.000), and a number quoted in the brief in that form stays as written; spaces around + between offer parts.";

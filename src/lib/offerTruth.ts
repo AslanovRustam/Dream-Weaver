@@ -239,6 +239,53 @@ export function readTextsLine(facts: string): string[] | null {
   return [...line.matchAll(/«([^»]+)»/g)].map((m) => m[1]);
 }
 
+/** Слова строки для сверки с ТЗ: регистр, знаки и разделители тысяч не важны («50,000» = «50 000»). */
+const tzWords = (s: string): string[] =>
+  s
+    .replace(/(\d)[\s  .,](?=\d{3}(?!\d))/g, "$1")
+    .toLowerCase()
+    .match(/[\p{L}\p{N}%]+/gu) ?? [];
+
+/**
+ * Надпись, прочитанная с мастера, — дословно как в ТЗ. Модель пишет «₦50 000» вместо «₦50,000»
+ * и приклеивает к офферу соседний бейдж («… Min odds 1.50»): берём строку ТЗ, если её слова все
+ * есть в прочитанном и она покрывает его больше чем наполовину (числа — те же). Нет такой —
+ * прочитанное как есть.
+ */
+export function exactFromBrief(read: string, items: string[]): string {
+  const r = tzWords(read);
+  if (!r.length) return read;
+  const have = new Set(r);
+  const nums = (ws: string[]) => ws.filter((w) => /\d/.test(w));
+  let best = "";
+  for (const it of items) {
+    const ws = tzWords(it);
+    if (!ws.length || !ws.every((w) => have.has(w)) || ws.length * 2 <= r.length) continue;
+    // Число строки ТЗ — первое число прочитанного: «100%» оффера, а не «1.50» из бейджа.
+    if (nums(ws).length && nums(ws)[0] !== nums(r)[0]) continue;
+    if (ws.length > tzWords(best).length) best = it;
+  }
+  return best || read;
+}
+
+/** Латиница, похожая на кириллицу (модели путают «Фрiспiни» и «Фріспіни»), — к кириллице. */
+const LOOKALIKE: Record<string, string> = { a: "а", e: "е", i: "і", o: "о", p: "р", c: "с", x: "х", y: "у", k: "к", m: "м", t: "т", h: "н", b: "в" };
+const unglyph = (w: string) => (/[а-яёіїєґ]/.test(w) ? w.replace(/[aeiopcxykmthb]/g, (ch) => LOOKALIKE[ch]) : w);
+
+/**
+ * Точный текст ТЗ есть среди надписей, которые проверяющая модель сама прочитала с баннера.
+ * Модель иногда отвечает «текста нет», хотя выписала его же («Фріспіни» крупно наверху):
+ * такой пункт засчитываем. Порядок слов важен, регистр, знаки и похожие буквы — нет.
+ */
+export function seenExactly(exact: string, texts: string[]): boolean {
+  const want = tzWords(exact).map(unglyph);
+  if (!want.length) return false;
+  const have = tzWords(texts.join(" \n ")).map(unglyph);
+  for (let i = 0; i + want.length <= have.length; i++)
+    if (want.every((w, j) => have[i + j] === w)) return true;
+  return false;
+}
+
 /** Фразы задания с обещаниями и условиями — их баннер обязан показать. */
 export function statedClaims(facts: string): string[] {
   const out: string[] = [];

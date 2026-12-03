@@ -231,13 +231,17 @@ export function poster(
   }
   add(headline, offer, "", 1);
   add(headline, compactOffer(offer), "", 0.94);
-  add(headline, mainPart(offer), "", 0.55);
+  // Половина оффера с заголовком — хуже, чем весь оффер без заголовка.
+  add(headline, mainPart(offer), "", 0.5);
   add("", offer, "", 0.55);
-  add("", compactOffer(offer), "", 0.52);
+  // Оффер целиком (сжатый) главнее заголовка: без «+100 FS» баннер обещает меньше, чем ТЗ.
+  add("", compactOffer(offer), "", 0.58);
   add("", mainPart(offer), "", 0.35);
   add(headline, "", "", 0.2);
 
-  let best: { rows: PosterRow[]; height: number; score: number } | null = null;
+  let best: { rows: PosterRow[]; height: number; score: number; full: boolean } | null = null;
+  // Оффер целиком (хоть и сжатый) — всегда главнее половины оффера, как бы крупно та ни вышла.
+  const fullOffer = new Set([offer, compactOffer(offer)].filter(Boolean));
   for (const min of [minPx, Math.min(minPx, 8), 7, 5])
     for (const v of variants) {
       if (best && min !== minPx) break;
@@ -275,7 +279,9 @@ export function poster(
               const head = Math.min(L.head, k * rel.head, hasNum ? num * 0.92 : Infinity);
               const word = Math.min(L.word, k * rel.word, hasNum ? num * 0.62 : Infinity);
               const top = hasNum ? num : head;
-              return { num, head, word, note: Math.min(L.note, k * rel.note, top * 0.34) };
+              // Условия — мельче слов оффера: иначе «18+ | T&Cs» читается раньше «Welcome Bonus».
+              const below = list.some((i) => i.cls === "word") ? word * 0.85 : Infinity;
+              return { num, head, word, note: Math.min(L.note, k * rel.note, top * 0.34, below) };
             };
             const build = (k: number) => {
               const z = sizeAt(k);
@@ -305,7 +311,8 @@ export function poster(
             const ink = b.rows.reduce((s, r, i) => s + w[list[i].cls] * r.size * Math.min(colW, m(r.text, fontAt(r.size))), 0);
             // Одна тонкая строка заголовка во всю ширину читается хуже двух крупных.
             const score = v.k * Math.sqrt(ink * Math.max(...b.rows.map((r) => r.size)));
-            if (!best || score > best.score) best = { ...b, score };
+            const full = !offer || fullOffer.has(v.o);
+            if (!best || (full && !best.full) || (full === best.full && score > best.score)) best = { ...b, score, full };
           }
       }
     }
@@ -410,8 +417,11 @@ export function stripText(
       }
     }
   };
-  for (const min of [minPx, 7, 5]) {
-    if (best) break;
+  // Влез только заголовок, а оффер есть — пробуем оффер помельче: без него баннер не обещает
+  // того, что в ТЗ («100% Welcome Bonus up to ₦50,000» на 320×50 уступал заголовку из-за 0,2 px).
+  const hasOffer = () => !!best && (best as { lines: StripLine[] }).lines.some((l) => l.accent);
+  for (const min of [minPx, 7, 6, 5]) {
+    if (best && (hasOffer() || !offer || min < 6)) break;
     run(min);
   }
   if (best) return (best as { lines: StripLine[] }).lines;

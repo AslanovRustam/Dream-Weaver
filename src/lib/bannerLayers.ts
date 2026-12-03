@@ -684,6 +684,14 @@ function layoutStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
   }
 
   let right = w - pad;
+  const note = (o.texts.note ?? "").trim();
+  const noteFont = (s: number) => font(700, s, BODY_FONT);
+  /** Строка условий по низу [x0, x1]: кегль по ширине, не крупнее cap и не мельче 6 px. */
+  const noteOp = (x0: number, x1: number, cap: number, bottom: number): TextOp | null => {
+    if (!note) return null;
+    const size = Math.max(6, Math.min(cap, fontSizer(m, noteFont)(note, x1 - x0)));
+    return { kind: "text", text: note, x: (x0 + x1) / 2, y: bottom - size * 0.6, size, font: noteFont(size), color: "#ffffffd9", align: "center", maxW: x1 - x0, noArt: true };
+  };
   // Крупная полоса (970×250): справа от героя одна ось — лого сверху, текст, кнопка снизу.
   // Поля сверху и снизу равны, отступы «лого — текст» и «текст — кнопка» тоже.
   // Кнопка не зависит от текста: в GIF по кадрам она стоит на месте.
@@ -695,7 +703,12 @@ function layoutStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
     const b = buttonOps(o, m, (x1 - x0) * 0.46, h * (o.ctaArt ? 0.21 : 0.19), (bw, bh) => ({ x: Math.round(cx - bw / 2), y: h - edge - bh }));
     ops.push(...b.ops);
     const gap = Math.round(h * 0.05);
-    const bottom = b.box ? b.box.y - gap : h - edge;
+    let bottom = b.box ? b.box.y - gap : h - edge;
+    const nt = noteOp(x0, x1, h * 0.055, bottom);
+    if (nt) {
+      ops.push(nt);
+      bottom = Math.round(nt.y - nt.size * 0.6 - gap * 0.6);
+    }
     let top = edge;
     if (o.logo) {
       const maxH = o.logoHero ? (bottom - top) * 0.8 : h * 0.14;
@@ -718,10 +731,16 @@ function layoutStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
     return ops;
   }
 
+  // Условия — строкой по низу полосы правее героя; всё остальное — над ней.
+  // Короткая высокая полоса (234×60): строке условий места нет — они в афише, если влезут.
+  const nt = w / h < 5 && h < 90 ? null : noteOp(heroRight + pad * 0.5, w - pad * 0.5, h * 0.16, h - Math.max(2, pad * 0.25));
+  const band = nt ? Math.round(h - (nt.y - nt.size * 0.62)) : 0;
+  const hh = h - band;
+  if (nt) ops.push(nt);
   // Кнопка справа: заметная, но уже текста.
-  const btn = buttonOps(o, m, w * (w < 400 ? 0.28 : 0.22), h * (o.ctaArt ? 0.66 : 0.52), (bw, bh) => ({
+  const btn = buttonOps(o, m, w * (w < 400 ? 0.28 : 0.22), hh * (o.ctaArt ? 0.66 : 0.52) * (nt ? 1.15 : 1), (bw, bh) => ({
     x: w - pad - bw,
-    y: Math.round((h - bh) / 2),
+    y: Math.round((hh - bh) / 2),
   }));
   ops.push(...btn.ops);
   if (btn.box) right = btn.box.x - pad;
@@ -750,15 +769,15 @@ function layoutStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
   if (o.logo && tall) {
     const lh = Math.round(h * (h < 160 ? 0.2 : 0.15));
     const lw = Math.min(Math.round((lh * o.logo.w) / Math.max(1, o.logo.h)), Math.round((right - left) * 0.75));
-    ops.push({ kind: "logo", box: { x: left + Math.round(lh * 0.26), y: Math.round(pad * 0.8), w: lw, h: lh } });
-    textTop = Math.round(pad * 0.8 + lh * 1.2);
+    ops.push({ kind: "logo", box: { x: left + Math.round(lh * 0.26), y: Math.round(pad * 0.6), w: lw, h: lh } });
+    textTop = Math.round(pad * 0.6 + lh * 1.15);
   } else if (o.logo && (w >= 400 || right - left > w * 0.42)) {
     // На узкой полосе (320×50) логотип мельче и только если тексту остаётся место.
-    const lh = Math.round(h * (w >= 400 ? 0.46 : 0.42));
+    const lh = Math.round(hh * (w >= 400 ? 0.46 : 0.42));
     const lw = Math.min(Math.round((lh * o.logo.w) / Math.max(1, o.logo.h)), Math.round(w * (w >= 400 ? 0.15 : 0.17)));
     // Запас на подложку: у тёмного знака на тёмном она шире самого знака.
     const air = Math.round(Math.min(lw, lh) * 0.26);
-    ops.push({ kind: "logo", box: { x: left + air, y: Math.round((h - lh) / 2), w: lw, h: lh } });
+    ops.push({ kind: "logo", box: { x: left + air, y: Math.round((hh - lh) / 2), w: lw, h: lh } });
     left += lw + air * 2 + pad;
   }
 
@@ -766,8 +785,9 @@ function layoutStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
   if (colW < 30) return ops;
   // Высокая полоса — та же афиша, что в колонке, только слева.
   if (tall) {
-    const zone = h - textTop - pad * (textTop ? 0.9 : 2);
-    const p = poster(m, headFont, o.texts, colW, zone, 8);
+    const zone = hh - textTop - pad * (textTop ? 0.9 : 2);
+    // Условия уже строкой по низу — в афише второй раз не нужны.
+    const p = poster(m, headFont, nt ? { ...o.texts, note: "" } : o.texts, colW, zone, 8);
     let y = textTop + (textTop ? 0 : pad) + (zone - (p?.height ?? 0)) / 2;
     for (const r of p?.rows ?? []) {
       y += r.gap;
@@ -776,7 +796,7 @@ function layoutStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
     }
     return ops;
   }
-  for (const l of stripText(m, headFont, o.texts, colW, h - textTop)) {
+  for (const l of stripText(m, headFont, o.texts, colW, hh - textTop)) {
     const x = left + l.x;
     ops.push({
       kind: "text",
@@ -1007,6 +1027,27 @@ const loadImg = (src: string) =>
 
 let fontsReady: Promise<void> | null = null;
 /** Шрифты лендингов (Unbounded, Manrope) — те же, что в промо-раскладке. */
+/** Название бренда надписью — картинкой, как логотип: белое, с тенью для любого фона. */
+async function wordmark(text: string): Promise<HTMLImageElement> {
+  const size = 96;
+  const f = font(900, size, HEAD_FONT);
+  const c = document.createElement("canvas");
+  const g = c.getContext("2d")!;
+  g.font = f;
+  const tw = Math.ceil(g.measureText(text).width);
+  const padX = Math.round(size * 0.18), padY = Math.round(size * 0.22);
+  c.width = Math.max(1, tw + padX * 2);
+  c.height = Math.round(size * 1.15 + padY * 2);
+  g.font = f;
+  g.textBaseline = "middle";
+  g.fillStyle = "#ffffff";
+  g.shadowColor = "rgba(0,0,0,.65)";
+  g.shadowBlur = size * 0.12;
+  g.shadowOffsetY = size * 0.03;
+  g.fillText(text, padX, c.height / 2);
+  return loadImg(c.toDataURL("image/png"));
+}
+
 function ensureFonts(): Promise<void> {
   if (fontsReady) return fontsReady;
   fontsReady = (async () => {
@@ -1142,7 +1183,7 @@ export async function prepareBanner(
   o: LayerSource["opts"],
 ): Promise<PreparedBanner> {
   await ensureFonts();
-  const [plate, logo, artImgs] = await Promise.all([
+  const [plate, logoFile, artImgs] = await Promise.all([
     loadImg(plateSrc),
     o.logoSrc ? loadImg(o.logoSrc).catch(() => null) : Promise.resolve(null),
     Promise.all(
@@ -1153,6 +1194,10 @@ export async function prepareBanner(
       ),
     ),
   ]);
+  // Файла логотипа нет, а бренд в ТЗ есть — ставим название надписью на место логотипа:
+  // иначе на ресайзах бренд пропадает (у мастера его рисовала модель).
+  const brandName = (o.texts.brand ?? "").trim();
+  const logo = logoFile ?? (brandName && !o.split && !o.pieces ? await wordmark(brandName).catch(() => null) : null);
   const pieceImgs = await Promise.all((o.pieceSrc ?? []).map((s) => loadImg(s).catch(() => null)));
   const ctaImg = o.cta ? await loadArt(o.cta.src).catch(() => null) : null;
   const heroLayer = o.heroSrc ? await loadHero(o.heroSrc).catch(() => null) : null;
@@ -1211,7 +1256,7 @@ export async function prepareBanner(
 
   // Всё ли из текстов влезло: сверяем по словам (сокращения «50K», «FS» — не потеря).
   const bag = (x: string) => new Set(compactOffer(x).toUpperCase().match(/[\p{L}\d]+/gu) ?? []);
-  const onBanner = bag(ops.map((op) => (op.kind === "text" && !op.noArt ? op.text : "")).join(" "));
+  const onBanner = bag(ops.map((op) => (op.kind === "text" ? op.text : "")).join(" "));
   const lost = (x?: string) => !!x && [...bag(x)].some((word) => !/^(И|AND|Y|E|UND|ET|VE|ТА|І)$/.test(word) && !onBanner.has(word));
   const missing: SlideName[] =
     o.pieces || o.split ? [] : (["headline", "offer", "note"] as const).filter((key) => lost(o.texts[key]));

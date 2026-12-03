@@ -17,6 +17,8 @@ const CASES: [string, Partial<LayerSource["opts"]["texts"]>][] = [
   ["as", {}],
   ["ru", { headline: "Крути колесо удачи и забирай приветственный бонус", offer: "+200% до 50 000 ₽ и 500 фриспинов", cta: "Забрать бонус" }],
   ["short", { headline: "", offer: "Фрибет 500 ₽", cta: "Сделать ставку" }],
+  // Бренд из ТЗ без файла логотипа + обязательные условия.
+  ["kz", { headline: "Бонус новичка", offer: "150% до 500 000 ₸ + 100 фриспинов", cta: "Забрать бонус", brand: "Vavada", note: "На первый депозит от 5 000 ₸. Вейджер x35 · 18+" }],
 ];
 
 async function sheet(tiles: { src: string; w: number; h: number; label: string }[]) {
@@ -72,7 +74,7 @@ export default function Page() {
         const opts = (bg: boolean, kind: string): LayerSource["opts"] => ({
           texts,
           accent: s.accent ?? "#f5b324",
-          logoSrc: s.logo?.src,
+          logoSrc: name === "kz" ? undefined : s.logo?.src,
           heroSrc: bg ? s.hero?.src : undefined,
           plateFaces: bg ? undefined : faces?.[kind as never],
           art: art.filter((p) => p.role !== "button"),

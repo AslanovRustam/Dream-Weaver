@@ -22,7 +22,7 @@ import { slotsFromPixels } from "./textSlots";
 import { logoPiece, stripLogo } from "./logoCanvas";
 import type { LogoLayer } from "./logoLayer";
 import { cutMaster, hintsFromSlots } from "./masterCut";
-import { briefFacts, readTextsLine, unsupported } from "./offerTruth";
+import { briefFacts, exactFromBrief, readTextsLine, unsupported } from "./offerTruth";
 import { sheetTokens, type ArtPiece, type ArtRole } from "./textArt";
 import { apiFetch } from "./api-client";
 import { extractMasterDetails, generateImage, type GeneratePayload } from "./imageGen";
@@ -140,10 +140,17 @@ function honest(t: BannerTexts, base: GeneratePayload): BannerTexts {
  * Тексты ТЗ («ТЕКСТЫ ИЗ ТЗ…»), которых нет ни в заголовке, ни в оффере, — условия: сроки, депозит,
  * 18+. На мастере они мелкие, при перенаборе терялись — несём подписью (note).
  */
-function withConditions(t: BannerTexts, base: GeneratePayload): BannerTexts {
+function withConditions(t0: BannerTexts, base: GeneratePayload): BannerTexts {
   const items = readTextsLine(briefFacts(base));
-  if (!items?.length) return t;
-  const words = (x: string) => compactOffer(x).toUpperCase().match(/[\p{L}\d]+/gu) ?? [];
+  if (!items?.length) return t0;
+  // Заголовок, оффер и кнопка — дословно как в ТЗ, а не как их прочитали с мастера.
+  const t = {
+    ...t0,
+    headline: exactFromBrief(t0.headline, items),
+    offer: exactFromBrief(t0.offer, items),
+    cta: exactFromBrief(t0.cta, items),
+  };
+  const words = (x: string): string[] => compactOffer(x).toUpperCase().match(/[\p{L}\d]+/gu) ?? [];
   const main = [t.headline, t.offer, t.cta, t.brand ?? "", t.sub ?? ""].join(" ");
   const cyr = (x: string) => /[а-яёіїєґ]/i.test(x);
   const has = new Set(words(main));
@@ -153,7 +160,15 @@ function withConditions(t: BannerTexts, base: GeneratePayload): BannerTexts {
     if (!ws.length || (/\p{L}/u.test(x) && cyr(x) !== cyr(main))) return false;
     return ws.filter((w) => has.has(w)).length < ws.length * 0.6;
   });
-  return rest.length ? { ...t, note: [...new Set(rest)].join(" · ") } : t;
+  // Строка, целиком вошедшая в другую («T&Cs apply. Min odds 1.50» и «18+ | T&Cs apply. Min odds 1.50»), —
+  // один раз: юр. строку ТЗ дают и списком текстов, и требованием.
+  const uniq = [...new Set(rest)];
+  const inOther = (x: string) => {
+    const ws = words(x);
+    return uniq.some((y) => y !== x && words(y).length > ws.length && ws.every((w) => words(y).includes(w)));
+  };
+  const keep = uniq.filter((x) => !inOther(x));
+  return keep.length ? { ...t, note: keep.join(" · ") } : t;
 }
 
 async function bannerTexts(base: GeneratePayload, master: string, read?: MasterRead | null): Promise<BannerTexts> {

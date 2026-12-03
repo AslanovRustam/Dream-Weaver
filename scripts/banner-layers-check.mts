@@ -269,6 +269,37 @@ ok(compactOffer("Фрибет 5 000 ₽") === "FB 5K ₽", `compactOffer фри�
   ok(u("Крути колесо викингов") === "Крути | колесо | викингов", "wrapUnits: заголовок по словам");
 }
 
+// Условия из ТЗ на полосах — строкой по низу, целиком; оффер при этом не теряется.
+{
+  const note = "На первый депозит от 5 000 ₸. Вейджер x35 · 18+";
+  const texts = { headline: "Бонус новичка", offer: "150% до 500 000 ₸ + 100 фриспинов", cta: "Забрать бонус", note };
+  for (const [w, h] of [[728, 90], [970, 90], [468, 60], [320, 50], [320, 100], [970, 250]]) {
+    const ops = layoutBanner(w, h, layerKind(w, h) ?? "strip", { texts, accent: "#f5b324", logo: { w: 400, h: 100 }, ctaArt: { w: 460, h: 130 } }, measure);
+    const all = ops.map((o) => (o.kind === "text" ? o.text : "")).join(" ").toUpperCase();
+    ok(all.includes(note.toUpperCase()), `${w}×${h}: нет условий на полосе`);
+    ok(/150%/.test(all) && /100/.test(all), `${w}×${h}: оффер неполный — ${all}`);
+    const n = ops.find((o) => o.kind === "text" && o.text === note);
+    ok(!!n && n.kind === "text" && n.y + n.size * 0.5 <= h + 0.5 && n.size >= 6, `${w}×${h}: строка условий за краем или мельче 6 px`);
+  }
+}
+
+// Английский оффер из ТЗ (BetPrime): на башнях и 320×50 оффер не уступает заголовку,
+// условия есть и не крупнее слов оффера, «₦50,000» не превращается в «₦50 000».
+{
+  const texts = { headline: "Champions League Night", offer: "100% Welcome Bonus up to ₦50,000", cta: "Bet Now", brand: "BetPrime", note: "18+ | T&Cs apply. Min odds 1.50" };
+  for (const [w, h] of [[160, 600], [120, 600], [300, 600], [320, 50], [320, 100], [728, 90]]) {
+    const ops = layoutBanner(w, h, gifKind(w, h), { texts, accent: "#f5b324", logo: { w: 400, h: 100 }, ctaArt: { w: 460, h: 130 } }, measure);
+    const tx = ops.filter((o): o is Extract<Op, { kind: "text" }> => o.kind === "text");
+    const all = tx.map((o) => o.text).join(" ").toUpperCase();
+    ok(/100%/.test(all) && /WELCOME/.test(all), `EN ${w}×${h}: нет оффера — ${all}`);
+    ok(/T&CS/.test(all), `EN ${w}×${h}: нет условий — ${all}`);
+    ok(!/50 000/.test(all), `EN ${w}×${h}: тысячи переписаны — ${all}`);
+    const word = tx.find((o) => /WELCOME/i.test(o.text));
+    const note = tx.find((o) => /T&C/i.test(o.text));
+    if (word && note && h >= 250) ok(note.size <= word.size, `EN ${w}×${h}: условия крупнее оффера`);
+  }
+}
+
 if (fails.length) {
   console.log(fails.map((f) => "✗ " + f).join("\n"));
   console.log(`\n${fails.length} проблем, ${pass} проверок прошли`);

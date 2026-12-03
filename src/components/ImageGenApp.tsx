@@ -749,7 +749,12 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
         setPrompt((cur) => overwriteIfEmpty(cur, getStr("subject")));
         setBannerText((cur) => overwriteIfEmpty(cur, getStr("banner_text")));
         setButtonText((cur) => overwriteIfEmpty(cur, getStr("button_text")));
-        setBrandName((cur) => overwriteIfEmpty(cur, getStr("brand_name")));
+        // Имя бренда карточки — только вместе с её логотипом или если своего логотипа в форме нет:
+        // иначе сохранённый логотип (ASTRIA) получал чужое имя (BetPrime), и следующее ТЗ
+        // этого бренда ставило на баннер чужой знак.
+        const cardHasLogo = !!(snap.banner_layers && (snap.banner_layers as { logo?: unknown }).logo);
+        if (cardHasLogo || !getBrandSettings().brand_logo)
+          setBrandName((cur) => overwriteIfEmpty(cur, getStr("brand_name")));
         setSlotName((cur) => overwriteIfEmpty(cur, getStr("slot_name")));
         setEventText((cur) => overwriteIfEmpty(cur, getStr("event_text")));
         setSubheadline((cur) => overwriteIfEmpty(cur, getStr("subheadline_text")));
