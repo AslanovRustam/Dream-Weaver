@@ -14,7 +14,7 @@ import { estimateBannerCredits, RESIZE_CREDITS_PER_FORMAT } from "@/lib/credit-e
 
 const BANNER_CREDITS_HINT = estimateBannerCredits();
 const RESIZE_CREDITS_HINT = RESIZE_CREDITS_PER_FORMAT;
-import { CREDIT_PACKAGES, PAYMENT_STATUS_LABEL, type PaymentStatus } from "@/lib/payments/packages";
+import { CREDIT_PACKAGES, PAYMENT_STATUS_LABEL, paymentStatusLabel, type PaymentStatus } from "@/lib/payments/packages";
 
 type PaymentRow = {
   id: string;
@@ -22,6 +22,7 @@ type PaymentRow = {
   credits: number;
   amount_usd: number;
   status: PaymentStatus;
+  provider_payment_id: string | null;
   pay_currency: string | null;
   invoice_url: string | null;
   created_at: string;
@@ -184,8 +185,8 @@ function History({ items, loaded }: { items: PaymentRow[]; loaded: boolean }) {
                   {new Date(x.created_at).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
                 </span>
                 <span className={x.status === "paid" ? "text-accent-green" : "text-muted-foreground"}>
-                  {PAYMENT_STATUS_LABEL[x.status] ?? x.status}
-                  {x.status === "pending" && x.invoice_url ? (
+                  {paymentStatusLabel(x)}
+                  {(x.status === "pending" || x.status === "partially_paid") && x.invoice_url ? (
                     <a href={x.invoice_url} className="ml-2 underline">
                       к оплате
                     </a>

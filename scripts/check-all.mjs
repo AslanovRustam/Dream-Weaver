@@ -15,6 +15,7 @@ const CHECKS = [
   { name: "Типы (tsc)", cmd: ["npx", "tsc", "--noEmit"] },
   { name: "Очередь задач", cmd: tsx("scripts/jobs-driver-check.mts") },
   { name: "Ключи интеграций", cmd: tsx("scripts/integrations-check.mts") },
+  { name: "Оплата: подпись IPN и начисление", cmd: tsx("scripts/payments-check.mts") },
   { name: "Шаблоны писем", cmd: tsx("scripts/email-templates-check.mts") },
   { name: "Мои проекты", cmd: tsx("scripts/projects-check.mts") },
   { name: "Кампания", cmd: tsx("scripts/campaign-check.mts") },

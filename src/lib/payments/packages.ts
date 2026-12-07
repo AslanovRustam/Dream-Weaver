@@ -33,3 +33,12 @@ export const PAYMENT_STATUS_LABEL: Record<PaymentStatus, string> = {
   refunded: "Возврат",
 };
 
+/**
+ * Подпись статуса для человека. «pending» без номера платежа у провайдера значит,
+ * что счёт открыт, но денег в сети ещё нет — это «ожидает оплаты», а не «ждём сеть».
+ */
+export function paymentStatusLabel(p: { status: PaymentStatus; provider_payment_id?: string | null }): string {
+  if ((p.status === "pending" || p.status === "created") && !p.provider_payment_id) return "Ожидает оплаты";
+  return PAYMENT_STATUS_LABEL[p.status] ?? p.status;
+}
+

@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   }
   const { data, error } = await getAdminClient()
     .from("payments")
-    .select("id, package_id, credits, amount_usd, status, pay_currency, invoice_url, created_at, credited_at")
+    .select("id, package_id, credits, amount_usd, status, provider_payment_id, pay_currency, invoice_url, created_at, credited_at")
     .eq("user_id", user.id)
     .order("created_at", { ascending: false })
     .limit(30);

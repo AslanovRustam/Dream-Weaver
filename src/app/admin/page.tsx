@@ -38,6 +38,7 @@ import { useAppRole } from "@/lib/roles";
 import { apiJson, ApiError } from "@/lib/api-client";
 import { toast } from "sonner";
 import { useConfirm } from "@/components/ui/confirm";
+import { PaymentsTab } from "@/components/admin/PaymentsTab";
 import { AppHeader } from "@/components/AppHeader";
 import { ROLES, TIERS } from "@/lib/rbac";
 
@@ -202,6 +203,9 @@ export default function AdminPage() {
             <TabsTrigger value="pricing" className={TAB_CLS}>
               Тарифы
             </TabsTrigger>
+            <TabsTrigger value="payments" className={TAB_CLS}>
+              Платежи
+            </TabsTrigger>
             <TabsTrigger value="usage" className={TAB_CLS}>
               Расход
             </TabsTrigger>
@@ -232,6 +236,9 @@ export default function AdminPage() {
           </TabsContent>
           <TabsContent value="pricing" className="mt-4">
             <PricingTab />
+          </TabsContent>
+          <TabsContent value="payments" className="mt-4">
+            <PaymentsTab />
           </TabsContent>
           <TabsContent value="usage" className="mt-4">
             <UsageTab />
