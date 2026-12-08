@@ -718,11 +718,51 @@ function layoutStripOnce(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
   if (h >= 160) {
     const edge = Math.round(h * 0.08);
     const x0 = (o.hero ? heroRight : Math.round(heroRight * 0.98)) + edge;
-    const x1 = w - edge;
-    const cx = (x0 + x1) / 2;
-    const b = buttonOps(o, m, (x1 - x0) * 0.46, h * (o.ctaArt ? 0.21 : 0.19), (bw, bh) => ({ x: Math.round(cx - bw / 2), y: h - edge - bh }));
+    const xr = w - edge;
+    // Широкая зона (970×250): две колонки — текстовый блок и кнопка справа по центру высоты.
+    // Всё по одной оси столбиком мельчит оффер и оставляет пустые бока.
+    const twoCol = !o.logoHero && (!!o.ctaArt || !!o.texts.cta.trim()) && (xr - x0) / h > 2.4;
+    const btnCol = twoCol ? Math.round((xr - x0) * 0.32) : 0;
+    const x1 = twoCol ? xr - btnCol - edge : xr;
+    // В две колонки текст шире и подходит к герою вплотную — ещё поле от персонажа.
+    const cx = (x0 + (twoCol ? edge : 0) + x1) / 2;
+    // Правая колонка — лого, кнопка и условия одной группой по центру высоты.
+    const gapR = Math.round(h * 0.06);
+    let lw = 0, lh = 0;
+    if (twoCol && o.logo) {
+      const k = Math.min((btnCol * 0.75) / o.logo.w, (h * 0.15) / o.logo.h);
+      [lw, lh] = [Math.round(o.logo.w * k), Math.round(o.logo.h * k)];
+    }
+    const noteProbe = twoCol ? noteOp(xr - btnCol, xr, h * 0.05, h) : null;
+    const noteH = noteProbe ? Math.round(noteProbe.size * 1.2) : 0;
+    let btnY = 0, btnH = 0;
+    const b = twoCol
+      ? buttonOps(o, m, btnCol, h * (o.ctaArt ? 0.26 : 0.22), (bw, bh) => {
+          btnH = bh;
+          const total = (lh ? lh + gapR : 0) + bh + (noteH ? noteH + gapR * 0.6 : 0);
+          btnY = Math.round((h - total) / 2 + (lh ? lh + gapR : 0));
+          return { x: Math.round(xr - btnCol / 2 - bw / 2), y: btnY };
+        })
+      : buttonOps(o, m, (x1 - x0) * 0.46, h * (o.ctaArt ? 0.21 : 0.19), (bw, bh) => ({ x: Math.round(cx - bw / 2), y: h - edge - bh }));
     ops.push(...b.ops);
     const gap = Math.round(h * 0.05);
+    if (twoCol) {
+      const rcx = xr - btnCol / 2;
+      if (lh) ops.push({ kind: "logo", box: { x: Math.round(rcx - lw / 2), y: btnY - gapR - lh, w: lw, h: lh } });
+      const nt = noteOp(xr - btnCol, xr, h * 0.05, btnY + btnH + gapR * 0.6 + noteH);
+      if (nt) ops.push(nt);
+      // Левая колонка — только афиша (крупное число, слова мельче) по центру высоты.
+      // Колонка уже свободного места: длинная строка оффера ложится в две, а не тянется в одну.
+      const colW = x1 - x0 - edge;
+      const p = poster(m, headFont, { ...o.texts, note: "" }, colW, h - edge * 2, 8, true);
+      let y = Math.round((h - (p?.height ?? 0)) / 2);
+      for (const r of p?.rows ?? []) {
+        y += r.gap;
+        ops.push(rowOp(r, cx, y, "center", colW, o));
+        y += r.size * LINE;
+      }
+      return ops;
+    }
     let bottom = b.box ? b.box.y - gap : h - edge;
     const nt = noteOp(x0, x1, h * 0.055, bottom);
     if (nt) {
@@ -1071,6 +1111,36 @@ function inkColor(img: HTMLImageElement): string | null {
   }
 }
 
+/**
+ * Полоса основных букв слова-картинки (доли высоты): строки, где краски много.
+ * Точки над Ё, хвосты Д/Щ и одиночные выносы занимают мало столбцов — в полосу не входят.
+ */
+function capBand(img: HTMLImageElement): [number, number] {
+  const c = document.createElement("canvas");
+  const k = Math.min(1, 200 / Math.max(1, img.naturalHeight));
+  c.width = Math.max(1, Math.round(img.naturalWidth * k));
+  c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  const g = c.getContext("2d", { willReadFrequently: true });
+  if (!g) return [0, 1];
+  try {
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    const rows = Array.from({ length: c.height }, (_, y) => {
+      let n = 0;
+      for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 60) n++;
+      return n;
+    });
+    const max = Math.max(...rows);
+    if (!max) return [0, 1];
+    const t = rows.findIndex((n) => n >= max * 0.25);
+    let b = rows.length - 1;
+    while (b > t && rows[b] < max * 0.25) b--;
+    return b > t ? [t / c.height, (b + 1) / c.height] : [0, 1];
+  } catch {
+    return [0, 1];
+  }
+}
+
 /** Столбцы с краской (альфа заметная) — [от, до) с небольшим запасом. */
 export function inkColumns(data: Uint8ClampedArray, w: number, h: number): [number, number] {
   const has = (x: number) => {
@@ -1260,7 +1330,7 @@ export async function prepareBanner(
       (o.art ?? []).map((p) =>
         loadArt(p.src, true)
           // Ширина — по обрезанной картинке, высота прежняя (общий масштаб листа).
-          .then((img) => ({ ...p, img, w: (p.h * img.naturalWidth) / Math.max(1, img.naturalHeight) }))
+          .then((img) => ({ ...p, img, w: (p.h * img.naturalWidth) / Math.max(1, img.naturalHeight), cap: capBand(img) }))
           .catch(() => null),
       ),
     ),
@@ -1298,8 +1368,14 @@ export async function prepareBanner(
     if (!words.length || words.some((p) => !p)) return null;
     const k = (op.size * 1.12) / artRefH;
     const gap = op.size * 0.18;
-    const width = words.reduce((sum, p) => sum + p!.w * k, 0) + gap * (words.length - 1);
-    return { words: words as NonNullable<(typeof words)[number]>[], k, gap, width };
+    const list = words as NonNullable<(typeof words)[number]>[];
+    // Слова строки — одной высоты букв и на одной базовой линии: рамки у слов разные
+    // (точки Ё, хвосты Д и Щ), по рамке «ЗВЁЗДНАЯ» выходит крупнее «НЕДЕЛИ» и выше неё.
+    const capPx = (p: (typeof list)[number]) => (p.cap[1] - p.cap[0]) * p.h;
+    const cap = list.length > 1 ? (k * list.reduce((sum, p) => sum + capPx(p), 0)) / list.length : 0;
+    const ks = list.map((p) => (cap && capPx(p) > 0 ? cap / capPx(p) : k));
+    const width = list.reduce((sum, p, i) => sum + p.w * ks[i], 0) + gap * (list.length - 1);
+    return { words: list, k, ks, cap, gap, width };
   };
   const sizeOf = (f: string) => parseFloat(/(\d+(?:\.\d+)?)px/.exec(f)?.[1] ?? "16");
   const mc = document.createElement("canvas").getContext("2d")!;
@@ -1783,11 +1859,13 @@ export async function prepareBanner(
         const x0 = x;
         moved(g, lm(op), x0 + (a.width * fit) / 2, op.y, () =>
           a.words.forEach((p, i) => {
-            const pw = p.w * a.k * fit;
-            const ph = p.h * a.k * fit;
+            const pw = p.w * a.ks[i] * fit;
+            const ph = p.h * a.ks[i] * fit;
+            // Базовая линия общая: низ основных букв — на op.y + половина высоты букв.
+            const py = a.cap ? op.y + (a.cap * fit) / 2 - p.cap[1] * ph : op.y - ph / 2;
             const px = x;
             moved(g, wm(op, i), px + pw / 2, op.y, () =>
-              g.drawImage(p.img, px, op.y - ph / 2, pw, ph),
+              g.drawImage(p.img, px, py, pw, ph),
             );
             x += pw + a.gap * fit;
           }),
