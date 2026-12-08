@@ -227,6 +227,8 @@ export function poster(
   colW: number,
   zoneH: number,
   minPx: number,
+  /** Длинные (4+ слова) строки оффера — только в две строки: колонка рядом с кнопкой. */
+  splitLong = false,
 ): { rows: PosterRow[]; height: number } | null {
   const fit = fontSizer(m, fontAt);
   const widthOf = (s: string) => m(s, fontAt(100));
@@ -270,8 +272,10 @@ export function poster(
           for (const rh of [0.85, 0.66, 0.5]) {
             const list: Item[] = hl.map((text) => ({ text, cls: "head", accent: false }));
             let dead = false;
+            const long = (it: Item) => it.cls !== "num" && it.text.split(" ").filter(Boolean).length > 3;
+            if (splitLong && nw === 1 && items.some(long)) continue;
             for (const it of items) {
-              if (it.cls === "num" || nw === 1) list.push(it);
+              if (it.cls === "num" || nw === 1 || (splitLong && !long(it))) list.push(it);
               else {
                 const ls = balance(it.text, nw, widthOf);
                 if (ls) ls.forEach((text) => list.push({ ...it, text }));
@@ -292,7 +296,7 @@ export function poster(
             const sizeAt = (k: number): Record<Cls, number> => {
               const num = Math.min(L.num, k);
               const head = Math.min(L.head, k * rel.head, hasNum ? num * 0.92 : Infinity);
-              const word = Math.min(L.word, k * rel.word, hasNum ? num * 0.62 : Infinity);
+              const word = Math.min(L.word, k * rel.word, hasNum ? num * (splitLong ? 0.46 : 0.62) : Infinity);
               const top = hasNum ? num : head;
               // Условия — мельче слов оффера: иначе «18+ | T&Cs» читается раньше «Welcome Bonus».
               const below = list.some((i) => i.cls === "word") ? word * 0.7 : Infinity;
