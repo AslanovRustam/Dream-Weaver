@@ -4,7 +4,8 @@ import { brandForTz, dropNote } from "@/lib/offerTruth";
 import { track } from "@/lib/analytics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { prepareBanner, renderBanner, type LayerSource } from "@/lib/bannerLayers";
-import type { SavedLayers } from "@/lib/bannerLayersRun";
+import { isLayered, type SavedLayers } from "@/lib/bannerLayersRun";
+import { resizeIssues, resizeRequirements } from "@/lib/tz/resizeCheck";
 import { idbSet } from "@/lib/idbStore";
 import { useRouter } from "next/navigation";
 import {
@@ -41,6 +42,7 @@ import { estimateBannerCredits, LANDING_FROM_BANNER_PRICE_CREDITS, RESIZE_CREDIT
 import { SimpleBannerInput, SimpleBannerStatus, type AutoCandidate, type AutoPhase, type AutoState } from "./banner/SimpleBannerPanel";
 import {
   checkByTz,
+  checkResizeByTz,
   failedCritical,
   loadAutoSnapshot,
   needsReview,
@@ -1373,6 +1375,10 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
   // Свежий контекст генерации внутри асинхронного автопилота (замыкания видят старый рендер).
   const genRef = useRef(gen);
   genRef.current = gen;
+  /** Замечания к ресайзам по ТЗ: id плитки → список (пусто — по ТЗ). */
+  const [resizeChecks, setResizeChecks] = useState<Record<string, string[]>>({});
+  /** Какую картинку плитки уже проверяли: новая (перегенерация) — проверяем снова. */
+  const resizeCheckedSrc = useRef<Record<string, string>>({});
 
   const [auto, setAuto] = useState<AutoState | null>(null);
   const autoRef = useRef<AutoState | null>(null);
@@ -1528,6 +1534,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     };
     autoRef.current = init;
     setAuto(init);
+    resetResizeChecks();
     setMobileTab("result");
     void rememberLastTz(input, autoTool, autoToolLabel);
     try {
@@ -1598,11 +1605,65 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       if (sizes.length) {
         patchAuto({ phase: "resizing" });
         logAuto(`Ресайзы: ${sizes.map((s) => `${s.w}×${s.h}`).join(", ")}`);
+        resetResizeChecks();
         setAutoBatch(sizes);
         return;
       }
     }
     finishBanner();
+  };
+
+  /** Проверка ресайза по ТЗ (пункты — resizeRequirements): замечания по-русски или null, если проверка недоступна. */
+  const checkOneResize = async (t: BatchTile) => {
+    const a = autoRef.current;
+    if (!a?.job || !t.dataUrl) return null;
+    const b = a.job.banners[a.bannerIndex];
+    const base = a.job.requirements.filter((r) => !b?.requirementIds.length || b.requirementIds.includes(r.id));
+    const reqs = resizeRequirements(base, b, t.size);
+    resizeCheckedSrc.current[t.id] = t.dataUrl;
+    try {
+      const issues = resizeIssues(await checkResizeByTz(t.dataUrl, t.size, reqs, a.job), reqs);
+      setResizeChecks((p) => ({ ...p, [t.id]: issues }));
+      return issues;
+    } catch {
+      return null;
+    }
+  };
+
+  const resetResizeChecks = () => {
+    resizeCheckedSrc.current = {};
+    setResizeChecks({});
+  };
+
+  /**
+   * Ресайзы готовы → каждый сверяем с ТЗ (по 3 параллельно). Не прошедшие ИИ-ресайзы
+   * один раз переделываем сами (перепроверит эффект ниже); раскладку слоями перегенерация
+   * не меняет — её только показываем человеку.
+   */
+  const checkResizes = async () => {
+    const tiles = genRef.current.tiles.filter((t) => t.status === "done" && t.dataUrl);
+    if (!autoRef.current?.job || !tiles.length) return;
+    logAuto(`Сверяю ресайзы с ТЗ: ${tiles.length}`);
+    const bad: { t: BatchTile; issues: string[] }[] = [];
+    const queue = [...tiles];
+    await Promise.all(
+      Array.from({ length: Math.min(3, queue.length) }, async () => {
+        for (let t = queue.shift(); t; t = queue.shift()) {
+          const issues = await checkOneResize(t);
+          if (issues?.length) bad.push({ t, issues });
+        }
+      }),
+    );
+    if (!bad.length) {
+      logAuto("Ресайзы по ТЗ");
+      return;
+    }
+    for (const { t, issues } of bad) logAuto(`${t.size.w}×${t.size.h}: ${issues.join("; ")}`);
+    const fixable = bad.filter(({ t }) => resizeMode !== "layers" && !isLayered(t.size));
+    for (const { t } of fixable) {
+      logAuto(`Переделываю ${t.size.w}×${t.size.h}`);
+      await genRef.current.regenerateTile(t.id);
+    }
   };
 
   /** Баннер со всеми ресайзами готов: следующий креатив из ТЗ или конец. */
@@ -1727,9 +1788,18 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     }
     if (autoBatchStage.current < 2) return;
     autoBatchStage.current = 0;
-    finishBanner();
+    void checkResizes().finally(finishBanner);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gen.isBusy, gen.status]);
+  // Перегенерированный ресайз (сами или человек из меню плитки) — сверяем с ТЗ заново.
+  useEffect(() => {
+    if (!autoRef.current?.job) return;
+    for (const t of gen.tiles) {
+      const was = resizeCheckedSrc.current[t.id];
+      if (was && t.status === "done" && t.dataUrl && t.dataUrl !== was) void checkOneResize(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gen.tiles]);
   // Следующий креатив — только когда генератор свободен (смена шаблона сбросила бы идущие ресайзы).
   useEffect(() => {
     if (autoNext === null || gen.isBusy || status === "loading") return;
@@ -1771,20 +1841,27 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     void saveAutoSnapshot(autoTool, auto);
   }, [auto, autoTool]);
 
-  // ТЗ и итог проверки — в карточку Истории (по одному разу на карточку и проверку).
+  // ТЗ, итог проверки и проверка ресайзов — в карточку Истории (по разу на каждое
+  // изменение итога; ресайзы проверяются по одному — пишем, когда затихло).
   const tzSavedFor = useRef("");
   useEffect(() => {
     const a = auto;
     const cardId = gen.cardId;
     if (!a?.job || !a.input || !cardId || !a.check) return;
-    const key = `${cardId}:${a.check.results.map((r) => (r.ok ? 1 : 0)).join("")}`;
+    const resizes = gen.tiles
+      .filter((t) => resizeChecks[t.id] && t.status === "done" && resizeCheckedSrc.current[t.id] === t.dataUrl)
+      .map((t) => ({ size: `${t.size.w}×${t.size.h}`, issues: resizeChecks[t.id] }));
+    const key = `${cardId}:${a.check.results.map((r) => (r.ok ? 1 : 0)).join("")}:${JSON.stringify(resizes)}`;
     if (tzSavedFor.current === key) return;
-    tzSavedFor.current = key;
-    void apiFetch(`/api/history/${cardId}/tz`, {
-      method: "POST",
-      body: JSON.stringify({ text: a.input.text, job: a.job, check: a.check }),
-    }).catch(() => {});
-  }, [auto, gen.cardId]);
+    const timer = setTimeout(() => {
+      tzSavedFor.current = key;
+      void apiFetch(`/api/history/${cardId}/tz`, {
+        method: "POST",
+        body: JSON.stringify({ text: a.input!.text, job: a.job, check: a.check, ...(resizes.length ? { resizes } : {}) }),
+      }).catch(() => {});
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [auto, gen.cardId, gen.tiles, resizeChecks]);
 
   /** Продолжить после прерывания или ошибки: задание уже понято — разбор не повторяем. */
   const resumeAuto = () => {
@@ -2459,6 +2536,9 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
               from={autoTool}
               image={imageUrl}
               editCost={masterCredits}
+              resizeReport={gen.tiles
+                .filter((t) => resizeChecks[t.id])
+                .map((t) => ({ size: `${t.size.w}×${t.size.h}`, issues: resizeChecks[t.id], checking: t.status === "running" || resizeCheckedSrc.current[t.id] !== t.dataUrl }))}
               onGateRun={(c) => void runAfterGate(c)}
               onGateEdit={() => {
                 patchAuto({ phase: "error", error: "Поправьте ТЗ слева и нажмите «Создать» ещё раз." });
@@ -2847,6 +2927,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                       tiles={gen.tiles}
                       batchStatus={gen.status}
                       onRegenerateTile={gen.regenerateTile}
+                      tileIssues={simpleMode ? resizeChecks : undefined}
                       gifLayers={gen.gifLayers}
                       resizeMode={resizeMode}
                       onRemoveTile={gen.removeTile}

@@ -646,7 +646,27 @@ function buttonOps(
 }
 
 // [герой из подложки | лого | текст | кнопка] в одну линию.
+/** Все слова оффера (в сжатом виде — «300K», «FS» не потеря) есть среди надписей. */
+function offerWhole(ops: Op[], offer: string): boolean {
+  const words = (x: string) => compactOffer(x).toUpperCase().match(/[\p{L}\d]+/gu) ?? [];
+  const have = new Set(words(ops.map((op) => (op.kind === "text" ? op.text : "")).join(" ")));
+  return words(offer).every((x) => /^(И|AND|Y|E|UND|ET|VE|ТА|І)$/.test(x) || have.has(x));
+}
+
+/**
+ * Полоса. На узкой (320×50) логотип и кнопка съедают колонку, и от оффера остаётся половина
+ * («до 300K ₸» без «+ 100 FS») — тогда логотип уступает место: оффер из ТЗ важнее знака,
+ * бренд есть на остальных размерах. Надписи-картинки мастера (pieces) не трогаем.
+ */
 function layoutStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
+  const ops = layoutStripOnce(w, h, o, m);
+  const offer = o.texts.offer.trim();
+  if (!offer || !o.logo || o.logoHero || o.pieces || offerWhole(ops, offer)) return ops;
+  const bare = layoutStripOnce(w, h, { ...o, logo: null }, m);
+  return offerWhole(bare, offer) ? bare : ops;
+}
+
+function layoutStripOnce(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
   const ops: Op[] = [];
   const pad = Math.max(4, Math.round(h * 0.12));
   // Подложка 3:1 по высоте баннера — герой слева целиком; правее — она же, размытая.
@@ -998,7 +1018,7 @@ async function loadHero(src: string): Promise<{ img: HTMLImageElement; cuts: Her
 }
 
 /** Надпись-ассет без огрызков соседних строк листа (у карточек, сохранённых раньше, они есть). */
-async function loadArt(src: string): Promise<HTMLImageElement> {
+async function loadArt(src: string, trim = false): Promise<HTMLImageElement> {
   const img = await loadImg(src);
   const c = document.createElement("canvas");
   c.width = img.naturalWidth;
@@ -1008,12 +1028,62 @@ async function loadArt(src: string): Promise<HTMLImageElement> {
   try {
     g.drawImage(img, 0, 0);
     const id = g.getImageData(0, 0, c.width, c.height);
-    if (!dropCrumbs(id.data, c.width, c.height)) return img;
+    const dropped = dropCrumbs(id.data, c.width, c.height);
+    // Прозрачные поля по бокам (рамка вырезки с листа шире букв) дают дыры между
+    // словами строки — срезаем их; по высоте не трогаем, чтобы не сбить базовую линию.
+    const [x0, x1] = trim ? inkColumns(id.data, c.width, c.height) : [0, c.width];
+    if (!dropped && x0 === 0 && x1 === c.width) return img;
     g.putImageData(id, 0, 0);
-    return await loadImg(c.toDataURL("image/png"));
+    if (x0 === 0 && x1 === c.width) return await loadImg(c.toDataURL("image/png"));
+    const t = document.createElement("canvas");
+    t.width = x1 - x0;
+    t.height = c.height;
+    t.getContext("2d")!.drawImage(c, x0, 0, t.width, t.height, 0, 0, t.width, t.height);
+    return await loadImg(t.toDataURL("image/png"));
   } catch {
     return img;
   }
+}
+
+/** Средний цвет букв ассета: непрозрачные и не тёмные (обводка) пиксели. */
+function inkColor(img: HTMLImageElement): string | null {
+  const c = document.createElement("canvas");
+  const k = Math.min(1, 160 / Math.max(1, img.naturalWidth));
+  c.width = Math.max(1, Math.round(img.naturalWidth * k));
+  c.height = Math.max(1, Math.round(img.naturalHeight * k));
+  const g = c.getContext("2d", { willReadFrequently: true });
+  if (!g) return null;
+  try {
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const d = g.getImageData(0, 0, c.width, c.height).data;
+    let r = 0, gg = 0, b = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 200) continue;
+      const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+      if (mx < 90 || mx - mn < 40) continue; // обводка, тени и белые блики — не цвет надписи
+      r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++;
+    }
+    if (n < 30) return null;
+    const hex = (v: number) => Math.round(v / n).toString(16).padStart(2, "0");
+    return `#${hex(r)}${hex(gg)}${hex(b)}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Столбцы с краской (альфа заметная) — [от, до) с небольшим запасом. */
+export function inkColumns(data: Uint8ClampedArray, w: number, h: number): [number, number] {
+  const has = (x: number) => {
+    let n = 0;
+    for (let y = 0; y < h; y++) if (data[(y * w + x) * 4 + 3] > 40 && ++n >= 2) return true;
+    return false;
+  };
+  let x0 = 0, x1 = w;
+  while (x0 < w && !has(x0)) x0++;
+  while (x1 > x0 && !has(x1 - 1)) x1--;
+  if (x1 - x0 < w * 0.1) return [0, w];
+  const m = Math.round(h * 0.03);
+  return [Math.max(0, x0 - m), Math.min(w, x1 + m)];
 }
 
 const loadImg = (src: string) =>
@@ -1188,8 +1258,9 @@ export async function prepareBanner(
     o.logoSrc ? loadImg(o.logoSrc).catch(() => null) : Promise.resolve(null),
     Promise.all(
       (o.art ?? []).map((p) =>
-        loadArt(p.src)
-          .then((img) => ({ ...p, img }))
+        loadArt(p.src, true)
+          // Ширина — по обрезанной картинке, высота прежняя (общий масштаб листа).
+          .then((img) => ({ ...p, img, w: (p.h * img.naturalWidth) / Math.max(1, img.naturalHeight) }))
           .catch(() => null),
       ),
     ),
@@ -1215,6 +1286,11 @@ export async function prepareBanner(
   );
   const hs = [...art.values()].map((p) => p.h).sort((a, b) => a - b);
   const artRefH = hs.length ? hs[Math.floor(hs.length / 2)] : 1;
+  // Акцент шрифтовых строк — цветом акцентной надписи-ассета («150%» золотом), а не
+  // цветом из мастера: иначе «+ 100 FS» синим рядом с золотым «150%» — два разных стиля.
+  const accentArt = [...art.values()].find((p) => p.role === "accent");
+  const inkHex = accentArt ? inkColor(accentArt.img) : null;
+  if (inkHex) o = { ...o, accent: inkHex };
   /** Строка целиком из ассетов → слова с масштабом; иначе null (рисуем шрифтом). */
   const artLine = (op: { text: string; size: number; noArt?: boolean }) => {
     if (op.noArt || !art.size) return null;

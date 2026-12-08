@@ -103,18 +103,29 @@ export async function POST(request: Request, ctx: { params: Promise<{ cardId: st
         w: Number(body.hero.w) || 1,
         h: Number(body.hero.h) || 1,
       };
+    const added: Partial<Record<"bg" | "plates", Record<string, string>>> = {};
     for (const field of ["bg", "plates"] as const) {
       const part = body[field];
       if (!part) continue;
-      const merged = { ...(prev[field] ?? {}) };
+      const got: Record<string, string> = {};
       for (const [k, v] of Object.entries(part))
-        if (KEY_RE.test(k) && typeof v === "string") merged[k] = await upload(v);
-      next[field] = merged;
+        if (KEY_RE.test(k) && typeof v === "string") got[k] = await upload(v);
+      added[field] = got;
     }
+    // Загрузка идёт секундами: за это время карточку дописывают другие запросы (итог проверки
+    // по ТЗ, слои соседних форм). Перечитываем снимок и вливаем только своё — иначе старая
+    // копия затёрла бы их записи.
+    const admin = getAdminClient();
+    const { data: fresh } = await admin.from("generation_cards").select("form_snapshot").eq("id", cardId).eq("user_id", user.id).maybeSingle();
+    const now = ((fresh as { form_snapshot: Record<string, unknown> | null } | null)?.form_snapshot ?? snap) as Record<string, unknown>;
+    const cur = (now.banner_layers as SavedLayers | undefined) ?? {};
+    const out: SavedLayers = { ...cur };
+    for (const key of ["texts", "accent", "art", "hero"] as const) if (next[key] !== prev[key]) (out as Record<string, unknown>)[key] = next[key];
+    for (const field of ["bg", "plates"] as const) if (added[field]) out[field] = { ...(cur[field] ?? {}), ...added[field] };
     // Владение проверено выше (RLS); пишем админ-клиентом — в RLS нет update form_snapshot.
-    const { error } = await getAdminClient()
+    const { error } = await admin
       .from("generation_cards")
-      .update({ form_snapshot: { ...snap, banner_layers: next } })
+      .update({ form_snapshot: { ...now, banner_layers: out } })
       .eq("id", cardId)
       .eq("user_id", user.id);
     if (error) return Response.json({ error: error.message }, { status: 500 });

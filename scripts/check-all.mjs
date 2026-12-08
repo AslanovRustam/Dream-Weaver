@@ -21,6 +21,7 @@ const CHECKS = [
   { name: "Баннеры: тонкие форматы слоями", cmd: tsx("scripts/banner-layers-check.mts") },
   { name: "Баннеры: GIF из готового баннера", cmd: tsx("scripts/banner-gif-check.mts") },
   { name: "Обещания только из ТЗ", cmd: tsx("scripts/offer-truth-check.mts") },
+  { name: "Ресайзы: проверка по ТЗ", cmd: tsx("scripts/resize-check-check.mts") },
   { name: "Палитра по картинке", cmd: tsx("scripts/palette-check.mts") },
   { name: "Запасная генерация (Grok)", cmd: tsx("scripts/grok-check.mts") },
   { name: "Плейблы: сцены × сети × языки", cmd: tsx("scripts/scene-export-check.mts") },

@@ -8,7 +8,7 @@
 //    итог проверки, правки словами, «дальше по этому ТЗ».
 // Оркестровка — в ImageGenApp.
 import { tzFacts } from "@/lib/offerTruth";
-import { Check, Loader2 } from "lucide-react";
+import { AlertTriangle, Check, Loader2 } from "lucide-react";
 
 import { AutoSteps } from "@/components/simple/AutoSteps";
 import { CheckOutcome } from "@/components/simple/CheckOutcome";
@@ -124,6 +124,7 @@ export function SimpleBannerStatus({
   from,
   image,
   editCost,
+  resizeReport = [],
   onGateRun,
   onGateEdit,
   onResume,
@@ -139,6 +140,8 @@ export function SimpleBannerStatus({
   /** Текущий мастер — для «дальше по этому ТЗ». */
   image: string | null;
   editCost: number;
+  /** Проверка ресайзов по ТЗ: размер, замечания (пусто — по ТЗ), идёт ли проверка. */
+  resizeReport?: { size: string; issues: string[]; checking: boolean }[];
   onGateRun: (clarifications: string) => void;
   onGateEdit: () => void;
   onResume: () => void;
@@ -159,7 +162,7 @@ export function SimpleBannerStatus({
       label: `${many ? `Генерирую баннер ${auto.bannerIndex + 1} из ${job!.banners.length}` : "Генерирую баннер"}${auto.twoVariants && auto.variant ? ` · вариант ${auto.variant === "A" ? "А" : "Б"}` : ""}`,
     },
     { id: "checking", label: auto.phase === "fixing" ? "Исправляю то, что не прошло проверку" : "Проверяю баннер по требованиям ТЗ" },
-    ...(auto.wantResizes ? [{ id: "resizing", label: "Запускаю ресайзы под площадки" }] : []),
+    ...(auto.wantResizes ? [{ id: "resizing", label: "Делаю ресайзы под площадки и сверяю их с ТЗ" }] : []),
   ];
   const current =
     auto.phase === "done"
@@ -220,6 +223,8 @@ export function SimpleBannerStatus({
           onAccept={onOutcomeAccept}
         />
       ) : null}
+
+      {resizeReport.length ? <ResizeReport rows={resizeReport} /> : null}
 
       {auto.phase === "done" && job && auto.input ? (
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-background/40 p-3">
@@ -314,6 +319,34 @@ export function SimpleBannerStatus({
             </div>
           ) : null}
         </TzJobCard>
+      ) : null}
+    </div>
+  );
+}
+
+/** Итог проверки ресайзов: сколько по ТЗ и что не так с остальными (переделать — в меню плитки). */
+function ResizeReport({ rows }: { rows: { size: string; issues: string[]; checking: boolean }[] }) {
+  const bad = rows.filter((r) => !r.checking && r.issues.length);
+  const checking = rows.filter((r) => r.checking).length;
+  const ok = rows.length - bad.length - checking;
+  return (
+    <div className={`flex flex-col gap-1.5 rounded-xl border p-3 text-xs ${bad.length ? "border-amber-400/40 bg-amber-400/5" : "border-border bg-background/40"}`}>
+      <div className="flex items-center gap-1.5 font-medium">
+        {bad.length ? <AlertTriangle className="h-3.5 w-3.5 text-amber-400" /> : <Check className="h-3.5 w-3.5 text-accent-green" />}
+        Ресайзы по ТЗ: {ok} из {rows.length}
+        {checking ? <span className="font-normal text-muted-foreground"> · проверяю {checking}…</span> : null}
+      </div>
+      {bad.length ? (
+        <>
+          <ul className="list-disc pl-5">
+            {bad.map((r) => (
+              <li key={r.size}>
+                <span className="font-mono">{r.size}</span> — {r.issues.join("; ")}
+              </li>
+            ))}
+          </ul>
+          <div className="text-muted-foreground">Переделать размер — «⋯ → Перегенерировать» у плитки; новый вариант проверю сам.</div>
+        </>
       ) : null}
     </div>
   );

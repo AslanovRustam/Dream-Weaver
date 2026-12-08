@@ -97,6 +97,24 @@ function CardTz({ tz }: { tz?: SavedTz }) {
           })}
         </ul>
       ) : null}
+      {tz.resizes?.length ? (
+        <div className="mt-3 text-xs">
+          <div className="text-muted-foreground">
+            Ресайзы по ТЗ: {tz.resizes.filter((r) => !r.issues.length).length} из {tz.resizes.length}
+          </div>
+          <ul className="mt-1 flex flex-col gap-1">
+            {tz.resizes.map((r) => (
+              <li key={r.size} className="flex items-start gap-1.5">
+                <span className={r.issues.length ? "text-destructive" : "text-accent-green"}>{r.issues.length ? "✗" : "✓"}</span>
+                <span>
+                  <span className="font-mono">{r.size}</span>
+                  {r.issues.length ? <span className="text-destructive"> — {r.issues.join("; ")}</span> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {tz.job.assumptions.length ? (
         <p className="mt-2 text-xs text-muted-foreground">Решено без ТЗ: {tz.job.assumptions.join("; ")}</p>
       ) : null}

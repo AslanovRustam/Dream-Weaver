@@ -1,6 +1,7 @@
 // POST /api/tz/check — проверка готового креатива по списку требований ТЗ.
-// Body: { image: data URL | https, requirements: [{id, text, exact?}], facts?: string }
-// Response: { results: [{id, ok, note}], faceCovered: boolean, extra: string[] }
+// Body: { image: data URL | https, requirements: [{id, text, exact?}], facts?: string, size?: {w, h} }
+// Response: { results: [{id, ok, note}], faceCovered: boolean, extra: string[], cutOff?: boolean }
+// size — это ресайз мастера: модель ещё смотрит, не обрезаны ли надписи краем (cutOff).
 // extra — обещания с картинки (числа, условия), которых нет в ТЗ (facts): lib/offerTruth.
 // Модель смотрит на картинку и по каждому пункту отвечает «выполнено / нет» с
 // причиной; тексты сверяются с точной строкой. Кредиты не списываются.
@@ -10,22 +11,13 @@ import { safeFetchImage } from "@/lib/safe-fetch";
 import { extractUsage, recordUsage } from "@/lib/usage";
 import { llmJson } from "@/lib/llm";
 import { extraClaims, seenExactly } from "@/lib/offerTruth";
+import { tzCheckSystem } from "@/lib/tz/checkPrompt";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 /** Модель проверки: gpt-5.4-mini или claude-haiku-5-5 (провайдер — по названию, lib/llm). */
 const MODEL = process.env.TZ_CHECK_MODEL || "gpt-5.4-mini";
-
-const SYSTEM = [
-  "You are a strict QA reviewer of advertising creatives. You get ONE finished banner image and a checklist of client requirements.",
-  "For EACH requirement decide ok true/false by looking at the image. For a requirement with an exact text: ok only if that text is clearly visible on the banner and spelled correctly (case differences are fine; missing, extra or wrong letters or numbers are NOT).",
-  "Requirements that cannot be judged from one image (resizes, other formats, delivery) → ok true with note «не проверяется по картинке».",
-  "Also report faceCovered: true if any text, button or badge overlaps a character's face.",
-  "texts: every line of advertising lettering on the banner exactly as drawn, one string per line or block, small print included (not text printed on props, reels, cards or clothes).",
-  "note: a short Russian reason (what is wrong, or what you saw).",
-  'Return STRICT JSON {"results":[{"id":string,"ok":boolean,"note":string}],"faceCovered":boolean,"texts":string[]}.',
-].join("\n");
 
 export async function POST(request: Request) {
   let user: Awaited<ReturnType<typeof requireUser>>;
@@ -38,7 +30,7 @@ export async function POST(request: Request) {
   if (rl) return rl;
   const big = rejectLargeBody(request, 14 * 1024 * 1024);
   if (big) return big;
-  let body: { image?: string; requirements?: unknown; facts?: unknown };
+  let body: { image?: string; requirements?: unknown; facts?: unknown; size?: { w?: unknown; h?: unknown } };
   try {
     body = await request.json();
   } catch {
@@ -64,17 +56,21 @@ export async function POST(request: Request) {
       id: String(r.id).slice(0, 8),
       text: String(r.text).slice(0, 240),
       exact: typeof r.exact === "string" ? r.exact.slice(0, 160) : undefined,
+      alt: typeof r.alt === "string" ? r.alt.slice(0, 160) : undefined,
     }));
   const facts = typeof body.facts === "string" ? body.facts.slice(0, 8000) : "";
+  const sw = Number(body.size?.w);
+  const sh = Number(body.size?.h);
+  const size = sw > 0 && sh > 0 && sw <= 4096 && sh <= 4096 ? { w: Math.round(sw), h: Math.round(sh) } : null;
   if (!reqs.length && !facts) return Response.json({ results: [], faceCovered: false, extra: [] });
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) return Response.json({ error: "OPENAI_API_KEY not configured" }, { status: 500 });
   try {
     const r = await llmJson({
       model: MODEL,
-      system: SYSTEM,
+      system: tzCheckSystem(size),
       parts: [
-        { type: "text", text: "CHECKLIST:\n" + reqs.map((q) => `${q.id}: ${q.text}${q.exact ? ` [exact text: «${q.exact}»]` : ""}`).join("\n") },
+        { type: "text", text: "CHECKLIST:\n" + reqs.map((q) => `${q.id}: ${q.text}${q.exact ? ` [exact text: «${q.exact}»${q.alt ? `; on this small size the shortened «${q.alt}» is also fine` : ""}]` : ""}`).join("\n") },
         { type: "image", url: image, detail: "high" },
       ],
       effort: "low",
@@ -86,6 +82,7 @@ export async function POST(request: Request) {
       results?: { id?: unknown; ok?: unknown; note?: unknown }[];
       faceCovered?: unknown;
       texts?: unknown;
+      cutOff?: unknown;
     };
     const known = new Set(reqs.map((r) => r.id));
     const results = (j.results ?? [])
@@ -96,12 +93,18 @@ export async function POST(request: Request) {
     // стоит пользователю перегенерации («Фріспіни» крупно на баннере, а пункт не прошёл).
     for (const r of results) {
       const q = reqs.find((x) => x.id === r.id);
-      if (!r.ok && q?.exact && seenExactly(q.exact, texts)) {
+      const seen = q?.exact && seenExactly(q.exact, texts) ? q.exact : q?.alt && seenExactly(q.alt, texts) ? q.alt : "";
+      if (!r.ok && seen) {
         r.ok = true;
-        r.note = `Текст «${q.exact}» на баннере есть.`;
+        r.note = `Текст «${seen}» на баннере есть.`;
       }
     }
-    return Response.json({ results, faceCovered: j.faceCovered === true, extra: extraClaims(texts, facts).slice(0, 6) });
+    return Response.json({
+      results,
+      faceCovered: j.faceCovered === true,
+      extra: extraClaims(texts, facts).slice(0, 6),
+      ...(size ? { cutOff: j.cutOff === true } : {}),
+    });
   } catch {
     return Response.json({ error: "Проверка недоступна" }, { status: 502 });
   }

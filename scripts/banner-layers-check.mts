@@ -300,6 +300,22 @@ ok(compactOffer("Фрибет 5 000 ₽") === "FB 5K ₽", `compactOffer фри�
   }
 }
 
+// Оффер дословно, пока он влезает читаемо: «300 000 ₸ + 100 фриспинов» на 1200×628 не
+// сжимается в «300K ₸ + 100 FS» ради крупных букв (проверка ресайзов по ТЗ это ловит).
+{
+  const texts = { headline: "Звёздная неделя", offer: "150% на первый депозит до 300 000 ₸ + 100 фриспинов", cta: "Играть", brand: "Vulkan Star", note: "18+ | Играйте ответственно" };
+  for (const [w, h] of [[1200, 628], [1080, 1080], [300, 250], [1080, 1920], [970, 250]]) {
+    const ops = layoutBanner(w, h, gifKind(w, h), { texts, accent: "#f5b324", logo: { w: 400, h: 100 }, ctaArt: { w: 460, h: 130 } }, measure);
+    const all = ops.filter((o): o is Extract<Op, { kind: "text" }> => o.kind === "text").map((o) => o.text).join(" ").toUpperCase();
+    ok(/300\s000/.test(all) && /ФРИСПИНОВ/.test(all), `KZ ${w}×${h}: оффер сжат, хотя место есть — ${all}`);
+  }
+  for (const [w, h] of [[320, 50], [728, 90]]) {
+    const ops = layoutBanner(w, h, gifKind(w, h), { texts, accent: "#f5b324", logo: { w: 400, h: 100 }, ctaArt: { w: 460, h: 130 } }, measure);
+    const all = ops.filter((o): o is Extract<Op, { kind: "text" }> => o.kind === "text").map((o) => o.text).join(" ").toUpperCase();
+    ok(/150%/.test(all) && /(300\s000|300K)/.test(all) && /(ФРИСПИНОВ|FS)/.test(all), `KZ ${w}×${h}: оффер неполный — ${all}`);
+  }
+}
+
 if (fails.length) {
   console.log(fails.map((f) => "✗ " + f).join("\n"));
   console.log(`\n${fails.length} проблем, ${pass} проверок прошли`);
