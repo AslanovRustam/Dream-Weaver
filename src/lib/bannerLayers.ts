@@ -153,7 +153,7 @@ export type TextOp = {
 };
 export type Op =
   | { kind: "plate"; mode: "strip-left" | "cover"; box: Box; shift?: { x: number; y: number } }
-  | { kind: "shade"; dir: "right" | "top" | "left" | "bottom"; box: Box }
+  | { kind: "shade"; dir: "right" | "top" | "left" | "bottom" | "full"; box: Box }
   | { kind: "logo"; box: Box }
   | { kind: "hero"; box: Box }
   | { kind: "decor"; name: DecorName; box: Box; flip?: boolean }
@@ -230,12 +230,62 @@ export function layoutBanner(
       })),
     ];
   if (o.split && kind !== "strip" && kind !== "tower") return layoutSplit(w, h, o, m);
-  if (kind !== "strip" && Math.min(w, h) <= 100 && !o.logoHero) return layoutTinyColumn(w, h, kind, o, m);
+  if (kind === "square" && w < 250 && h < 250 && o.texts.offer.trim() && !o.logoHero && !o.hero && !faceUnion(o.plateFaces)) return layoutTextOnly(w, h, o, m);
+  if (kind !== "strip" && Math.min(w, h) <= 250 && !o.logoHero) return layoutTinyColumn(w, h, kind, o, m);
   return kind === "strip" ? layoutStrip(w, h, o, m) : layoutColumn(w, h, kind, o, m);
 }
 
 /**
- * Крошечная колонка (160×90): всё сразу не влезает, и афиша теряла оффер, оставляя заголовок.
+ * Совсем мелкий квадрат (125×125): персонаж в таком размере не читается и мешает тексту —
+ * главное донести оффер (правило пользователя). Фон подложки затемнён, сверху вниз по центру
+ * одна группа: оффер (число, строки) и кнопка; лого, заголовок и 18+ не влезают читаемо.
+ */
+function layoutTextOnly(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
+  const ops: Op[] = [
+    { kind: "plate", mode: "cover", box: { x: 0, y: 0, w, h } },
+    { kind: "shade", dir: "full", box: { x: 0, y: 0, w, h } },
+  ];
+  const pad = Math.max(5, Math.round(w * 0.07));
+  const G = Math.round(pad * 0.8);
+  const colW = w - pad * 2;
+  const cx = w / 2;
+  const ctaAny = !!o.ctaArt || !!o.texts.cta.trim();
+  const bTry = ctaAny ? buttonOps(o, m, colW * 0.8, h * 0.2, () => ({ x: 0, y: 0 })) : null;
+  const bh = bTry?.box?.h ?? 0;
+  // Лого и 18+ — только где читаемы (от 150 px): сверху знак, под кнопкой дисклеймер.
+  const roomy = w >= 150;
+  let lw = 0, lh = 0;
+  if (roomy && o.logo) {
+    const k = Math.min((colW * 0.6) / o.logo.w, (h * 0.1) / o.logo.h);
+    [lw, lh] = [Math.round(o.logo.w * k), Math.round(o.logo.h * k)];
+  }
+  const note = roomy ? (o.texts.note ?? "").trim() : "";
+  const noteFont = (sz: number) => font(700, sz, BODY_FONT);
+  const nSize = note ? Math.min(h * 0.045, fontSizer(m, noteFont)(note, colW)) : 0;
+  const nH = nSize >= 7 ? Math.round(nSize * 1.2 + G * 0.5) : 0;
+  const others = (lh ? lh + G : 0) + (bh ? bh + G : 0) + nH;
+  const p = poster(m, headFont, { headline: "", offer: o.texts.offer, note: "" }, colW, h - pad * 2 - others, 7, true);
+  let y = Math.round((h - (p?.height ?? 0) - others) / 2);
+  if (lh) {
+    ops.push({ kind: "logo", box: { x: Math.round(cx - lw / 2), y, w: lw, h: lh } });
+    y += lh + G;
+  }
+  for (const r of p?.rows ?? []) {
+    y += r.gap;
+    ops.push(rowOp(r, cx, y, "center", colW, o));
+    y += r.size * LINE;
+  }
+  if (ctaAny) {
+    const by = Math.round(y + G);
+    ops.push(...buttonOps(o, m, colW * 0.8, h * 0.2, (bw) => ({ x: Math.round(cx - bw / 2), y: by })).ops);
+    y = by + bh;
+  }
+  if (nH) ops.push({ kind: "text", text: note, x: cx, y: y + G * 0.5 + nSize * 0.62, size: nSize, font: noteFont(nSize), color: "#ffffffd9", align: "center", maxW: colW, noArt: true });
+  return ops;
+}
+
+/**
+ * Мелкая колонка (160×90, 125×125, 180×150): всё сразу не влезает, и афиша теряла оффер, оставляя заголовок.
  * Как у мелких полос: оффер главный — убираем по очереди заголовок, дисклеймер, лого, кнопку,
  * пока оффер не встанет целиком и читаемо; иначе — вариант с самым крупным текстом.
  */
@@ -259,7 +309,8 @@ function layoutTinyColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m
     if (px >= 8) return ops;
     if (!best || px > best.px) best = { ops, px };
   }
-  return best?.ops ?? layoutColumn(w, h, kind, o, m);
+  // Целиком не встал ни в одном варианте (125×125) — последний: в нём у оффера больше всего места.
+  return best?.ops ?? layoutColumn(w, h, kind, steps[steps.length - 1], m);
 }
 
 // Как у мастера: подложка — его же чистая копия во весь кадр. Места надписей — из разметки
@@ -1114,9 +1165,15 @@ function faceUnion(list: Box01[] | undefined): Box01 | null {
 // Лицо (или макушка персонажа) задаёт границу: текст — до него, подложка при нужде сдвигается.
 function layoutColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m: Measure): Op[] {
   const P = o.plateSize ?? PLATES[kind];
-  const land = kind === "landscape" || (kind === "square" && (!!o.hero || P.w / P.h > 1.2));
+  // Мелкий квадрат (180×150, 200×200): колонка в полширины — узкая, оффер мельчит и жмётся
+  // к персонажу; как на портретах — текст сверху во всю ширину, персонаж под ним.
+  const land = kind === "landscape" || (kind === "square" && (w >= 250 || !!o.hero || !!faceUnion(o.plateFaces)) && (!!o.hero || P.w / P.h > 1.2));
   const pad = kind === "tower" ? Math.round(w * 0.08) : Math.round(Math.min(w, h) * 0.06);
-  const colW = land ? Math.round(w * (kind === "square" ? 0.5 : 0.52)) - pad : w - pad * 2;
+  // Без слоя персонажа и без его лица на подложке (квадраты, 4:3) персонаж с барабаном и
+  // монетами начинается почти с середины: колонка в половину ширины заезжала на него
+  // длинной строкой («+100 фриспинов»). Там колонка уже; на широких (750×300) места хватает.
+  const blind = land && !o.hero && !faceUnion(o.plateFaces) && w / h < 2;
+  const colW = land ? Math.round(w * (blind ? 0.45 : kind === "square" ? 0.5 : 0.52)) - pad : w - pad * 2;
   const cx = pad + colW / 2;
 
   // Дисклеймер (18+) у вертикальных — под кнопкой (правило пользователя): кнопка поднимается
@@ -2029,6 +2086,12 @@ export async function prepareBanner(
         else drawCover(g, plate, op.box, 0.5);
       } else if (op.kind === "shade") {
         const b = op.box;
+        if (op.dir === "full") {
+          // Ровное затемнение: фон остаётся фоном, а текст на нём читается.
+          g.fillStyle = "rgba(11,8,21,.8)";
+          g.fillRect(b.x, b.y, b.w, b.h);
+          continue;
+        }
         const gr =
           op.dir === "right"
             ? g.createLinearGradient(b.x, 0, b.x + Math.min(b.w, h * 2.2), 0)

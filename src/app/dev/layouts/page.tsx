@@ -69,7 +69,7 @@ export default function Page() {
         ? (await apiJson<{ layers: SavedLayers }>(`/api/history/${card}/layers`)).layers
         : ((await fetch(`/_dev_comp/${q.get("f") ?? "live1"}.json?t=${Date.now()}`).then((r) => r.json())) as SavedLayers);
       const faces = s.texts?.plateHeads;
-      setLog(`подложки: ${Object.keys(s.plates ?? {}).join(", ") || "нет"}; лист надписей: ${s.art?.length ?? 0}`);
+      setLog(`подложки: ${Object.keys(s.plates ?? {}).join(", ") || "нет"}; лист надписей: ${s.art?.length ?? 0}; лица: ${JSON.stringify(faces ?? null)}`);
       // ?art=1 — лист слов-картинок карточки (рамки и подписи), чтобы видеть их поля.
       if (q.get("art") && s.art?.length) {
         const url = await sheet(s.art.map((p) => ({ src: p.src, w: p.w, h: p.h, label: `${p.text} ${p.w}×${p.h} ${p.role ?? ""}` })));
