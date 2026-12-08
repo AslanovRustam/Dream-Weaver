@@ -31,10 +31,13 @@ eq("tiny 728x90", isTinySize({ w: 728, h: 90 }), true);
 
 const ids = (r: TzRequirement[]) => r.map((x) => x.id);
 eq("big: всё критичное, без визуала и форматов", ids(resizeRequirements(reqs, banner, { w: 1080, h: 1920 })), ["r1", "r2", "r3", "r4", "r7"]);
-eq("tiny: без заголовка и подзаголовка", ids(resizeRequirements(reqs, banner, { w: 320, h: 50 })), ["r2", "r3", "r4"]);
+eq("tiny: без заголовка и подзаголовка", ids(resizeRequirements(reqs, banner, { w: 728, h: 90 })), ["r2", "r3", "r4"]);
+// Мелкая полоса ради читаемого оффера убирает дисклеймер, лого и кнопку — требуем только оффер.
+eq("micro 320×50: только оффер", ids(resizeRequirements(reqs, banner, { w: 320, h: 50 })), ["r2"]);
+eq("micro 468×60: только оффер", ids(resizeRequirements(reqs, banner, { w: 468, h: 60 })), ["r2"]);
 eq("tiny: регистр и знаки не мешают", ids(resizeRequirements(reqs, { ...banner, headline: "BET ON THE FINAL" }, { w: 300, h: 250 })), ["r2", "r3", "r4"]);
 eq("tiny: заголовок = кнопка — остаётся", ids(resizeRequirements(reqs, { ...banner, cta: "Bet on the final!" }, { w: 300, h: 250 })), ["r1", "r2", "r3", "r4"]);
-eq("без баннера — всё критичное", ids(resizeRequirements(reqs, undefined, { w: 320, h: 50 })), ["r1", "r2", "r3", "r4", "r7"]);
+eq("без баннера — всё критичное", ids(resizeRequirements(reqs, undefined, { w: 300, h: 250 })), ["r1", "r2", "r3", "r4", "r7"]);
 const kz: TzRequirement[] = [{ id: "o", text: "Оффер", kind: "offer", exact: "150% на первый депозит до 300 000 ₸ + 100 фриспинов" }];
 eq("мелкий: сжатый оффер допустим", resizeRequirements(kz, undefined, { w: 320, h: 50 })[0].alt, "150% на первый депозит до 300K ₸ + 100 FS");
 eq("крупный: только дословно", resizeRequirements(kz, undefined, { w: 1200, h: 628 })[0].alt, undefined);
