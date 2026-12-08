@@ -11,6 +11,7 @@ import { BANNER_SIZE_GROUPS } from "../src/lib/bannerSizes";
 import { softenHeroCuts } from "../src/lib/heroEdge";
 import { bandsFromAlpha, dropCrumbs, sameWord, sheetTokens } from "../src/lib/textArt";
 import { cleanTexts, offerRows, PLATES, plateForm, wrapUnits, compactOffer, gifKind, layerKind, layoutBanner, bannerSlides, type BannerTexts, type Box, type Measure, type Op } from "../src/lib/bannerLayers";
+import { isMicroStrip } from "../src/lib/bannerPoster";
 
 // Оценка ширины: Unbounded 900 широкий (~0.78 em на знак в верхнем регистре), Manrope 800 — ~0.6 em.
 const measure: Measure = (t, f) => {
@@ -53,7 +54,7 @@ for (const s of [...sizes, ...gifSizes]) {
       const ops = layoutBanner(s.w, s.h, kind, { texts, accent: "#f5b324", logo, ctaArt }, measure);
       const btn = ops.find((o) => o.kind === "button") as Extract<Op, { kind: "button" }> | undefined;
       const txt = ops.filter((o): o is Extract<Op, { kind: "text" }> => o.kind === "text");
-      ok(!!btn, `${name}: нет кнопки`);
+      ok(!!btn || isMicroStrip(s), `${name}: нет кнопки`);
       for (const o of ops) if (o.kind !== "text" && o.kind !== "shade") ok(inside(o.box, s.w, s.h), `${name}: ${o.kind} за краем`);
       for (const t of txt) {
         ok(inside(textBox(t), s.w, s.h), `${name}: текст «${t.text}» за краем`);
@@ -89,8 +90,10 @@ for (const s of [...sizes, ...gifSizes]) {
       // Крупный персонаж может уйти за край плечом или низом — но не лицом (верх рамки).
       const face = { x: hb.x + hb.w * 0.25, y: hb.y, w: hb.w * 0.45, h: hb.h * 0.4 };
       ok(inside(kind === "strip" ? hb : face, s.w, s.h), `${name}: персонаж за краем`);
-      const bb = ops.find((o) => o.kind === "button") as Extract<Op, { kind: "button" }>;
-      ok(!overlap(bb.box, face), `${name}: кнопка на лице`);
+      // Мелкая полоса может убрать кнопку ради читаемого оффера.
+      const bb = ops.find((o) => o.kind === "button") as Extract<Op, { kind: "button" }> | undefined;
+      ok(!!bb || isMicroStrip(s), `${name}: нет кнопки`);
+      if (bb) ok(!overlap(bb.box, face), `${name}: кнопка на лице`);
       ok(hb.h >= s.h * (kind === "strip" ? 0.55 : 0.28) || hb.w >= s.w * 0.28, `${name}: персонаж мелкий ${hb.w}×${hb.h}`);
       const txt = ops.filter((o): o is Extract<Op, { kind: "text" }> => o.kind === "text" && !o.noArt);
       ok(txt.length > 0, `${name}: нет текста`);
@@ -129,7 +132,8 @@ for (const s of [...sizes, ...gifSizes]) {
         const rest = Math.max(0, ...txt.filter((t) => t.color !== "#f5b324").map((t) => t.size));
         ok(num >= rest, `${name}: оффер ${num} мельче заголовка ${rest}`);
         ok(txt.every((t) => !/^[€$£₽+]$/.test(t.text.trim())), `${name}: одинокий знак строкой`);
-        ok(btn.box.w * btn.box.h <= s.w * s.h * 0.16, `${name}: кнопка огромная ${btn.box.w}×${btn.box.h}`);
+        ok(!!btn || isMicroStrip(s), `${name}: нет кнопки`);
+        if (btn) ok(btn.box.w * btn.box.h <= s.w * s.h * 0.16, `${name}: кнопка огромная ${btn.box.w}×${btn.box.h}`);
         if (kind !== "strip") {
           ok(btn.box.h <= s.h * 0.2, `${name}: кнопка высокая ${btn.box.h}`);
           ok(num >= Math.min(btn.box.h * 0.5, s.h * 0.05), `${name}: оффер ${num} рядом с кнопкой ${btn.box.h}`);
@@ -183,7 +187,7 @@ for (const s of [...sizes, ...gifSizes]) {
         const btn = ops.find((o) => o.kind === "button") as Extract<Op, { kind: "button" }> | undefined;
         const txt = ops.filter((o): o is Extract<Op, { kind: "text" }> => o.kind === "text" && !o.noArt);
         const logo = ops.find((o) => o.kind === "logo") as Extract<Op, { kind: "logo" }> | undefined;
-        ok(!!btn, `${name}: нет кнопки`);
+        ok(!!btn || isMicroStrip(s), `${name}: нет кнопки`);
         if (sl.name === "brand") {
           ok(!!logo && inside(logo.box, s.w, s.h), `${name}: нет лого или за краем`);
           ok(!!logo && (!btn || !overlap(logo.box, btn.box)), `${name}: лого на кнопке`);
@@ -276,6 +280,7 @@ ok(compactOffer("Фрибет 5 000 ₽") === "FB 5K ₽", `compactOffer фри�
   for (const [w, h] of [[728, 90], [970, 90], [468, 60], [320, 50], [320, 100], [970, 250]]) {
     const ops = layoutBanner(w, h, layerKind(w, h) ?? "strip", { texts, accent: "#f5b324", logo: { w: 400, h: 100 }, ctaArt: { w: 460, h: 130 } }, measure);
     const all = ops.map((o) => (o.kind === "text" ? o.text : "")).join(" ").toUpperCase();
+    if (isMicroStrip({ w, h })) { ok(/150%/.test(all) && /100/.test(all), `${w}×${h}: оффер неполный — ${all}`); continue; }
     ok(all.includes(note.toUpperCase()), `${w}×${h}: нет условий на полосе`);
     ok(/150%/.test(all) && /100/.test(all), `${w}×${h}: оффер неполный — ${all}`);
     const n = ops.find((o) => o.kind === "text" && o.text === note);
@@ -292,7 +297,7 @@ ok(compactOffer("Фрибет 5 000 ₽") === "FB 5K ₽", `compactOffer фри�
     const tx = ops.filter((o): o is Extract<Op, { kind: "text" }> => o.kind === "text");
     const all = tx.map((o) => o.text).join(" ").toUpperCase();
     ok(/100%/.test(all) && /WELCOME/.test(all), `EN ${w}×${h}: нет оффера — ${all}`);
-    ok(/T&CS/.test(all), `EN ${w}×${h}: нет условий — ${all}`);
+    ok(/T&CS/.test(all) || isMicroStrip({ w, h }), `EN ${w}×${h}: нет условий — ${all}`);
     ok(!/50 000/.test(all), `EN ${w}×${h}: тысячи переписаны — ${all}`);
     const word = tx.find((o) => /WELCOME/i.test(o.text));
     const note = tx.find((o) => /T&C/i.test(o.text));

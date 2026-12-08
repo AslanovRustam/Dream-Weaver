@@ -12,7 +12,7 @@
 
 import { drawLogo } from "./logoCanvas";
 import { logoTreat, type LogoTreat } from "./logoLayer";
-import { cleanTexts, compactOffer, fontSizer, LINE, mainPart, offerRows, poster, stripText, wrapUnits, type PosterRow } from "./bannerPoster";
+import { cleanTexts, compactOffer, fontSizer, isMicroStrip, LINE, mainPart, MICRO_READ_PX, offerRows, poster, stripText, wrapUnits, type PosterRow } from "./bannerPoster";
 import { softenHeroCuts, type HeroCuts } from "./heroEdge";
 import { artWords, dropCrumbs, type ArtPiece } from "./textArt";
 
@@ -659,11 +659,37 @@ function offerWhole(ops: Op[], offer: string): boolean {
  * бренд есть на остальных размерах. Надписи-картинки мастера (pieces) не трогаем.
  */
 function layoutStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
+  if (isMicroStrip({ w, h }) && !o.pieces && !o.logoHero) return layoutMicroStrip(w, h, o, m);
   const ops = layoutStripOnce(w, h, o, m);
   const offer = o.texts.offer.trim();
   if (!offer || !o.logo || o.logoHero || o.pieces || offerWhole(ops, offer)) return ops;
   const bare = layoutStripOnce(w, h, { ...o, logo: null }, m);
   return offerWhole(bare, offer) ? bare : ops;
+}
+
+/**
+ * Мелкая полоса: оффер должен читаться. Пробуем всё; не читается — без дисклеймера, потом
+ * ещё без лого, потом ещё без кнопки. Берём первый вариант с целым и читаемым оффером,
+ * иначе — с самым крупным текстом.
+ */
+function layoutMicroStrip(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
+  const offer = o.texts.offer.trim();
+  const steps: LayerOpts[] = [
+    o,
+    { ...o, texts: { ...o.texts, note: "" } },
+    { ...o, texts: { ...o.texts, note: "" }, logo: null },
+    { ...o, texts: { ...o.texts, note: "", cta: "" }, logo: null, ctaArt: null },
+  ];
+  let best: { ops: Op[]; px: number } | null = null;
+  for (const v of steps) {
+    const ops = layoutStripOnce(w, h, v, m);
+    const sizes = ops.flatMap((op) => (op.kind === "text" && !op.noArt ? [op.size] : []));
+    const px = sizes.length ? Math.min(...sizes) : 0;
+    if (offer && !offerWhole(ops, offer)) continue;
+    if (px >= MICRO_READ_PX) return ops;
+    if (!best || px > best.px) best = { ops, px };
+  }
+  return best?.ops ?? layoutStripOnce(w, h, o, m);
 }
 
 function layoutStripOnce(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
@@ -788,6 +814,111 @@ function layoutStripOnce(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
       const x = oneCol ? cx : cx - block / 2 + l.x;
       ops.push(rowOp({ ...l, gap: 0 }, x, top + l.y - (l.size * LINE) / 2, oneCol ? "center" : "left", oneCol ? x1 - x0 : x1 - x, o));
     });
+    return ops;
+  }
+
+  // Средняя полоса (728×90, 970×90, 320×100): справа группа «лого над кнопкой, условия под
+  // ней», оффер — по центру всей высоты. Строка условий во всю ширину снизу поднимала оффер
+  // к верхнему краю: снаружи сверху воздуха меньше, чем внутри до условий — против близости.
+  // Отступы: внутри группы (gapR) меньше полей по краю (edge), разрыв между группами — больше.
+  const ctaAny = !!o.ctaArt || !!o.texts.cta.trim();
+  if (h >= 80 && h < 160 && w >= 400 && ctaAny && !o.logoHero) {
+    const edge = Math.round(h * 0.1);
+    const gapR = Math.round(h * 0.05);
+    const colR = Math.round(w * (w < 400 ? 0.3 : 0.22));
+    const xr = w - pad;
+    const rx0 = xr - colR;
+    const rcx = xr - colR / 2;
+    let lw = 0, lh = 0;
+    if (o.logo) {
+      const k = Math.min((colR * 0.8) / o.logo.w, (h * 0.17) / o.logo.h);
+      [lw, lh] = [Math.round(o.logo.w * k), Math.round(o.logo.h * k)];
+    }
+    // Условия под кнопкой — если читаемы в ширину колонки, иначе — под оффером.
+    const probe = noteOp(rx0 - pad * 0.5, xr + pad * 0.5, h * 0.11, h);
+    const noteRight = !!probe && probe.size >= 7;
+    const noteH = noteRight ? Math.round(probe!.size * 1.15) : 0;
+    const room = h - edge * 2 - (lh ? lh + gapR : 0) - (noteH ? noteH + gapR : 0);
+    let btnY = 0, btnH = 0;
+    const b = buttonOps(o, m, colR, Math.min(room, h * (o.ctaArt ? 0.42 : 0.36)), (bw, bh) => {
+      btnH = bh;
+      const total = (lh ? lh + gapR : 0) + bh + (noteH ? noteH + gapR : 0);
+      btnY = Math.round((h - total) / 2 + (lh ? lh + gapR : 0));
+      return { x: Math.round(rcx - bw / 2), y: btnY };
+    });
+    ops.push(...b.ops);
+    if (lh) ops.push({ kind: "logo", box: { x: Math.round(rcx - lw / 2), y: btnY - gapR - lh, w: lw, h: lh } });
+    if (noteRight) {
+      const nt = noteOp(rx0 - pad * 0.5, xr + pad * 0.5, h * 0.11, btnY + btnH + gapR + noteH);
+      if (nt) ops.push(nt);
+    }
+    // Оффер — между героем и группой справа, по центру высоты.
+    // Поле от персонажа — как между группами: оффер не наезжает на героя.
+    const left = heroRight + Math.round(pad * 1.5);
+    const right = rx0 - pad * 1.5;
+    const colW = right - left;
+    if (colW < 30) return ops;
+    let tH = h;
+    if (!noteRight && note) {
+      const nt = noteOp(left, right, h * 0.11, h - edge * 0.6);
+      if (nt) {
+        ops.push(nt);
+        tH = Math.round(nt.y - nt.size * 0.62);
+      }
+    }
+    for (const l of stripText(m, headFont, o.texts, colW, tH)) {
+      const x = left + l.x;
+      ops.push({ kind: "text", text: l.text, x, y: l.y, size: l.size, font: headFont(l.size), color: l.accent || o.lineAccent ? o.accent : "#ffffff", align: "left", maxW: right - x });
+    }
+    return ops;
+  }
+
+  // Мелкая высокая полоса (320×100): в строку оффер зажат между героем и кнопкой и дробится
+  // в мелочь. Колонкой справа от героя: лого, оффер (крупное число, слова мельче), кнопка,
+  // дисклеймер — одной группой по центру высоты; не влезает читаемо — layoutMicroStrip
+  // убирает дисклеймер, лого, кнопку.
+  if (isMicroStrip({ w, h }) && h >= 90 && !o.logoHero) {
+    const edge = Math.round(h * 0.08);
+    const gapI = Math.round(h * 0.05);
+    const left = heroRight + Math.round(pad * 0.8);
+    const right = w - edge;
+    const colW = right - left;
+    const cx = (left + right) / 2;
+    let lw = 0, lh = 0;
+    if (o.logo) {
+      const k = Math.min((colW * 0.5) / o.logo.w, (h * 0.14) / o.logo.h);
+      [lw, lh] = [Math.round(o.logo.w * k), Math.round(o.logo.h * k)];
+    }
+    const probe = noteOp(left, right, h * 0.09, h);
+    const noteH = probe ? Math.round(probe.size * 1.15) : 0;
+    const ctaAny = !!o.ctaArt || !!o.texts.cta.trim();
+    // Кнопку меряем заранее (в стороне), чтобы знать её высоту для зоны оффера.
+    const bTry = ctaAny ? buttonOps(o, m, colW * 0.62, h * 0.24, () => ({ x: 0, y: 0 })) : null;
+    const bh = bTry?.box?.h ?? 0;
+    const others = (lh ? lh + gapI : 0) + (bh ? bh + gapI : 0) + (noteH ? noteH + gapI * 0.6 : 0);
+    // Заголовок на 320×100 — лишний, если есть оффер (кадр GIF только с заголовком — оставляем).
+    const p = poster(m, headFont, { ...o.texts, headline: o.texts.offer.trim() ? "" : o.texts.headline, note: "" }, colW, h - edge * 2 - others, 7, true);
+    const total = others + (p?.height ?? 0);
+    let y = Math.round((h - total) / 2);
+    if (lh) {
+      ops.push({ kind: "logo", box: { x: Math.round(cx - lw / 2), y, w: lw, h: lh } });
+      y += lh + gapI;
+    }
+    for (const r of p?.rows ?? []) {
+      y += r.gap;
+      ops.push(rowOp(r, cx, y, "center", colW, o));
+      y += r.size * LINE;
+    }
+    if (ctaAny) {
+      const by = Math.round(y + gapI);
+      const b = buttonOps(o, m, colW * 0.62, h * 0.24, (bw2) => ({ x: Math.round(cx - bw2 / 2), y: by }));
+      ops.push(...b.ops);
+      y = by + (b.box?.h ?? 0);
+    }
+    if (probe) {
+      const nt = noteOp(left, right, h * 0.09, y + gapI * 0.6 + noteH);
+      if (nt) ops.push(nt);
+    }
     return ops;
   }
 

@@ -4,7 +4,7 @@
 // На мелких размерах (меньшая сторона < 400 px) заголовок и подзаголовок можно
 // опустить — так делает и генерация (TINY-TARGET), и раскладка слоями; оффер,
 // кнопку и юр. строку — нельзя.
-import { compactOffer } from "@/lib/bannerPoster";
+import { compactOffer, isMicroStrip } from "@/lib/bannerPoster";
 import type { TzBanner, TzRequirement } from "./understand";
 
 /** Тот же порог, что TINY-TARGET в /api/generate-image. */
@@ -26,6 +26,9 @@ export function resizeRequirements(reqs: TzRequirement[], banner: Pick<TzBanner,
     const alt = r.exact && /\d/.test(r.exact) ? compactOffer(r.exact) : "";
     return alt && alt !== r.exact ? { ...r, alt } : r;
   });
+  // Мелкая полоса ради читаемого оффера может убрать дисклеймер, лого и кнопку —
+  // требуем только оффер.
+  if (isMicroStrip(size)) return withAlt.filter((r) => r.kind === "offer" || (!!r.exact && /\d/.test(r.exact)));
   if (!banner) return withAlt;
   const optional = [banner.headline, banner.sub].map((t) => norm(t ?? "")).filter(Boolean);
   const cta = norm(banner.cta ?? "");

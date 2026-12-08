@@ -81,6 +81,14 @@ export function offerRows(offer: string): { text: string; rel: number; accent: b
   return rows;
 }
 
+/**
+ * Мелкая полоса (468×60, 320×100, 320×50): главное — читаемый оффер. Не влезает читаемо —
+ * убираем по очереди дисклеймер, лого, кнопку (правило пользователя, 08.12.2026).
+ */
+export const isMicroStrip = (s: { w: number; h: number }) => s.h <= 100 && s.w <= 468 && s.w / s.h >= 3;
+/** Читаемый кегль оффера на мелкой полосе, px. */
+export const MICRO_READ_PX = 10;
+
 /** Главная часть оффера — до первого «+ / и»: «+200% до 50K ₽». */
 export function mainPart(t: string): string {
   const c = compactOffer(t);
@@ -296,7 +304,7 @@ export function poster(
             const sizeAt = (k: number): Record<Cls, number> => {
               const num = Math.min(L.num, k);
               const head = Math.min(L.head, k * rel.head, hasNum ? num * 0.92 : Infinity);
-              const word = Math.min(L.word, k * rel.word, hasNum ? num * (splitLong ? 0.46 : 0.62) : Infinity);
+              const word = Math.min(L.word, k * rel.word, hasNum ? num * (splitLong && zoneH > 150 ? 0.46 : 0.62) : Infinity);
               const top = hasNum ? num : head;
               // Условия — мельче слов оффера: иначе «18+ | T&Cs» читается раньше «Welcome Bonus».
               const below = list.some((i) => i.cls === "word") ? word * 0.7 : Infinity;
