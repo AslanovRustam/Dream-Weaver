@@ -237,6 +237,8 @@ export function poster(
   minPx: number,
   /** Длинные (4+ слова) строки оффера — только в две строки: колонка рядом с кнопкой. */
   splitLong: boolean | number = false,
+  /** Потолок строк оффера к числу (доля); по умолчанию — по форме колонки. */
+  wordK?: number,
 ): { rows: PosterRow[]; height: number } | null {
   const fit = fontSizer(m, fontAt);
   const widthOf = (s: string) => m(s, fontAt(100));
@@ -308,7 +310,7 @@ export function poster(
             const sizeAt = (k: number): Record<Cls, number> => {
               const num = Math.min(L.num, k);
               const head = Math.min(L.head, k * rel.head, hasNum ? num * 0.92 : Infinity);
-              const word = Math.min(L.word, k * rel.word, hasNum ? num * (narrow ? 0.75 : splitLong && zoneH > 150 ? 0.46 : 0.62) : Infinity);
+              const word = Math.min(L.word, k * rel.word, hasNum ? num * (wordK ?? (narrow ? 0.75 : splitLong && zoneH > 150 ? 0.46 : 0.62)) : Infinity);
               const top = hasNum ? num : head;
               // Условия — мельче слов оффера: иначе «18+ | T&Cs» читается раньше «Welcome Bonus».
               const below = list.some((i) => i.cls === "word") ? word * 0.7 : Infinity;

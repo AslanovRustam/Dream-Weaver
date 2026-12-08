@@ -230,7 +230,36 @@ export function layoutBanner(
       })),
     ];
   if (o.split && kind !== "strip" && kind !== "tower") return layoutSplit(w, h, o, m);
+  if (kind !== "strip" && Math.min(w, h) <= 100 && !o.logoHero) return layoutTinyColumn(w, h, kind, o, m);
   return kind === "strip" ? layoutStrip(w, h, o, m) : layoutColumn(w, h, kind, o, m);
+}
+
+/**
+ * Крошечная колонка (160×90): всё сразу не влезает, и афиша теряла оффер, оставляя заголовок.
+ * Как у мелких полос: оффер главный — убираем по очереди заголовок, дисклеймер, лого, кнопку,
+ * пока оффер не встанет целиком и читаемо; иначе — вариант с самым крупным текстом.
+ */
+function layoutTinyColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m: Measure): Op[] {
+  const offer = o.texts.offer.trim();
+  if (!offer) return layoutColumn(w, h, kind, o, m);
+  const t = { ...o.texts, headline: "" };
+  const steps: LayerOpts[] = [
+    o,
+    { ...o, texts: t },
+    { ...o, texts: { ...t, note: "" } },
+    { ...o, texts: { ...t, note: "" }, logo: null },
+    { ...o, texts: { ...t, note: "", cta: "" }, logo: null, ctaArt: null },
+  ];
+  let best: { ops: Op[]; px: number } | null = null;
+  for (const v of steps) {
+    const ops = layoutColumn(w, h, kind, v, m);
+    if (!offerWhole(ops, offer)) continue;
+    const sizes = ops.flatMap((op) => (op.kind === "text" && !op.noArt ? [op.size] : []));
+    const px = sizes.length ? Math.min(...sizes) : 0;
+    if (px >= 8) return ops;
+    if (!best || px > best.px) best = { ops, px };
+  }
+  return best?.ops ?? layoutColumn(w, h, kind, o, m);
 }
 
 // Как у мастера: подложка — его же чистая копия во весь кадр. Места надписей — из разметки
@@ -591,7 +620,7 @@ function layoutSplit(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
 const headFont = (size: number) => font(900, size, HEAD_FONT);
 
 /** Строка афиши → надпись: y — верх строки. */
-const rowOp = (r: PosterRow, x: number, y: number, align: "left" | "center", maxW: number, o: LayerOpts): TextOp => ({
+const rowOp = (r: PosterRow, x: number, y: number, align: "left" | "center" | "right", maxW: number, o: LayerOpts): TextOp => ({
   kind: "text",
   text: r.text,
   x,
@@ -866,6 +895,21 @@ function layoutStripOnce(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
         tH = Math.round(nt.y - nt.size * 0.62);
       }
     }
+    // Узкая средняя полоса (400×100): в две строки оффер сжат («300K», «FS») и мелок —
+    // столбиком (число, строки оффера) он крупнее и целиком.
+    if (w < 500) {
+      const p = poster(m, headFont, { ...o.texts, headline: o.texts.offer.trim() ? "" : o.texts.headline, note: "" }, colW, tH - edge * 1.2, 7, true);
+      if (p && p.rows.length > 2) {
+        const ccx = (left + right) / 2;
+        let y = Math.round((tH - p.height) / 2);
+        for (const r of p.rows) {
+          y += r.gap;
+          ops.push(rowOp(r, ccx, y, "center", colW, o));
+          y += r.size * LINE;
+        }
+        return ops;
+      }
+    }
     for (const l of stripText(m, headFont, o.texts, colW, tH)) {
       const x = left + l.x;
       ops.push({ kind: "text", text: l.text, x, y: l.y, size: l.size, font: headFont(l.size), color: l.accent || o.lineAccent ? o.accent : "#ffffff", align: "left", maxW: right - x });
@@ -980,9 +1024,61 @@ function layoutStripOnce(w: number, h: number, o: LayerOpts, m: Measure): Op[] {
     // Условия уже строкой по низу — в афише второй раз не нужны.
     const p = poster(m, headFont, nt ? { ...o.texts, note: "" } : o.texts, colW, zone, 8);
     let y = textTop + (textTop ? 0 : pad) + (zone - (p?.height ?? 0)) / 2;
-    for (const r of p?.rows ?? []) {
+    // Без кнопки (234×60 после отсева) оффер — к правому краю и выровнен по нему: слева
+    // персонаж, справа пустое поле читалось как дыра.
+    const flush = !btn.box && !o.logo;
+    // Там же число — слева от строк на всю высоту текста: столбиком оффер занимал половину
+    // ширины, а между ним и персонажем оставалась пустота. Блок прижат к правому краю.
+    const rows = p?.rows ?? [];
+    if (flush && rows.length > 1 && /\d/.test(rows[0].text) && rows[0].size >= Math.max(...rows.map((r) => r.size))) {
+      const fit = fontSizer(m, headFont);
+      // Строки справа от числа — заново на 2–4 строки: какой разбивкой буквы крупнее.
+      const words = wrapUnits(rows.slice(1).map((r) => r.text).join(" ")).map((u) => u.join(" "));
+      const accentRest = rows.slice(1).some((r) => r.accent);
+      const splits = (n: number): string[][] => {
+        if (n === 1) return [[words.join(" ")]];
+        const out: string[][] = [];
+        const go = (i: number, left: number, acc: string[]) => {
+          if (left === 1) { if (i < words.length) out.push([...acc, words.slice(i).join(" ")]); return; }
+          for (let j = i + 1; j <= words.length - left + 1; j++) go(j, left - 1, [...acc, words.slice(i, j).join(" ")]);
+        };
+        go(0, n, []);
+        return out;
+      };
+      const ws = (l: string[]) => Math.max(...l.map((t) => m(t, headFont(100))));
+      const options = [2, 3, 4].filter((n) => n <= words.length).map((n) => splits(n).sort((a, b) => ws(a) - ws(b))[0]);
+      let rest: PosterRow[] = [];
+      const H = hh - pad * 1.2;
+      let pick: { ns: number; s: number; nw: number; gap: number } | null = null;
+      for (const lines of options)
+        for (let ns = H / LINE; ns >= H * 0.35; ns -= H * 0.03) {
+          const nw = m(rows[0].text, headFont(ns));
+          const gap = ns * 0.14;
+          const rw = colW - nw - gap;
+          if (rw < colW * 0.3) continue;
+          const sz = Math.min(H / (lines.length * LINE), ns * 0.42, ...lines.map((t) => fit(t, rw)));
+          if (sz < MICRO_READ_PX * 0.9) continue;
+          if (!pick || Math.sqrt(ns) * sz > Math.sqrt(pick.ns) * pick.s) {
+            pick = { ns, s: sz, nw, gap };
+            rest = lines.map((text) => ({ text, size: sz, accent: accentRest && /\d/.test(text), gap: 0 }));
+          }
+        }
+      if (pick) {
+        const rw = Math.max(...rest.map((r) => m(r.text, headFont(pick!.s))));
+        const x0 = right - rw - pick.gap - pick.nw;
+        const cy = hh / 2;
+        ops.push(rowOp({ ...rows[0], size: pick.ns, gap: 0 }, x0, cy - (pick.ns * LINE) / 2, "left", pick.nw + 2, o));
+        let ry = cy - (rest.length * pick.s * LINE) / 2;
+        for (const r of rest) {
+          ops.push(rowOp({ ...r, size: pick.s, gap: 0 }, right, ry, "right", rw + 2, o));
+          ry += pick.s * LINE;
+        }
+        return ops;
+      }
+    }
+    for (const r of rows) {
       y += r.gap;
-      ops.push(rowOp(r, left, y, "left", colW, o));
+      ops.push(rowOp(r, flush ? right : left, y, flush ? "right" : "left", colW, o));
       y += r.size * LINE;
     }
     return ops;
@@ -1096,6 +1192,16 @@ function layoutColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m: Me
         const dx = Math.round(Math.min(need, room, body * 0.95 - ox));
         if (dx > 0) plate.shift = { x: dx, y: 0 };
       }
+      // Баннер шире подложки (750×300 при 1200×628): cover режет верх и низ поровну, и голова
+      // персонажа уходит за край. Опускаем подложку, пока макушка не войдёт с полем; лица не
+      // знаем — показываем больше верха (персонаж обычно в верхней части кадра).
+      const s = Math.max(w / P.w, h / P.h);
+      const ph = P.h * s;
+      const oy = (h - ph) / 2;
+      if (oy < -1) {
+        const dy = f ? Math.min(-oy, Math.max(0, pad * 0.6 - (oy + f.y * ph))) : -oy * 0.6;
+        if (dy > 0) plate.shift = { x: plate.shift?.x ?? 0, y: Math.round(dy) };
+      }
     }
   } else {
     const zoneMax = top + (btnTop - top) * (kind === "tower" ? 0.52 : kind === "square" ? 0.56 : 0.5);
@@ -1172,7 +1278,9 @@ function layoutColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m: Me
     const noteFont = (sz: number) => font(700, sz, BODY_FONT);
     const nSize = note ? Math.max(8, Math.min(h * 0.032, fontSizer(m, noteFont)(note, colW))) : 0;
     const nH = note ? Math.round(nSize * 1.25 + G * 0.5) : 0;
-    const p = poster(m, headFont, { ...o.texts, note: "" }, colW, h - pad * 2 - lH - bH - nH, Math.max(8, Math.min(w, h) * 0.03));
+    // Низкая широкая горизонталь (750×300): длинная строка оффера во всю колонку мелкая и
+    // упирается в персонажа — бьём её на две, как на портретах.
+    const p = poster(m, headFont, { ...o.texts, note: "" }, colW, h - pad * 2 - lH - bH - nH, Math.max(8, Math.min(w, h) * 0.03), kind === "landscape" && w / h >= 2.2, kind === "landscape" && w / h >= 2.2 ? 0.36 : undefined);
     const total = lH + (p?.height ?? 0) + bH + nH;
     let y = Math.round((h - total) / 2);
     if (logoBox) {
@@ -1199,7 +1307,7 @@ function layoutColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m: Me
 
   // Самая мелкая строка — читаемая: доля меньшей стороны, но не меньше 8 px.
   // Узкая башня (120×600): оффер дробим на строки от двух слов — буквы крупнее.
-  const p = poster(m, headFont, vNote ? { ...o.texts, note: "" } : o.texts, colW, bottom - top, Math.max(8, Math.min(w, h) * 0.03), kind === "tower" && colW < 130 ? 2 : false);
+  const p = poster(m, headFont, vNote ? { ...o.texts, note: "" } : o.texts, colW, bottom - top, Math.max(8, Math.min(w, h) * 0.03), kind === "tower" ? (colW < 130 ? 2 : true) : kind === "portrait");
   let shiftBtn = 0;
   if (p) {
     // Лишнее место — воздухом между строками, а не дырой сверху и снизу.

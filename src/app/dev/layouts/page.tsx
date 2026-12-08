@@ -9,7 +9,7 @@ import { cleanTexts, gifKind, plateForm, prepareBanner, renderBanner, SLIDE_S, t
 import type { SavedLayers } from "@/lib/bannerLayersRun";
 
 const SIZES: [number, number][] = [
-  [728, 90], [970, 90], [468, 60], [320, 50], [320, 100], [970, 250],
+  [728, 90], [970, 90], [468, 60], [234, 60], [320, 50], [320, 100], [970, 250],
   [300, 250], [336, 280], [250, 250], [1080, 1080], [580, 400], [1200, 628], [1280, 720],
   [160, 600], [120, 600], [300, 600], [300, 1050], [240, 320], [240, 400], [320, 480], [1080, 1350], [1080, 1440], [1080, 1920],
 ];
@@ -92,7 +92,9 @@ export default function Page() {
           cta: art.find((p) => p.role === "button") ?? null,
         });
         const st = [], gif = [], sl = [];
-        for (const [w, h] of SIZES) {
+        // ?sizes=160x90,300x50 — только эти размеры (смотреть группу, не весь лист).
+        const pick = q.get("sizes")?.split(",").map((x) => x.split("x").map(Number) as [number, number]);
+        for (const [w, h] of pick ?? SIZES) {
           const kind = gifKind(w, h);
           const label = `${w}×${h} ${kind}`;
           // Подложки нет (карточка не делала эту форму) — размер пропускаем.
