@@ -92,6 +92,8 @@ type Props = {
   leadingButton?: ReactNode;
   /** layers — все ресайзы собираются слоями: подложка на форму + лист надписей. */
   resizeMode?: "classic" | "layers";
+  /** Замечания проверки по ТЗ: id плитки → список (пусто — по ТЗ). */
+  tileIssues?: Record<string, string[]>;
 };
 
 type Phase = "select" | "generating" | "result";
@@ -115,6 +117,7 @@ export function ResizeBatchPanel({
   onCancel,
   leadingButton,
   resizeMode = "classic",
+  tileIssues,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>("select");
@@ -889,9 +892,14 @@ export function ResizeBatchPanel({
                             >
                               {t.error || "Ошибка генерации"}
                             </span>
+                          ) : t.status === "done" && tileIssues?.[t.id]?.length ? (
+                            <span className="truncate text-xs text-amber-400" title={`Не по ТЗ: ${tileIssues[t.id].join("; ")}`}>
+                              ⚠ {tileIssues[t.id].join("; ")}
+                            </span>
                           ) : (
                             <span className="truncate text-xs text-muted-foreground">
                               {t.size.label || (t.size.w / t.size.h >= 1 ? "горизонт." : "вертик.")}
+                              {t.status === "done" && tileIssues?.[t.id] ? <span className="text-accent-green"> · по ТЗ</span> : null}
                             </span>
                           )}
                         </div>

@@ -139,7 +139,7 @@ export type PosterRow = { text: string; size: number; accent: boolean; gap: numb
 export type PosterText = { headline: string; offer: string; note?: string };
 
 type Cls = "head" | "num" | "word" | "note";
-type Item = { text: string; cls: Cls; accent: boolean };
+type Item = { text: string; cls: Cls; accent: boolean; join?: boolean };
 
 /** Высота строки в кеглях: у надписей-ассетов буквы выше, чем у шрифта. */
 export const LINE = 1.1;
@@ -198,8 +198,21 @@ function offerItems(offer: string): Item[] {
     }
     const text = plus && !r.text.startsWith("+") ? `+ ${r.text}` : r.text;
     plus = false;
+    // Крупным — только первое число оффера. Следующее («+ 100 фриспинов») — одной строкой
+    // акцентом помельче: два одинаковых гиганта спорят, и не ясно, что главное.
+    const prev = out[out.length - 1];
+    if (prev?.join) {
+      prev.text = `${prev.text} ${text}`;
+      delete prev.join;
+      continue;
+    }
+    if (r.rel === 1 && out.some((i) => i.cls === "num")) {
+      out.push({ text, cls: "word", accent: true, join: true });
+      continue;
+    }
     out.push({ text, cls: r.rel === 1 ? "num" : r.rel >= 0.5 ? "head" : "word", accent: r.accent });
   }
+  for (const i of out) delete i.join;
   return out;
 }
 
@@ -219,7 +232,8 @@ export function poster(
   const widthOf = (s: string) => m(s, fontAt(100));
   const headline = t.headline.trim().toUpperCase();
   const offer = t.offer.trim();
-  const note = (t.note ?? "").trim().toUpperCase();
+  // Юр. строка — обычным регистром: капсом она кричит громче оффера.
+  const note = (t.note ?? "").trim();
   const variants: { h: string; o: string; n: string; k: number }[] = [];
   const add = (h: string, o: string, n: string, k: number) => {
     if ((h || o) && !variants.some((v) => v.h === h && v.o === o && v.n === n)) variants.push({ h, o, n, k });
@@ -239,9 +253,10 @@ export function poster(
   add("", mainPart(offer), "", 0.35);
   add(headline, "", "", 0.2);
 
-  let best: { rows: PosterRow[]; height: number; score: number; full: boolean } | null = null;
-  // Оффер целиком (хоть и сжатый) — всегда главнее половины оффера, как бы крупно та ни вышла.
-  const fullOffer = new Set([offer, compactOffer(offer)].filter(Boolean));
+  let best: { rows: PosterRow[]; height: number; score: number; full: number } | null = null;
+  // Оффер дословно (как в ТЗ) главнее сжатого («300K ₸ + 100 FS»), сжатый — главнее половины
+  // оффера, как бы крупно та ни вышла: сокращаем, только когда дословно не влезает читаемо.
+  const tier = (o: string) => (!offer ? 2 : o === offer ? 2 : o && o === compactOffer(offer) ? 1 : 0);
   for (const min of [minPx, Math.min(minPx, 8), 7, 5])
     for (const v of variants) {
       if (best && min !== minPx) break;
@@ -273,22 +288,23 @@ export function poster(
             // Кегль класса — по самой длинной его строке.
             const lim = (c: Cls) => Math.min(Infinity, ...list.filter((i) => i.cls === c).map((i) => fit(i.text, colW)));
             const L = { head: lim("head"), num: lim("num"), word: lim("word"), note: lim("note") };
-            const rel = { head: hasNum ? rh : 1, num: 1, word: 0.52, note: 0.3 };
+            const rel = { head: hasNum ? rh : 1, num: 1, word: 0.52, note: 0.22 };
             const sizeAt = (k: number): Record<Cls, number> => {
               const num = Math.min(L.num, k);
               const head = Math.min(L.head, k * rel.head, hasNum ? num * 0.92 : Infinity);
               const word = Math.min(L.word, k * rel.word, hasNum ? num * 0.62 : Infinity);
               const top = hasNum ? num : head;
               // Условия — мельче слов оффера: иначе «18+ | T&Cs» читается раньше «Welcome Bonus».
-              const below = list.some((i) => i.cls === "word") ? word * 0.85 : Infinity;
-              return { num, head, word, note: Math.min(L.note, k * rel.note, top * 0.34, below) };
+              const below = list.some((i) => i.cls === "word") ? word * 0.7 : Infinity;
+              return { num, head, word, note: Math.min(L.note, k * rel.note, top * 0.24, below) };
             };
             const build = (k: number) => {
               const z = sizeAt(k);
               const rows: PosterRow[] = [];
               let height = 0;
               list.forEach((it, i) => {
-                const size = z[it.cls];
+                // Юр. строка мельче оффера, но не мельче читаемого минимума.
+                const size = it.cls === "note" ? Math.max(z.note, Math.min(L.note, Math.max(7, min * 0.85))) : z[it.cls];
                 const prev = list[i - 1];
                 const gap = !prev ? 0 : prev.cls === "head" && it.cls !== "head" ? size * 0.14 + z.head * 0.1 : it.cls === "note" && prev.cls !== "note" ? size * 0.5 : 0;
                 rows.push({ text: it.text, size, accent: it.accent, gap });
@@ -311,8 +327,8 @@ export function poster(
             const ink = b.rows.reduce((s, r, i) => s + w[list[i].cls] * r.size * Math.min(colW, m(r.text, fontAt(r.size))), 0);
             // Одна тонкая строка заголовка во всю ширину читается хуже двух крупных.
             const score = v.k * Math.sqrt(ink * Math.max(...b.rows.map((r) => r.size)));
-            const full = !offer || fullOffer.has(v.o);
-            if (!best || (full && !best.full) || (full === best.full && score > best.score)) best = { ...b, score, full };
+            const full = tier(v.o);
+            if (!best || full > best.full || (full === best.full && score > best.score)) best = { ...b, score, full };
           }
       }
     }
@@ -342,14 +358,16 @@ export function stripText(
   const offer = t.offer.trim();
   // roomy — крупная полоса: места хватает, сокращать слова и бросать заголовок незачем.
   const minPx = roomy ? h * 0.075 : Math.max(7.5, h * 0.11);
-  let best: { lines: StripLine[]; score: number } | null = null;
+  let best: { lines: StripLine[]; score: number; rank: number } | null = null;
   const inkOf = (l: StripLine) => (l.accent ? 1.35 : 1) * l.size * Math.min(colW, m(l.text, fontAt(l.size)));
+  /** rank: 2 — оффер дословно, 1 — сжатый, 0 — половина оффера или только заголовок. */
+  let rank = 0;
   const take = (lines: StripLine[], k: number, min = minPx) => {
     if (lines.some((l) => l.size < min)) return;
     // Мелкая строка рядом с гигантским числом не читается: считаем и самую крупную, и самую мелкую.
     const z = lines.map((l) => l.size);
     const score = k * Math.sqrt(lines.reduce((s, l) => s + inkOf(l), 0)) * Math.sqrt(Math.min(...z));
-    if (!best || score > best.score) best = { lines, score };
+    if (!best || rank > best.rank || (rank === best.rank && score > best.score)) best = { lines, score, rank };
   };
   /** Строки друг под другом, слева; кегль каждой — по ширине и потолку. */
   const stack = (rows: { text: string; cap: number; accent: boolean }[], x: number, w: number): StripLine[] => {
@@ -371,6 +389,7 @@ export function stripText(
     for (const [vo, k] of [[offer, 1], [compactOffer(offer), roomy ? 0.7 : 0.92], [mainPart(offer), roomy ? 0.4 : 0.7]] as const) {
       if (!vo || seen.has(vo)) continue;
       seen.add(vo);
+      rank = vo === offer ? 2 : vo === compactOffer(offer) ? 1 : 0;
       const up = vo.toUpperCase();
       for (const head of headline ? [headline, ""] : [""]) {
         const kh = headline && !head ? k * (roomy ? 0.4 : 0.72) : k;
@@ -409,6 +428,7 @@ export function stripText(
       }
     }
     if (headline) {
+      rank = offer ? 0 : 2;
       const k = offer ? 0.25 : 1;
       take(stack([{ text: headline, cap: h * 0.5, accent: false }], 0, colW), k, min);
       for (const n of [2, 3]) {
@@ -420,8 +440,10 @@ export function stripText(
   // Влез только заголовок, а оффер есть — пробуем оффер помельче: без него баннер не обещает
   // того, что в ТЗ («100% Welcome Bonus up to ₦50,000» на 320×50 уступал заголовку из-за 0,2 px).
   const hasOffer = () => !!best && (best as { lines: StripLine[] }).lines.some((l) => l.accent);
+  // Влезла только половина оффера («до 300K ₸» без «+ 100 FS») — пробуем целиком мельче, до 6 px.
+  const whole = () => !!best && (best as { rank: number }).rank >= 1;
   for (const min of [minPx, 7, 6, 5]) {
-    if (best && (hasOffer() || !offer || min < 6)) break;
+    if (best && (!offer || (hasOffer() && (whole() || min < 6)) || min < 6)) break;
     run(min);
   }
   if (best) return (best as { lines: StripLine[] }).lines;

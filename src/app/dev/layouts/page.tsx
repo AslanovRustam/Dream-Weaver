@@ -63,14 +63,25 @@ export default function Page() {
     if (process.env.NODE_ENV === "production") return;
     void (async () => {
       const q = new URLSearchParams(location.search);
-      const s = (await fetch(`/_dev_comp/${q.get("f") ?? "live1"}.json?t=${Date.now()}`).then((r) => r.json())) as SavedLayers;
+      // ?card=<id> — слои карточки из Истории (свой аккаунт), иначе сохранённый файл стенда.
+      const card = q.get("card");
+      const s = card
+        ? (await apiJson<{ layers: SavedLayers }>(`/api/history/${card}/layers`)).layers
+        : ((await fetch(`/_dev_comp/${q.get("f") ?? "live1"}.json?t=${Date.now()}`).then((r) => r.json())) as SavedLayers);
       const faces = s.texts?.plateHeads;
-      const only = q.get("case");
+      setLog(`подложки: ${Object.keys(s.plates ?? {}).join(", ") || "нет"}; лист надписей: ${s.art?.length ?? 0}`);
+      // ?art=1 — лист слов-картинок карточки (рамки и подписи), чтобы видеть их поля.
+      if (q.get("art") && s.art?.length) {
+        const url = await sheet(s.art.map((p) => ({ src: p.src, w: p.w, h: p.h, label: `${p.text} ${p.w}×${p.h} ${p.role ?? ""}` })));
+        await apiJson("/api/dev/comp", { method: "POST", body: JSON.stringify({ name: `stand-art.jpg`, dataUrl: url }) });
+      }
+      const only = q.get("case") ?? (card ? "as" : null);
       const out: string[] = [];
       for (const [name, over] of CASES) {
         if (only && only !== name) continue;
         const texts = cleanTexts({ ...s.texts!, ...over });
         const art = name === "as" ? (s.art ?? []) : [];
+        const tag = card ? `card-${card.slice(0, 8)}` : name;
         const opts = (bg: boolean, kind: string): LayerSource["opts"] => ({
           texts,
           accent: s.accent ?? "#f5b324",
@@ -84,8 +95,13 @@ export default function Page() {
         for (const [w, h] of SIZES) {
           const kind = gifKind(w, h);
           const label = `${w}×${h} ${kind}`;
-          st.push({ src: await renderBanner(w, h, kind, s.plates![plateForm(kind)], opts(false, plateForm(kind))), w, h, label });
-          const p = await prepareBanner(w, h, kind, s.bg![w >= h ? "wide" : "tall"], opts(true, kind));
+          // Подложки нет (карточка не делала эту форму) — размер пропускаем.
+          const plate = s.plates?.[plateForm(kind)];
+          if (!plate) continue;
+          st.push({ src: await renderBanner(w, h, kind, plate, opts(false, plateForm(kind))), w, h, label });
+          // У карточки без GIF фонов для GIF нет — только статика.
+          if (!s.bg) continue;
+          const p = await prepareBanner(w, h, kind, s.bg[w >= h ? "wide" : "tall"], opts(true, kind));
           const c = document.createElement("canvas");
           c.width = w;
           c.height = h;
@@ -101,11 +117,11 @@ export default function Page() {
         for (const [k, t] of [["static", st], ["gif", gif], ["slides", sl]] as const) {
           const url = await sheet(t);
           out.push(url);
-          await apiJson("/api/dev/comp", { method: "POST", body: JSON.stringify({ name: `stand-${name}-${k}.jpg`, dataUrl: url }) });
+          await apiJson("/api/dev/comp", { method: "POST", body: JSON.stringify({ name: `stand-${tag}-${k}.jpg`, dataUrl: url }) });
           setImgs([...out]);
         }
       }
-      setLog("готово");
+      setLog((l) => `${l} · готово`);
     })().catch((e) => setLog(String(e)));
   }, []);
   if (process.env.NODE_ENV === "production") return null;

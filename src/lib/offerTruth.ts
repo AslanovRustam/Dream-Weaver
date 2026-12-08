@@ -272,15 +272,29 @@ export function exactFromBrief(read: string, items: string[]): string {
 const LOOKALIKE: Record<string, string> = { a: "а", e: "е", i: "і", o: "о", p: "р", c: "с", x: "х", y: "у", k: "к", m: "м", t: "т", h: "н", b: "в" };
 const unglyph = (w: string) => (/[а-яёіїєґ]/.test(w) ? w.replace(/[aeiopcxykmthb]/g, (ch) => LOOKALIKE[ch]) : w);
 
+/** Фриспины одним словом: «FS», «ФС», «фриспинов», «фріспінів», «free spins» — одно и то же (оффер разворачивает FS, баннер пишет как в ТЗ). */
+function spins(words: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (/^(?:fs|фс|freespins?|фриспин(?:а|ов|ы)?|фріспін(?:и|ів)?)$/.test(w)) out.push("fs");
+    else if (w === "free" && /^spins?$/.test(words[i + 1] ?? "")) {
+      out.push("fs");
+      i++;
+    } else out.push(w);
+  }
+  return out;
+}
+
 /**
  * Точный текст ТЗ есть среди надписей, которые проверяющая модель сама прочитала с баннера.
  * Модель иногда отвечает «текста нет», хотя выписала его же («Фріспіни» крупно наверху):
  * такой пункт засчитываем. Порядок слов важен, регистр, знаки и похожие буквы — нет.
  */
 export function seenExactly(exact: string, texts: string[]): boolean {
-  const want = tzWords(exact).map(unglyph);
+  const want = spins(tzWords(exact).map(unglyph));
   if (!want.length) return false;
-  const have = tzWords(texts.join(" \n ")).map(unglyph);
+  const have = spins(tzWords(texts.join(" \n ")).map(unglyph));
   for (let i = 0; i + want.length <= have.length; i++)
     if (want.every((w, j) => have[i + j] === w)) return true;
   return false;

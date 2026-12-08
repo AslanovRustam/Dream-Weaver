@@ -160,6 +160,9 @@ ok(seenExactly("Фріспіни", ["ФРІСПІНИ", "Запускай сло
 ok(seenExactly("Фріспіни", ["Фрiспiни чекають"]), "seenExactly: латинская i");
 ok(seenExactly("100% Welcome Bonus up to ₦50,000", ["100% WELCOME BONUS", "UP TO ₦50 000"]), "seenExactly: строки и тысячи");
 ok(!seenExactly("Bet Now", ["BET", "Champions League Night", "NOW"]), "seenExactly: порядок слов");
+ok(seenExactly("150% на первый депозит до 300 000 ₸ + 100 фриспинов", ["150%", "НА ПЕРВЫЙ ДЕПОЗИТ ДО 300 000 ₸", "+ 100 FS"]), "seenExactly: FS = фриспинов");
+ok(seenExactly("100 free spins", ["100 FS"]), "seenExactly: free spins = FS");
+ok(!seenExactly("150% на первый депозит до 300 000 ₸ + 100 фриспинов", ["150%", "НА ПЕРВЫЙ ДЕПОЗИТ ДО 300К ₸", "+ 100 FS"]), "seenExactly: 300К ≠ 300 000");
 ok(!seenExactly("200 FS", ["100 FS"]), "seenExactly: другое число");
 
 if (fails.length) {

@@ -87,6 +87,14 @@ export function checkByTz(image: string, requirements: TzRequirement[], job?: Tz
   });
 }
 
+/** Проверка ресайза: те же пункты (уже отобранные resizeRequirements) плюс обрезка краем. */
+export function checkResizeByTz(image: string, size: { w: number; h: number }, requirements: TzRequirement[], job?: TzJob | null): Promise<TzCheck & { cutOff?: boolean }> {
+  return apiJson<TzCheck & { cutOff?: boolean }>("/api/tz/check", {
+    method: "POST",
+    body: JSON.stringify({ image, requirements, facts: job ? tzFacts(job) : "", size: { w: size.w, h: size.h } }),
+  });
+}
+
 /** Обещания не из ТЗ на готовой картинке. */
 export const extraOf = (check: TzCheck | null | undefined): string[] => check?.extra ?? [];
 
