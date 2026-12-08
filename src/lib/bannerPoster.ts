@@ -236,7 +236,7 @@ export function poster(
   zoneH: number,
   minPx: number,
   /** Длинные (4+ слова) строки оффера — только в две строки: колонка рядом с кнопкой. */
-  splitLong = false,
+  splitLong: boolean | number = false,
 ): { rows: PosterRow[]; height: number } | null {
   const fit = fontSizer(m, fontAt);
   const widthOf = (s: string) => m(s, fontAt(100));
@@ -276,21 +276,25 @@ export function poster(
       for (let nh = v.h ? 1 : 0; nh <= (v.h ? Math.min(6, words) : 0); nh++) {
         const hl = nh ? balance(v.h, nh, widthOf) : [];
         if (!hl) continue;
-        for (const [nw, nl] of v.n ? [[1, 1], [2, 1], [1, 2], [2, 2], [1, 3], [2, 3]] : [[1, 0], [2, 0]])
+        // Число — с какого числа слов строку оффера обязательно бить: узкая башня (120×600) бьёт
+        // всё от двух слов и может в три строки — так буквы крупнее.
+        const narrow = typeof splitLong === "number";
+        for (const [nw, nl] of v.n ? [[1, 1], [2, 1], [1, 2], [2, 2], [1, 3], [2, 3]] : narrow ? [[2, 0], [3, 0]] : [[1, 0], [2, 0]])
           for (const rh of [0.85, 0.66, 0.5]) {
             const list: Item[] = hl.map((text) => ({ text, cls: "head", accent: false }));
             let dead = false;
-            const long = (it: Item) => it.cls !== "num" && it.text.split(" ").filter(Boolean).length > 3;
+            const minWords = typeof splitLong === "number" ? splitLong : 4;
+            const long = (it: Item) => it.cls !== "num" && it.text.split(" ").filter(Boolean).length >= minWords;
             if (splitLong && nw === 1 && items.some(long)) continue;
             for (const it of items) {
               if (it.cls === "num" || nw === 1 || (splitLong && !long(it))) list.push(it);
               else {
-                const ls = balance(it.text, nw, widthOf);
+                const ls = balance(it.text, Math.min(nw, it.text.split(" ").filter(Boolean).length), widthOf);
                 if (ls) ls.forEach((text) => list.push({ ...it, text }));
                 else list.push(it);
               }
             }
-            if (nw === 2 && !items.some((i) => i.cls !== "num")) dead = true;
+            if (nw >= 2 && !narrow && !items.some((i) => i.cls !== "num")) dead = true;
             if (dead) continue;
             if (v.n) {
               const ls = balance(v.n, nl, widthOf);
@@ -304,7 +308,7 @@ export function poster(
             const sizeAt = (k: number): Record<Cls, number> => {
               const num = Math.min(L.num, k);
               const head = Math.min(L.head, k * rel.head, hasNum ? num * 0.92 : Infinity);
-              const word = Math.min(L.word, k * rel.word, hasNum ? num * (splitLong && zoneH > 150 ? 0.46 : 0.62) : Infinity);
+              const word = Math.min(L.word, k * rel.word, hasNum ? num * (narrow ? 0.75 : splitLong && zoneH > 150 ? 0.46 : 0.62) : Infinity);
               const top = hasNum ? num : head;
               // Условия — мельче слов оффера: иначе «18+ | T&Cs» читается раньше «Welcome Bonus».
               const below = list.some((i) => i.cls === "word") ? word * 0.7 : Infinity;

@@ -1023,6 +1023,26 @@ function layoutColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m: Me
   const colW = land ? Math.round(w * (kind === "square" ? 0.5 : 0.52)) - pad : w - pad * 2;
   const cx = pad + colW / 2;
 
+  // Дисклеймер (18+) у вертикальных — под кнопкой (правило пользователя): кнопка поднимается
+  // на его высоту. Узко (120×600) — в две строки, но не мельче 7 px.
+  const vNote = !land ? (o.texts.note ?? "").trim() : "";
+  const vNoteFont = (sz: number) => font(700, sz, BODY_FONT);
+  let vNoteLines: string[] = [];
+  let vNoteSize = 0;
+  if (vNote) {
+    const fitN = fontSizer(m, vNoteFont);
+    const cap = Math.max(8, Math.min(h, w * 1.6) * 0.022);
+    const one = Math.min(cap, fitN(vNote, colW));
+    if (one >= 7) [vNoteLines, vNoteSize] = [[vNote], one];
+    else {
+      const words = vNote.split(/\s+/);
+      const cut = Math.ceil(words.length / 2);
+      vNoteLines = [words.slice(0, cut).join(" "), words.slice(cut).join(" ")];
+      vNoteSize = Math.max(7, Math.min(cap, ...vNoteLines.map((l) => fitN(l, colW))));
+    }
+  }
+  const vNoteH = vNoteLines.length ? Math.round(vNoteSize * 1.2 * vNoteLines.length + pad * 0.3) : 0;
+
   // Кнопка — по колонке и по высоте баннера: видна сразу, но не спорит с оффером.
   const btn = buttonOps(
     o,
@@ -1034,7 +1054,7 @@ function layoutColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m: Me
         ? Math.min(colW * 0.27, h * (land ? 0.17 : kind === "square" ? 0.15 : 0.115))
         : Math.min(colW * 0.2, h * (land ? 0.13 : kind === "square" ? 0.12 : 0.085)),
     ),
-    (bw, bh) => ({ x: Math.round(cx - bw / 2), y: Math.round(h - pad - bh) }),
+    (bw, bh) => ({ x: Math.round(cx - bw / 2), y: Math.round(h - pad - bh - vNoteH) }),
   );
   const btnTop = btn.box ? btn.box.y : h;
 
@@ -1139,8 +1159,47 @@ function layoutColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m: Me
     });
   }
 
+  // Колонка слева (горизонталь, квадрат): правило близости — лого, текст и кнопка одной
+  // плотной группой с равными отступами G, группа по центру высоты; лишнее место — наружу
+  // (поля сверху и снизу не меньше pad > G), а не дырами между лого, текстом и кнопкой.
+  if (land && !o.logoHero) {
+    const G = Math.round(pad * 0.6);
+    const lH = logoBox ? logoBox.h + G : 0;
+    const bH = btn.box ? btn.box.h + G : 0;
+    // Дисклеймер (18+) — под кнопкой, в той же группе: между оффером и кнопкой он рвёт связь
+    // «предложение → действие». Без кнопки — под оффером.
+    const note = (o.texts.note ?? "").trim();
+    const noteFont = (sz: number) => font(700, sz, BODY_FONT);
+    const nSize = note ? Math.max(8, Math.min(h * 0.032, fontSizer(m, noteFont)(note, colW))) : 0;
+    const nH = note ? Math.round(nSize * 1.25 + G * 0.5) : 0;
+    const p = poster(m, headFont, { ...o.texts, note: "" }, colW, h - pad * 2 - lH - bH - nH, Math.max(8, Math.min(w, h) * 0.03));
+    const total = lH + (p?.height ?? 0) + bH + nH;
+    let y = Math.round((h - total) / 2);
+    if (logoBox) {
+      logoBox.y = y;
+      y += lH;
+    }
+    for (const r of p?.rows ?? []) {
+      y += r.gap;
+      ops.push(rowOp(r, cx, y, "center", colW, o));
+      y += r.size * LINE;
+    }
+    const dy = btn.box ? Math.round(y + (p ? G : 0) - btn.box.y) : 0;
+    for (const b of btn.ops) {
+      if (b.kind === "button") ops.push({ ...b, box: { ...b.box, y: b.box.y + dy } });
+      else if (b.kind === "text") ops.push({ ...b, y: b.y + dy });
+    }
+    if (note) {
+      const base = btn.box ? btn.box.y + dy + btn.box.h : y;
+      const ny = base + G * 0.5 + nSize * 0.62;
+      ops.push({ kind: "text", text: note, x: cx, y: ny, size: nSize, font: noteFont(nSize), color: "#ffffffd9", align: "center", maxW: colW, noArt: true });
+    }
+    return ops;
+  }
+
   // Самая мелкая строка — читаемая: доля меньшей стороны, но не меньше 8 px.
-  const p = poster(m, headFont, o.texts, colW, bottom - top, Math.max(8, Math.min(w, h) * 0.03));
+  // Узкая башня (120×600): оффер дробим на строки от двух слов — буквы крупнее.
+  const p = poster(m, headFont, vNote ? { ...o.texts, note: "" } : o.texts, colW, bottom - top, Math.max(8, Math.min(w, h) * 0.03), kind === "tower" && colW < 130 ? 2 : false);
   let shiftBtn = 0;
   if (p) {
     // Лишнее место — воздухом между строками, а не дырой сверху и снизу.
@@ -1162,6 +1221,13 @@ function layoutColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m: Me
   for (const b of btn.ops) {
     if (b.kind === "button") ops.push({ ...b, box: { ...b.box, y: b.box.y - shiftBtn } });
     else if (b.kind === "text") ops.push({ ...b, y: b.y - shiftBtn });
+  }
+  if (vNoteLines.length) {
+    let ny = (btn.box ? btn.box.y - shiftBtn + btn.box.h : h - pad - vNoteH) + pad * 0.3 + vNoteSize * 0.62;
+    for (const line of vNoteLines) {
+      ops.push({ kind: "text", text: line, x: cx, y: ny, size: vNoteSize, font: vNoteFont(vNoteSize), color: "#ffffffd9", align: "center", maxW: colW, noArt: true });
+      ny += vNoteSize * 1.2;
+    }
   }
   return ops;
 }
@@ -2092,13 +2158,50 @@ function alphaBox(d: Uint8ClampedArray, w: number, h: number): Box | null {
   return x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
+/**
+ * Белому тексту не хватает контраста с фоном в box: светлые места (90-й процентиль яркости)
+ * дают контраст ниже 4.5:1. Фон не прочитать (холст «грязный») — считаем, что не хватает.
+ */
+function lowContrast(g: CanvasRenderingContext2D, b: Box): boolean {
+  const t = g.getTransform();
+  const x = Math.max(0, Math.round(t.a * b.x + t.e)), y = Math.max(0, Math.round(t.d * b.y + t.f));
+  const w = Math.min(g.canvas.width - x, Math.round(b.w * t.a)), h = Math.min(g.canvas.height - y, Math.round(b.h * t.d));
+  if (w < 2 || h < 2) return false;
+  try {
+    const d = g.getImageData(x, y, w, h).data;
+    const lum: number[] = [];
+    const lin = (v: number) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    for (let i = 0; i < d.length; i += 16) lum.push(0.2126 * lin(d[i]) + 0.7152 * lin(d[i + 1]) + 0.0722 * lin(d[i + 2]));
+    lum.sort((p, q) => p - q);
+    const hi = lum[Math.floor(lum.length * 0.9)] ?? 0;
+    return 1.05 / (hi + 0.05) < 4.5;
+  } catch {
+    return true;
+  }
+}
+
 function drawText(g: CanvasRenderingContext2D, op: TextOp) {
   g.font = op.font;
   g.textAlign = op.align;
   g.textBaseline = "middle";
   g.save();
+  // Дисклеймер (#ffffffd9) часто ложится на персонажа или яркий фон. Не хватает контраста
+  // белого текста к фону под строкой (< 4.5:1 по светлым местам) — тёмная плашка под строку.
+  const disclaimer = op.color === "#ffffffd9";
+  if (disclaimer) {
+    const tw = Math.min(op.maxW, g.measureText(op.text).width);
+    const x0 = op.align === "center" ? op.x - tw / 2 : op.align === "right" ? op.x - tw : op.x;
+    const padX = op.size * 0.55, padY = op.size * 0.32;
+    const box = { x: x0 - padX, y: op.y - op.size * 0.62 - padY, w: tw + padX * 2, h: op.size * 1.24 + padY * 2 };
+    if (lowContrast(g, box)) {
+      g.fillStyle = "rgba(8,6,18,.72)";
+      g.beginPath();
+      g.roundRect(box.x, box.y, box.w, box.h, box.h / 2);
+      g.fill();
+    }
+  }
   g.shadowColor = "rgba(0,0,0,.6)";
-  g.shadowBlur = op.noArt ? 0 : op.color === "#ffffff" || op.color === "#0b0815" ? Math.round(op.size * 0.35) : 0;
+  g.shadowBlur = disclaimer ? Math.round(op.size * 0.3) : op.noArt ? 0 : op.color === "#ffffff" || op.color === "#0b0815" ? Math.round(op.size * 0.35) : 0;
   g.fillStyle = op.color;
   g.fillText(op.text, op.x, op.y, op.maxW);
   g.restore();
