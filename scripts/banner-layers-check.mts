@@ -140,7 +140,9 @@ for (const s of [...sizes, ...gifSizes]) {
         }
         if (logo) for (const t of txt) ok(!overlap(textBox(t), logo.box), `${name}: «${t.text}» на лого`);
         if (logo) ok(!overlap(logo.box, btn.box), `${name}: лого на кнопке`);
-        if (!hero && f && kind !== "strip") {
+        // Только текст (мелкие квадраты): подложка под сплошной тенью, лица не видно — заголовок можно опустить.
+        const textOnly = ops.some((o) => o.kind === "shade" && o.dir === "full");
+        if (!hero && f && kind !== "strip" && !textOnly) {
           const plate = ops[0] as Extract<Op, { kind: "plate" }>;
           const sc = Math.max(s.w / P.w, s.h / P.h);
           const fb = { x: (s.w - P.w * sc) / 2 + (plate.shift?.x ?? 0) + f.x * P.w * sc, y: (s.h - P.h * sc) / 2 + (plate.shift?.y ?? 0) + f.y * P.h * sc, w: f.w * P.w * sc, h: f.h * P.h * sc };
@@ -148,7 +150,7 @@ for (const s of [...sizes, ...gifSizes]) {
           ok(!overlap(btn.box, fb), `${name}: кнопка на лице`);
           if (logo) ok(!overlap(logo.box, fb), `${name}: лого на лице`);
         }
-        if (ti === 3 && kind !== "strip") ok(txt.some((t) => /WELCOME/.test(t.text)) && txt.some((t) => /150%/.test(t.text)) && txt.some((t) => /500/.test(t.text)), `${name}: потеряли текст: ${txt.map((t) => t.text).join(" / ")}`);
+        if (ti === 3 && kind !== "strip") ok((textOnly || txt.some((t) => /WELCOME/.test(t.text))) && txt.some((t) => /150%/.test(t.text)) && txt.some((t) => /500/.test(t.text)), `${name}: потеряли текст: ${txt.map((t) => t.text).join(" / ")}`);
         ok(txt.filter((t) => /150%/.test(t.text)).length <= 1, `${name}: 150% дважды`);
       }
 }

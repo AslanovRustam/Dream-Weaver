@@ -10,6 +10,7 @@ import { safeFetchImage } from "@/lib/safe-fetch";
 import { rateLimitResponse, MAX_DATAURL_BYTES, acquireSlot, assertImageDataUrl, rejectLargeBody } from "@/lib/request-guard";
 import { estimateBannerCredits, RESIZE_CREDITS_PER_FORMAT } from "@/lib/credit-estimate";
 import { grokOnFailure, grokPrimaryText } from "@/lib/grokImage";
+import { nb3PrimaryText, nb3SplitMaster } from "@/lib/nb3Image";
 import { composeLogo, logoColors, removeLogo } from "@/lib/logoComposite";
 import { bestSlot, judgeSlots } from "@/lib/logoSpot";
 import type { Frac, LogoLayer } from "@/lib/logoLayer";
@@ -92,6 +93,10 @@ const PLATE_LAYOUT: Record<Exclude<PlateKind, "bgwide" | "bgtall" | "clean">, st
   landscape: "LAYOUT: the character / key object sits in the RIGHT HALF (x 52%–97%), large, vertically centred, fully inside the frame from 6% to 96% of the height. The LEFT HALF is calm, darker, low-detail background (soft bokeh, gradient) — text and a button will be placed there later, so keep it uncluttered.",
 };
 
+/** «VS» между соперниками — часть сцены (в ТЗ матча его требуют), а не надпись под стирание. */
+const VERSUS_KEEP =
+  "Exception for match-ups: a large VS / versus mark standing BETWEEN the opposing characters is part of the scene, not advertising lettering — keep it, between them, same style.";
+
 function platePrompt(kind: PlateKind, ratio: string): string {
   if (kind === "clean")
     return [
@@ -102,6 +107,7 @@ function platePrompt(kind: PlateKind, ratio: string): string {
       "Do NOT restyle, re-light, blur, soften, add glow, smoke, bokeh, particles or gradients. A flat or plain background stays flat and plain — fill erased areas with exactly the same colour / texture that surrounds them.",
       "ERASE COMPLETELY every piece of advertising lettering laid over the picture: headline and title lettering, offer / bonus amounts, feature list with its icons, the ad's brand logo / wordmark lockup, badges and stickers with text, age-rating box, legal line. Not a single letter or partial word of them may remain. Fill where they were by continuing the immediately surrounding background and props.",
       "Only exception: small text or logos printed ON objects of the scene (a cap, clothing, a gift box, a vehicle, a phone screen) stay as they are.",
+      VERSUS_KEEP,
       "BUTTONS: erase every call-to-action button COMPLETELY — the pill/plate shape itself, its fill, bevel, outline and glow, not only its label. No empty button shapes may remain.",
       "Decorative frames, plaques or panels that held text may stay, but EMPTY.",
       "No borders, no letterboxing, no collage.",
@@ -118,6 +124,9 @@ function platePrompt(kind: PlateKind, ratio: string): string {
   return [
     `TASK: re-compose the attached approved advertising banner into a TEXT-FREE BACKGROUND PLATE, aspect ratio ${ratio} (${PLATE_SHAPE[kind]}).`,
     "Keep the SAME scene, the SAME character / key object (identical appearance, outfit, colours), the same lighting, palette and rendering style as the source.",
+    // Матч / дуэль: второй герой в горизонталях и полосах пропадал, а с ним и смысл противостояния.
+    "If the source has TWO OR MORE main characters (a match-up, face-off, duo), keep EVERY one of them — together they are the key group and go into the zone named below, side by side, facing each other as in the source. Never drop, crop out or merge any of them.",
+    VERSUS_KEEP,
     "ABSOLUTELY NO TEXT of any kind: no letters, no words, no numbers, no percent signs, no logos, no wordmarks, no buttons, no badges, no price tags, no UI. Remove every text and button that the source has and paint the background through where they were.",
     PLATE_LAYOUT[kind],
     "Extend the scene naturally to fill the new aspect — no borders, no frames, no letterboxing, no collage.",
@@ -804,8 +813,9 @@ async function adaptPrompt(
     "composition, style). The image must contain NO rendered text except the banner/CTA texts explicitly provided below.\n" +
     "- PERSON flag: if OFF, do NOT include any person, model, or face. Hands holding the product are still allowed. " +
     "Recompose so the product itself is the hero. If ON, the central subject is a person of the specified gender, " +
-    "always FULLY CLOTHED in tasteful professional or smart-casual attire, natural non-sexual pose — never revealing, " +
-    "suggestive or sexualized; adapt clothing, hair, styling so they fit the gender and the brand. " +
+    "in the role the template shows (player in kit, fighter, dealer, presenter) with the outfit that role wears — always FULLY CLOTHED, " +
+    "natural non-sexual pose — never revealing, suggestive or sexualized; never turn an athlete into a presenter or office person. " +
+    "Adapt hair and styling to the gender and the brand. " +
     "If FROM BRIEF, keep exactly the people and characters the NEW SUBJECT describes (a pharaoh, an athlete…) and no one else.\n" +
     "- If a BANNER HEADLINE TEXT is provided, it MUST appear as the main headline in the image " +
     "(even when AD_TEXTS is OFF). If an explicit OUTPUT LANGUAGE is specified and the provided headline is in a different language, " +
@@ -819,7 +829,7 @@ async function adaptPrompt(
   const personLine = personFromBrief
     ? `PERSON: FROM BRIEF — ${PEOPLE_RULE} Remove the template's person entirely.`
     : personEnabled
-    ? `PERSON: ON — central subject is a ${personGender === "male" ? "man" : "woman"}, a fully-dressed, professional presenter in tasteful business or smart-casual attire, natural non-sexual pose. Never revealing, suggestive or sexualized.`
+    ? `PERSON: ON — central subject is a ${personGender === "male" ? "man" : "woman"}, in the ROLE and OUTFIT the template's scene calls for (a footballer in full kit on the pitch, a fighter in fight gear, a dealer at the table, a presenter for an app promo) — never swapped for a generic presenter or office look; fully dressed, natural non-sexual pose. Never revealing, suggestive or sexualized.`
     : "PERSON: OFF — no person, model, or face in the scene. Hands are allowed.";
   const adTextsLine = adTextsEnabled
     ? "AD_TEXTS: ON — keep the template's text slots ONLY where the new subject, headline or CTA gives a fact for them; drop the other slots (no invented numbers, benefits or conditions)."
@@ -1707,17 +1717,21 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
           // adult, fully clothed in tasteful professional/smart-casual attire.
           if (personFromBrief) finalPrompt = `${finalPrompt}\n\n${PEOPLE_RULE}`;
           if (personEnabled || personFromBrief) {
-            finalPrompt = `${finalPrompt}\n\nPEOPLE: any person shown is an adult, FULLY CLOTHED in tasteful professional or smart-casual attire, in a natural non-sexual pose. No nudity, no lingerie/swimwear, no revealing or suggestive clothing, no sexualized framing or emphasis on the body.`;
+            finalPrompt = `${finalPrompt}\n\nPEOPLE: any person shown is an adult, FULLY CLOTHED in the outfit their role in the scene calls for (a full sports kit for an athlete, tasteful smart attire for a presenter), in a natural non-sexual pose. No nudity, no lingerie/swimwear, no revealing or suggestive clothing, no sexualized framing or emphasis on the body.`;
           }
         }
 
         const dataUrlToBlob = (dataUrl: string): { blob: Blob; ext: string } | null => {
-          const m = dataUrl.trim().match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/s);
-          if (!m) return null;
-          const mime = m[1].toLowerCase() === "image/jpg" ? "image/jpeg" : m[1].toLowerCase();
+          // Без регулярки по всей строке: на мастере в несколько МБ «(.+)$/s» роняла V8
+          // с «Maximum call stack size exceeded» — исправление баннера падало с 500.
+          const s = dataUrl.trim();
+          const comma = s.indexOf(",");
+          const head = comma > 0 ? s.slice(0, comma) : "";
+          const hm = /^data:(image\/[a-zA-Z0-9.+-]+);base64$/.exec(head);
+          if (!hm) return null;
+          const mime = hm[1].toLowerCase() === "image/jpg" ? "image/jpeg" : hm[1].toLowerCase();
           if (!["image/png", "image/jpeg", "image/webp"].includes(mime)) return null;
-          const cleanedBase64 = m[2].replace(/\s/g, "");
-          const bin = Uint8Array.from(atob(cleanedBase64), (c) => c.charCodeAt(0));
+          const bin = new Uint8Array(Buffer.from(s.slice(comma + 1), "base64"));
           const ext = mime === "image/jpeg" ? "jpg" : mime.split("/")[1] || "png";
           return { blob: new Blob([bin], { type: mime }), ext };
         };
@@ -1842,7 +1856,9 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
 
           // Тест: IMAGE_PROVIDER=grok — баннер сразу рисует Grok, OpenAI не вызывается.
           const grokOpts = { prompt: promptWithRefs.slice(0, 8000), size, transparent: false, format: "jpeg" as const, refs: refs.map((r) => r.dataUrl) };
-          const primary = await grokPrimaryText(grokOpts);
+          // Тест: IMAGE_PROVIDER=nb3 — мастер (не ресайз, не подложка) сразу в Nano Banana 3 слоями.
+          const nb3 = !hasSourceImage && !body.plate ? await nb3PrimaryText({ prompt: promptWithRefs, size, refs: refs.map((r) => r.dataUrl) }) : null;
+          const primary = nb3 ?? (await grokPrimaryText(grokOpts));
           if (primary) {
             res = new Response(primary.text, { status: 200 });
           } else if (refs.length > 0) {
@@ -1884,6 +1900,10 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
                 quality,
                 n: 1,
                 moderation: "low",
+                // Без этого модель изредка отдаёт PNG с полностью прозрачным фоном — мастер «пустой».
+                output_format: "jpeg",
+                output_compression: 88,
+                background: "opaque",
               }),
             });
           }
@@ -1935,7 +1955,7 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
             image = item?.b64_json ? `data:image/jpeg;base64,${item.b64_json}` : item?.url;
             const u = data.usage;
             usage = {
-              provider: grok ? "xai" : "openai",
+              provider: nb3 ? "google" : grok ? "xai" : "openai",
               model: grok?.model ?? openAiModel,
               quality,
               input_text_tokens: u?.input_tokens_details?.text_tokens ?? 0,
@@ -1948,6 +1968,8 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
           } catch (e) {
             console.error("OpenAI response parse failed", e);
           }
+          // Тест: IMAGE_PROVIDER=nb3split — готовый мастер GPT в фоне раскладывается на слои в NB3.
+          if (image && !hasSourceImage && !body.plate) void nb3SplitMaster(image, size).catch((e) => console.error("[nb3split]", e));
           if (!image) {
             // Detect safety blocks. Three flavours:
             //   1. Explicit OpenAI content_filter finish_reason

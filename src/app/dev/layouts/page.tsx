@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 
 import { apiJson } from "@/lib/api-client";
-import { cleanTexts, gifKind, plateForm, prepareBanner, renderBanner, SLIDE_S, type LayerSource } from "@/lib/bannerLayers";
+import { capBand, cleanTexts, gifKind, plateForm, prepareBanner, renderBanner, SLIDE_S, type ArtBlock, type LayerSource } from "@/lib/bannerLayers";
 import type { SavedLayers } from "@/lib/bannerLayersRun";
 
 const SIZES: [number, number][] = [
@@ -72,7 +72,8 @@ export default function Page() {
       setLog(`подложки: ${Object.keys(s.plates ?? {}).join(", ") || "нет"}; лист надписей: ${s.art?.length ?? 0}; лица: ${JSON.stringify(faces ?? null)}`);
       // ?art=1 — лист слов-картинок карточки (рамки и подписи), чтобы видеть их поля.
       if (q.get("art") && s.art?.length) {
-        const url = await sheet(s.art.map((p) => ({ src: p.src, w: p.w, h: p.h, label: `${p.text} ${p.w}×${p.h} ${p.role ?? ""}` })));
+        const caps = await Promise.all(s.art.map(async (p) => { const i = new Image(); i.src = p.src; await i.decode(); return capBand(i).map((v) => v.toFixed(2)).join("–"); }));
+        const url = await sheet(s.art.map((p, i) => ({ src: p.src, w: p.w, h: p.h, label: `${p.text} ${p.w}×${p.h} ${p.role ?? ""} cap ${caps[i]}` })));
         await apiJson("/api/dev/comp", { method: "POST", body: JSON.stringify({ name: `stand-art.jpg`, dataUrl: url }) });
       }
       const only = q.get("case") ?? (card ? "as" : null);
@@ -86,10 +87,13 @@ export default function Page() {
           texts,
           accent: s.accent ?? "#f5b324",
           logoSrc: name === "kz" ? undefined : s.logo?.src,
-          heroSrc: bg ? s.hero?.src : undefined,
+          // ?hero=1 — персонаж отдельным слоем и в статике (слои NB3: чистый фон + вырезка).
+          heroSrc: bg || q.get("hero") ? s.hero?.src : undefined,
           plateFaces: bg ? undefined : faces?.[kind as never],
           art: art.filter((p) => p.role !== "button"),
           cta: art.find((p) => p.role === "button") ?? null,
+          // Надписи модели целыми блоками (слои NB3) — на место своих строк.
+          blocks: name === "as" ? (s as SavedLayers & { blocks?: ArtBlock[] }).blocks : undefined,
         });
         const st = [], gif = [], sl = [];
         // ?sizes=160x90,300x50 — только эти размеры (смотреть группу, не весь лист).

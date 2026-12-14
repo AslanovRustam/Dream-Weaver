@@ -98,7 +98,8 @@ function textsFromRead(base: GeneratePayload, r: MasterRead): BannerTexts {
     offer: (base.bonus_text || base.subheadline_text || join("offer")).trim(),
     cta: (base.button_text || join("button") || "Play").trim(),
     brand: (base.brand_name || join("brand")).trim(),
-    age: r.texts.some((x) => x.role === "legal" && /18\s*\+/.test(x.text)),
+    // 18+ ставит код (модель его не просим): есть в брифе или на мастере.
+    age: /\b(18|21)\s*\+/.test(base.prompt ?? "") || r.texts.some((x) => x.role === "legal" && /18\s*\+/.test(x.text)),
     row: rowLike ? feats.sort((a, b) => a.box[0] - b.box[0]).map((x) => x.text) : undefined,
     sideL: rowLike ? undefined : feats.filter((x) => x.box[0] + x.box[2] / 2 < 0.5).map((x) => x.text),
     sideR: rowLike ? undefined : feats.filter((x) => x.box[0] + x.box[2] / 2 >= 0.5).map((x) => x.text),

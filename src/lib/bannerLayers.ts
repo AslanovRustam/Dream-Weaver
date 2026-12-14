@@ -230,7 +230,7 @@ export function layoutBanner(
       })),
     ];
   if (o.split && kind !== "strip" && kind !== "tower") return layoutSplit(w, h, o, m);
-  if (kind === "square" && w < 250 && h < 250 && o.texts.offer.trim() && !o.logoHero && !o.hero && !faceUnion(o.plateFaces)) return layoutTextOnly(w, h, o, m);
+  if (kind === "square" && w < 250 && h < 250 && o.texts.offer.trim() && !o.logoHero && !o.hero) return layoutTextOnly(w, h, o, m);
   if (kind !== "strip" && Math.min(w, h) <= 250 && !o.logoHero) return layoutTinyColumn(w, h, kind, o, m);
   return kind === "strip" ? layoutStrip(w, h, o, m) : layoutColumn(w, h, kind, o, m);
 }
@@ -1477,7 +1477,7 @@ function inkColor(img: HTMLImageElement): string | null {
  * Полоса основных букв слова-картинки (доли высоты): строки, где краски много.
  * Точки над Ё, хвосты Д/Щ и одиночные выносы занимают мало столбцов — в полосу не входят.
  */
-function capBand(img: HTMLImageElement): [number, number] {
+export function capBand(img: HTMLImageElement): [number, number] {
   const c = document.createElement("canvas");
   const k = Math.min(1, 200 / Math.max(1, img.naturalHeight));
   c.width = Math.max(1, Math.round(img.naturalWidth * k));
@@ -1487,9 +1487,19 @@ function capBand(img: HTMLImageElement): [number, number] {
   try {
     g.drawImage(img, 0, 0, c.width, c.height);
     const d = g.getImageData(0, 0, c.width, c.height).data;
+    // Меряем лицо букв, а не всю краску: объёмный торец и обводка темнее лица, а толщина
+    // торца у слов разная — по альфе «ФИНАЛ» выходил ниже «СЕЗОНА» в одной строке.
+    const lum = (i: number) => 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2];
+    const ls: number[] = [];
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 60) ls.push(lum(i));
+    ls.sort((a, b) => a - b);
+    const cut = (ls[Math.floor(ls.length * 0.8)] ?? 0) * 0.62;
     const rows = Array.from({ length: c.height }, (_, y) => {
       let n = 0;
-      for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 60) n++;
+      for (let x = 0; x < c.width; x++) {
+        const i = (y * c.width + x) * 4;
+        if (d[i + 3] > 60 && lum(i) >= cut) n++;
+      }
       return n;
     });
     const max = Math.max(...rows);
@@ -1585,8 +1595,17 @@ export type LayerSource = {
     decorSrc?: Partial<Record<DecorName, string>>;
     /** Картинки вырезанных надписей — по порядку opts.pieces. */
     pieceSrc?: string[];
+    /** Надписи модели целыми блоками (заголовок, оффер) — встают на место своих строк. */
+    blocks?: ArtBlock[];
   };
 };
+
+/**
+ * Надпись модели целым блоком (наклон, наложение, мазок — как нарисовала модель).
+ * variants — та же надпись в разной вёрстке (в столбик, в строку): берём ту, что
+ * крупнее встаёт в место, которое раскладка отвела под эти строки.
+ */
+export type ArtBlock = { text: string; role?: string; variants: { src: string; w: number; h: number }[] };
 
 /**
  * Кадры GIF «по очереди» для мелких размеров: всё сразу не помещается (лого, заголовок,
@@ -1697,11 +1716,602 @@ export async function prepareBanner(
       ),
     ),
   ]);
-  // Файла логотипа нет, а бренд в ТЗ есть — ставим название надписью на место логотипа:
-  // иначе на ресайзах бренд пропадает (у мастера его рисовала модель).
-  const brandName = (o.texts.brand ?? "").trim();
-  const logo = logoFile ?? (brandName && !o.split && !o.pieces ? await wordmark(brandName).catch(() => null) : null);
+  // Логотип — только файл из формы. Не выбран — на ресайзах логотипа нет вовсе
+  // (ни нарисованного моделью, ни названия нашим шрифтом).
+  const logo = logoFile;
   const pieceImgs = await Promise.all((o.pieceSrc ?? []).map((s) => loadImg(s).catch(() => null)));
+  // Блоки-надписи — в общий список картинок вырезок, после pieceSrc.
+  const blockBase = pieceImgs.length;
+  for (const bl of o.blocks ?? []) pieceImgs.push(...(await Promise.all(bl.variants.map((v) => loadImg(v.src).catch(() => null)))));
+  /**
+   * Кнопка-картинка модели мелко (подпись в ней мельче ~10 px) — не читается: рисуем свою,
+   * цветом кнопки модели, с подписью шрифтом.
+   */
+  const withSmallButton = (list: Op[]): Op[] => {
+    if (!ctaImg) return list;
+    return list.flatMap((op): Op[] => {
+      if (op.kind !== "button" || !op.art || op.box.h * 0.3 >= 10) return [op];
+      const color = inkColor(ctaImg) ?? o.accent;
+      const b = op.box;
+      const size = Math.max(7, Math.min(b.h * 0.42, (b.w - b.h * 0.6) / Math.max(1, o.texts.cta.length * 0.62)));
+      return [
+        { ...op, art: false, color },
+        { kind: "text", text: o.texts.cta, x: b.x + b.w / 2, y: b.y + b.h / 2, size, font: `800 ${size}px ${BODY_FONT}`, color: inkOn(color), noArt: true, align: "center", maxW: b.w - 6 },
+      ];
+    });
+  };
+  /**
+   * 18+ — всегда наш, моделям его не заказываем: кружок справа от кнопки (влезает — рядом,
+   * нет — под ней), без кнопки — в правом нижнем углу. Уже есть (плашка, дисклеймер) — не дублируем.
+   */
+  const withAge = (list: Op[]): Op[] => {
+    if (!o.texts.age) return list;
+    if (list.some((op) => op.kind === "text" && /\b(18|21)\s*\+/.test(op.text))) return list;
+    // Мелко, в угол: снизу справа; занят кнопкой или надписью — сверху справа, затем снизу слева.
+    const rest = list.filter((op) => op.kind !== "badge");
+    const bs = Math.max(11, Math.min(28, Math.round(Math.min(w, h) * 0.065)));
+    const e = Math.max(3, Math.round(bs * 0.35));
+    const busy = (b: Box) =>
+      rest.some((op) => (op.kind === "button" || op.kind === "piece" || op.kind === "logo") && op.box.x < b.x + b.w && op.box.x + op.box.w > b.x && op.box.y < b.y + b.h && op.box.y + op.box.h > b.y);
+    const spots = [
+      { x: w - e - bs, y: h - e - bs, w: bs, h: bs },
+      { x: w - e - bs, y: e, w: bs, h: bs },
+      { x: e, y: h - e - bs, w: bs, h: bs },
+    ];
+    return [...rest, { kind: "badge", text: "18+", box: spots.find((b) => !busy(b)) ?? spots[0] }];
+  };
+  /**
+   * Надписи модели блоками: колонку текста собираем заново вокруг блоков, а не подставляем
+   * их в строки шрифта (там место под строку шрифта — блок в нём мельчает, между строк дыры).
+   * От раскладки берём только место колонки, героя и кнопку. Порядок: заголовок, оффер,
+   * условия шрифтом, кнопка — одной группой; не влезает — первым уходит заголовок.
+   * null — блоков на заголовок и оффер нет, остаётся подстановка по строкам.
+   */
+  /** Видимая часть героя в долях его коробки (по альфе): прозрачные поля не считаются местом героя. */
+  let heroVisMemo: { x0: number; x1: number; y0: number; y1: number; rowL: number[]; rowR: number[] } | null = null;
+  const heroVis = () => {
+    if (heroVisMemo) return heroVisMemo;
+    heroVisMemo = { x0: 0, x1: 1, y0: 0, y1: 1, rowL: [], rowR: [] };
+    if (!heroImg) return heroVisMemo;
+    const S = 96;
+    const c = document.createElement("canvas");
+    c.width = S;
+    c.height = S;
+    const g = c.getContext("2d", { willReadFrequently: true });
+    if (!g) return heroVisMemo;
+    g.drawImage(heroImg, 0, 0, S, S);
+    const d = g.getImageData(0, 0, S, S).data;
+    let x0 = S, x1 = -1, y0 = S, y1 = -1;
+    const rowL: number[] = [], rowR: number[] = [];
+    for (let y = 0; y < S; y++) {
+      let l = 2, r = -1;
+      for (let x = 0; x < S; x++)
+        if (d[(y * S + x) * 4 + 3] > 60) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+          if (x / S < l) l = x / S;
+          r = (x + 1) / S;
+        }
+      rowL.push(l);
+      rowR.push(r);
+    }
+    if (x1 >= x0) heroVisMemo = { x0: x0 / S, x1: (x1 + 1) / S, y0: y0 / S, y1: (y1 + 1) / S, rowL, rowR };
+    return heroVisMemo;
+  };
+  const restack = (list: Op[], mode: "auto" | "2col" = "auto"): Op[] | null => {
+    if (!o.blocks?.length) return null;
+    const headWords = artWords(o.texts.headline ?? "");
+    const offerWords = artWords(o.texts.offer ?? "");
+    let off = blockBase;
+    const found = o.blocks
+      .map((bl) => {
+        const vs = bl.variants.map((v, j) => ({ i: off + j, w: v.w, h: v.h })).filter((x) => pieceImgs[x.i]);
+        off += bl.variants.length;
+        return { words: artWords(bl.text), vs };
+      })
+      .filter((b) => b.vs.length);
+    const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i]);
+    const head = headWords.length ? found.find((b) => same(b.words, headWords)) : undefined;
+    const offer = found.find((b) => b.words.length && same(b.words, offerWords.slice(0, b.words.length)));
+    if (!offer || (headWords.length && !head)) return null;
+    // Условия — хвост оффера после блока, как написаны в брифе (не капсом).
+    const raw = (o.texts.offer ?? "").trim().split(/\s+/);
+    const cond = (raw.length === offerWords.length ? raw.slice(offer.words.length) : offerWords.slice(offer.words.length)).join(" ");
+
+    const mine = (op: Op): op is TextOp =>
+      op.kind === "text" && !op.noArt && artWords(op.text).every((x) => headWords.includes(x) || offerWords.includes(x));
+    const lines = list.filter(mine);
+    if (!lines.length) return null;
+    const span = (op: TextOp) => {
+      const x0 = op.align === "center" ? op.x - op.maxW / 2 : op.align === "right" ? op.x - op.maxW : op.x;
+      return { x0, x1: x0 + op.maxW, y0: op.y - op.size * 0.55, y1: op.y + op.size * 0.55 };
+    };
+    const sp = lines.map(span);
+    const U = { x0: Math.min(...sp.map((b) => b.x0)), x1: Math.max(...sp.map((b) => b.x1)), y0: Math.min(...sp.map((b) => b.y0)), y1: Math.max(...sp.map((b) => b.y1)) };
+    const btn = list.find((op): op is Extract<Op, { kind: "button" }> => op.kind === "button");
+    const hero = list.find((op): op is Extract<Op, { kind: "hero" }> => op.kind === "hero");
+    const logo = list.find((op): op is Extract<Op, { kind: "logo" }> => op.kind === "logo");
+    const inBox = (op: Op, b: Box) => op.kind === "text" && op.x >= b.x && op.x <= b.x + b.w && op.y >= b.y && op.y <= b.y + b.h;
+    const labels = btn ? list.filter((op) => op.kind === "text" && op.noArt && inBox(op, btn.box)) : [];
+    const pad = Math.round(Math.min(w, h) * 0.06);
+    const ar = (v: { w: number; h: number }) => v.h / v.w;
+    /** Вариант блока под место: широкое место — самый вытянутый, иначе самый «столбиком». */
+    const pick = (vs: { i: number; w: number; h: number }[], wide: boolean) =>
+      vs.reduce((p, c) => (wide ? ar(c) < ar(p) : ar(c) > ar(p)) ? c : p);
+    const condFont = (size: number) => font(800, size, BODY_FONT);
+    const mineAny = (op: Op): boolean => mine(op);
+    // Дисклеймер («18+ · …»): всегда внизу баннера — по центру, а если там кнопка или надпись,
+    // у левого или правого края. Место под него снизу отнимаем у группы.
+    const noteWords = artWords(o.texts.note ?? "");
+    const notes = noteWords.length
+      ? list.filter((op): op is TextOp => op.kind === "text" && !mineAny(op) && !labels.includes(op) && artWords(op.text).every((x) => noteWords.includes(x)))
+      : [];
+    // Кегль — от размера баннера (~1,8% короткой стороны), не мельче раскладки и 7 px.
+    const nSize = notes.length ? Math.max(7, Math.min(...notes.map((n) => n.size)), Math.min(w, h) * 0.018) : 0;
+    const ne = Math.max(3, Math.round(Math.min(w, h) * 0.025));
+    let noteLines: string[] = [];
+    let noteSz = 0;
+    if (notes.length) {
+      const all = notes.map((n) => n.text).join(" ");
+      const one = fitSize(measure, all, 700, BODY_FONT, w - ne * 2, nSize, 6);
+      if (one) [noteLines, noteSz] = [[all], one];
+      else {
+        noteLines = notes.map((n) => n.text);
+        noteSz = Math.min(nSize, ...noteLines.map((t) => fitSize(measure, t, 700, BODY_FONT, w - ne * 2, nSize, 6) ?? 6));
+      }
+    }
+    const band = noteLines.length ? noteSz * 1.2 * noteLines.length + ne : 0;
+    const noteTop = h - band;
+    const placeNotes = (into: Op[]) => {
+      if (!noteLines.length) return;
+      const f = font(700, noteSz, BODY_FONT);
+      const tw = Math.min(w - ne * 2, Math.max(...noteLines.map((t) => measure(t, f))));
+      const y0 = noteTop;
+      const hits = (x0: number) =>
+        into.some((op) => {
+          const b = op.kind === "text" ? { x: op.x - 1, y: op.y - op.size * 0.55, w: 2, h: op.size * 1.1 } : "box" in op && op.kind !== "plate" && op.kind !== "shade" && op.kind !== "hero" ? op.box : null;
+          return !!b && b.x < x0 + tw && b.x + b.w > x0 && b.y < h && b.y + b.h > y0;
+        });
+      const spots: [number, CanvasTextAlign, number][] = [[(w - tw) / 2, "center", w / 2], [ne, "left", ne], [w - ne - tw, "right", w - ne]];
+      const [, align, x] = spots.find(([x0]) => !hits(x0)) ?? spots[0];
+      noteLines.forEach((text, i) =>
+        into.push({ kind: "text", text, x, y: y0 + noteSz * 1.2 * i + noteSz * 0.6, size: noteSz, font: f, color: "#ffffffd9", align, maxW: w - ne * 2, noArt: true }),
+      );
+    };
+    const out: Op[] = list.filter((op) => !mine(op) && op !== btn && !labels.includes(op) && !(notes as Op[]).includes(op));
+    const piece = (v: { i: number }, box: Box): Op => ({ kind: "piece", i: v.i, role: "text", box });
+    const condOp = (x: number, y: number, size: number, align: CanvasTextAlign, maxW: number): TextOp => ({
+      kind: "text", text: cond, x, y, size, font: condFont(size), color: "#ffffff", align, maxW, noArt: true,
+    });
+    const moveBtn = (nb: Box) => {
+      if (!btn) return;
+      const dx = nb.x - btn.box.x, dy = nb.y - btn.box.y;
+      out.push({ ...btn, box: nb });
+      for (const l of labels) if (l.kind === "text") out.push({ ...l, x: l.x + dx, y: l.y + dy });
+    };
+
+    // Низкая полоса: в ряд — [заголовок] [оффер над условиями], кнопка где была.
+    const btnBelow = !!btn && btn.box.y >= U.y1 - 2;
+    // Очень длинная полоса (970×90): [заголовок] [оффер | условия рядом] [кнопка крупнее] [дисклеймер столбиком на всю высоту].
+    if (kind === "strip" && h < 130 && !btnBelow && w / h >= 9.5 && head && btn && btn.box.x > U.x0) {
+      const hv0 = heroVis();
+      const heroR = hero ? hero.box.x + hero.box.w * hv0.x1 : 0;
+      const rowX0 = hero && heroR < U.x0 + 2 ? heroR + pad * 0.3 : U.x0;
+      const zy0 = Math.max(3, h * 0.08), zh = h - zy0 * 2;
+      const edgeR = w - Math.max(4, h * 0.08);
+      // Дисклеймер: по словам в 2–6 строк, кегль побольше, чтобы влез по высоте и не шире ~15% баннера.
+      let note: { lines: string[]; size: number; w: number } | null = null;
+      if (notes.length) {
+        const words = notes.map((n) => n.text).join(" ").split(/\s+/);
+        // Крупнейший кегль, при котором перенос по ширине (не шире 15% баннера) влезает по высоте.
+        const wrap = (fnt: string, maxW: number) => {
+          const lines: string[] = [];
+          let cur = "";
+          for (const wd of words) {
+            const t = cur ? cur + " " + wd : wd;
+            if (cur && measure(t, fnt) > maxW) (lines.push(cur), (cur = wd));
+            else cur = t;
+          }
+          if (cur) lines.push(cur);
+          return lines;
+        };
+        for (let size = h * 0.13; size >= 7 && !note; size -= 0.5) {
+          const fnt = font(700, size, BODY_FONT);
+          const maxLines = Math.floor(zh / (size * 1.2));
+          const minW = Math.max(...words.map((wd) => measure(wd, fnt)));
+          for (let mw = minW; mw <= w * 0.15 && !note; mw += 4) {
+            const lines = wrap(fnt, mw);
+            if (lines.length <= maxLines) note = { lines, size, w: Math.max(...lines.map((l) => measure(l, fnt))) };
+          }
+        }
+      }
+      const rowX1 = note ? edgeR - note.w - h * 0.15 : edgeR;
+      const gap = Math.max(4, zh * 0.1);
+      // Кнопка крупнее: ~62% высоты.
+      const bk = Math.max(1, (zh * 0.62) / btn.box.h);
+      const bw = btn.box.w * bk, bh = btn.box.h * bk;
+      const ov = pick(offer.vs, true);
+      const hv = pick(head.vs, true);
+      // Оффер и условия рядом: [блок] [на первую / ставку] — условия в две строки, если слов больше одного.
+      const cw0 = cond.split(" ");
+      let cLines = [cond];
+      if (cw0.length > 1) {
+        let bestI = 1, bestW = Infinity;
+        for (let i = 1; i < cw0.length; i++) {
+          const mw = Math.max(measure(cw0.slice(0, i).join(" "), condFont(10)), measure(cw0.slice(i).join(" "), condFont(10)));
+          if (mw < bestW) [bestW, bestI] = [mw, i];
+        }
+        cLines = [cw0.slice(0, bestI).join(" "), cw0.slice(bestI).join(" ")];
+      }
+      let oh = zh * 0.86;
+      let cs = cond ? (cLines.length > 1 ? oh * 0.36 : oh * 0.34) : 0;
+      let hh = zh * 0.94;
+      const widths = () => {
+        const ow = oh / ar(ov);
+        const cw = cond ? Math.max(...cLines.map((l) => measure(l, condFont(cs)))) : 0;
+        return { ow, cw, hw: hh / ar(hv), grp: ow + (cond ? gap + cw : 0) };
+      };
+      let m = widths();
+      const avail = rowX1 - rowX0 - bw - gap * 4;
+      if (m.hw + m.grp > avail) {
+        const k = avail / (m.hw + m.grp);
+        [oh, cs, hh] = [oh * k, cs * k, hh * k];
+        m = widths();
+      }
+      const sGap = (rowX1 - rowX0 - m.hw - m.grp - bw) / 4;
+      let x = rowX0 + sGap;
+      out.push(piece(hv, { x, y: zy0 + (zh - hh) / 2, w: m.hw, h: hh }));
+      x += m.hw + sGap;
+      out.push(piece(ov, { x, y: zy0 + (zh - oh) / 2, w: m.ow, h: oh }));
+      if (cond)
+        cLines.forEach((t, i) =>
+          out.push({ ...condOp(x + m.ow + gap, zy0 + zh / 2 + (i - (cLines.length - 1) / 2) * cs * 1.12, cs, "left", m.cw + 2), text: t }),
+        );
+      x += m.grp + sGap;
+      const nb = { x, y: zy0 + (zh - bh) / 2, w: bw, h: bh };
+      out.push({ ...btn, box: nb });
+      for (const l of labels)
+        if (l.kind === "text") {
+          const size = l.size * bk;
+          out.push({ ...l, x: nb.x + (l.x - btn.box.x) * bk, y: nb.y + (l.y - btn.box.y) * bk, size, font: l.font.replace(/[\d.]+px/, `${size}px`), maxW: l.maxW * bk });
+        }
+      if (note) {
+        const n = note;
+        const ny = zy0 + (zh - n.lines.length * n.size * 1.2) / 2;
+        n.lines.forEach((text, i) =>
+          out.push({ kind: "text", text, x: edgeR - n.w, y: ny + n.size * 1.2 * i + n.size * 0.6, size: n.size, font: font(700, n.size, BODY_FONT), color: "#ffffffd9", align: "left", maxW: n.w + 2, noArt: true }),
+        );
+      } else placeNotes(out);
+      return out;
+    }
+
+    if (kind === "strip" && h < 130 && !btnBelow) {
+      // Ряд от героя до правого края: [заголовок] [оффер] [кнопка] с равными промежутками — без дыр.
+      const hv0 = heroVis();
+      const heroR = hero ? hero.box.x + hero.box.w * hv0.x1 : 0;
+      const rowX0 = hero && heroR < U.x0 + 2 ? heroR + pad * 0.3 : U.x0;
+      const sideBtn = !!btn && btn.box.x > U.x0;
+      const rowX1 = sideBtn ? w - Math.max(4, pad * 0.5) : U.x1;
+      const zx0 = rowX0, zx1 = sideBtn && btn ? rowX1 - btn.box.w - pad * 0.5 : rowX1;
+      const nH = band;
+      const zw = zx1 - zx0, zy0 = Math.max(2, pad * 0.4), zh = h - zy0 * 2 - nH;
+      const gap = Math.max(3, zh * 0.08);
+      const ov = pick(offer.vs, true);
+      let cSize = cond ? Math.max(7, zh * 0.22) : 0;
+      let oh = cond ? zh - cSize * 1.15 - gap * 0.5 : zh * 0.9;
+      let ow = oh / ar(ov);
+      if (ow > zw) [ow, oh] = [zw, zw * ar(ov)];
+      if (cond) cSize = Math.min(cSize, fitSize(measure, cond, 800, BODY_FONT, zw, cSize, 7) ?? 0);
+      const cw = cond && cSize ? Math.min(zw, measure(cond, condFont(cSize))) : 0;
+      const stackW = Math.max(ow, cw);
+      const stackH = oh + (cSize ? cSize * 1.15 + gap * 0.5 : 0);
+      let hv = head ? pick(head.vs, true) : null;
+      let hw = 0, hh = 0;
+      if (hv) {
+        hh = zh * 0.92;
+        hw = hh / ar(hv);
+        const room = zw - stackW - gap * 3;
+        if (hw > room) [hw, hh] = [room, room * ar(hv)];
+        if (hh < zh * 0.5) hv = null;
+      }
+      const items = (hv ? 1 : 0) + 1 + (sideBtn ? 1 : 0);
+      const used = (hv ? hw : 0) + stackW + (sideBtn && btn ? btn.box.w : 0);
+      const sGap = Math.max(gap, (rowX1 - rowX0 - used) / (items + 1));
+      let x = rowX0 + sGap;
+      if (hv) {
+        out.push(piece(hv, { x, y: zy0 + (zh - hh) / 2, w: hw, h: hh }));
+        x += hw + sGap;
+      }
+      const sy = zy0 + (zh - stackH) / 2;
+      out.push(piece(ov, { x: x + (stackW - ow) / 2, y: sy, w: ow, h: oh }));
+      if (cSize) out.push(condOp(x + stackW / 2, sy + oh + gap * 0.5 + cSize * 0.575, cSize, "center", zw));
+      if (btn) moveBtn(sideBtn ? { ...btn.box, x: x + stackW + sGap, y: zy0 + (zh - btn.box.h) / 2 } : nH ? { ...btn.box, y: zy0 + (zh - btn.box.h) / 2 } : btn.box);
+      placeNotes(out);
+      return out;
+    }
+
+    // Высокая полоса (970×250): две колонки от героя до края — [заголовок] | [оффер, условия, кнопка].
+    if (head && ((kind === "strip" && h >= 130) || mode === "2col")) {
+      const hv0 = heroVis();
+      const heroR = hero ? hero.box.x + hero.box.w * hv0.x1 : 0;
+      const heroL = hero ? hero.box.x + hero.box.w * hv0.x0 : w;
+      const heroLeft = !!hero && (heroL + heroR) / 2 < w / 2;
+      const zx0 = heroLeft ? Math.max(pad, heroR + pad * 0.3) : pad;
+      const zx1 = hero && !heroLeft && heroL > w * 0.4 ? heroL - pad * 0.3 : w - pad;
+      const zy0 = pad * 0.8, zy1 = (band ? noteTop : h) - pad * 0.8;
+      const Z = zx1 - zx0, H = zy1 - zy0;
+      const gap = Math.max(4, H * 0.05);
+      const hv = pick(head.vs, false);
+      const ov = pick(offer.vs, true);
+      const bh = btn ? btn.box.h : 0, bw = btn ? btn.box.w : 0;
+      // Колонка Б: оффер + условия (0,3 высоты оффера) + кнопка — по высоте H.
+      const solveB = (oh: number) => {
+        const cs = cond ? Math.max(8, oh * 0.3) : 0;
+        return { oh, ow: oh / ar(ov), cs, tot: oh + (cs ? cs * 1.2 + gap : 0) + (btn ? bh + gap : 0) };
+      };
+      let b = solveB((H - (btn ? bh + gap : 0) - (cond ? gap : 0)) / (1 + (cond ? 0.36 : 0)));
+      let hh = H * 0.92, hw = hh / ar(hv);
+      // Не влезает по ширине — ужимаем обе колонки поровну (кнопка своего размера).
+      const sp = Z - Math.max(b.ow, bw) - hw;
+      if (sp < pad * 3) {
+        const k = (Z - pad * 3) / (hw + Math.max(b.ow, bw));
+        hw *= k;
+        hh *= k;
+        b = solveB(b.oh * k);
+      }
+      if (cond) b.cs = Math.min(b.cs, fitSize(measure, cond, 800, BODY_FONT, Math.max(b.ow, bw) * 1.1, Math.max(b.cs, 7), 7) ?? 7);
+      b.tot = b.oh + (cond ? b.cs * 1.2 + gap : 0) + (btn ? bh + gap : 0);
+      const colB = Math.max(b.ow, bw);
+      const sGap = (Z - hw - colB) / 3;
+      const ax = zx0 + sGap;
+      out.push(piece(hv, { x: ax, y: zy0 + (H - hh) / 2, w: hw, h: hh }));
+      const bx = ax + hw + sGap, bc = bx + colB / 2;
+      let y = zy0 + (H - b.tot) / 2;
+      out.push(piece(ov, { x: bc - b.ow / 2, y, w: b.ow, h: b.oh }));
+      y += b.oh + gap;
+      if (cond) {
+        out.push(condOp(bc, y + b.cs * 0.6, b.cs, "center", colB * 1.1));
+        y += b.cs * 1.2 + gap;
+      }
+      if (btn) moveBtn({ ...btn.box, x: bc - bw / 2, y });
+      placeNotes(out);
+      return out;
+    }
+
+    // Колонка. Кнопка в той же колонке сразу под текстом — едет с группой.
+    // Полоса: колонка — всё место между героем и кнопкой (раскладка шрифта брала уже).
+    if (kind === "strip") {
+      const heroR = hero ? hero.box.x + hero.box.w * 0.85 : -1;
+      if (hero && heroR < U.x0) U.x0 = heroR + pad * 0.5;
+      if (btn && !btnBelow && btn.box.x > U.x1) U.x1 = btn.box.x - pad;
+    }
+    // Колонка — всё свободное место до видимого края героя (раскладка шрифта брала уже: дыры).
+    const hvis = heroVis();
+    const heroOverlapX = !!hero && Math.min(U.x1, hero.box.x + hero.box.w) - Math.max(U.x0, hero.box.x) > (U.x1 - U.x0) * 0.3;
+    if (kind !== "strip" && hero) {
+      const hL = hero.box.x + hero.box.w * hvis.x0, hR = hero.box.x + hero.box.w * hvis.x1;
+      const hc = (hL + hR) / 2, uc = (U.x0 + U.x1) / 2;
+      if (heroOverlapX && hero.box.y > U.y0) {
+        U.x0 = Math.min(U.x0, pad * 0.7);
+        U.x1 = Math.max(U.x1, w - pad * 0.7);
+      } else if (hc > uc) {
+        U.x0 = Math.min(U.x0, pad);
+        U.x1 = Math.max(U.x1, Math.min(w - pad, hL - pad * 0.3));
+      } else {
+        U.x0 = Math.min(U.x0, Math.max(pad, hR + pad * 0.3));
+        U.x1 = Math.max(U.x1, w - pad);
+      }
+    }
+    let cx = (U.x0 + U.x1) / 2;
+    let W = U.x1 - U.x0;
+    const btnIn = !!btn && btn.box.x + btn.box.w / 2 > U.x0 && btn.box.x + btn.box.w / 2 < U.x1 && btn.box.y >= U.y1 - 2 && btn.box.y - U.y1 < h * 0.22;
+    const heroBelow = !!hero && Math.min(U.x1, hero.box.x + hero.box.w) - Math.max(U.x0, hero.box.x) > W * 0.3 && hero.box.y > U.y0;
+    let top = pad;
+    if (logo && logo.box.y + logo.box.h <= U.y0 + 2) top = logo.box.y + logo.box.h + pad * 0.5;
+    let bottom = h - pad;
+    // Герой под текстом: текст не заходит на него (на голову).
+    if (heroBelow && hero) bottom = Math.max(U.y1, hero.box.y);
+    // Кнопка под колонкой (не сбоку) — колонка кончается над ней.
+    const btnUnder = !!btn && btn.box.x < U.x1 && btn.box.x + btn.box.w > U.x0 && btn.box.y > U.y0;
+    if (btn && !btnIn && btnUnder) bottom = Math.min(bottom, btn.box.y - pad * 0.5);
+    if (btnIn && btn) bottom = Math.max(bottom, btn.box.y + btn.box.h);
+    if (band) bottom = Math.min(bottom, noteTop - Math.max(2, pad * 0.3));
+    const zh = bottom - top;
+    const gap = Math.max(3, Math.round(zh * 0.035));
+    const wide = W / zh > 2.6;
+    const ov = pick(offer.vs, wide);
+    const fixed = btnIn && btn ? btn.box.h + gap : 0;
+    // Высота: заголовку — не больше ~40% колонки, остальное офферу с условиями (оффер важнее).
+    const build = (hv: { i: number; w: number; h: number } | null) => {
+      const n = (hv ? 1 : 0) + 1 + (cond ? 1 : 0);
+      const avail = zh - fixed - gap * (n - 1);
+      let hw = 0, hh = 0;
+      if (hv) {
+        hw = W * 0.82;
+        hh = hw * ar(hv);
+        if (hh > avail * 0.42) [hh, hw] = [avail * 0.42, (avail * 0.42) / ar(hv)];
+      }
+      let ow = W, oh = W * ar(ov);
+      let cs = cond ? Math.max(8, oh * 0.3) : 0;
+      const k = Math.min(1, (avail - hh) / (oh + cs * 1.2));
+      [ow, oh, cs] = [ow * k, oh * k, cs * k];
+      if (cond) cs = Math.min(cs, fitSize(measure, cond, 800, BODY_FONT, W, Math.max(cs, 7), 7) ?? 7);
+      return { hv, hw, hh, ow, oh, cs, total: hh + oh + (cond ? cs * 1.2 : 0) + fixed + gap * (n - 1) };
+    };
+    const make = () => {
+      const g0 = build(head ? pick(head.vs, wide) : null);
+      // Заголовок мельче трети колонки или ниже 14 px — не читается рядом с оффером: убираем.
+      return g0.hv && (g0.hw < W * 0.33 || g0.hh < 14) ? build(null) : g0;
+    };
+    let g = make();
+    const align = lines[0].align;
+    const xAt = (bw: number) => (align === "center" ? cx - bw / 2 : align === "right" ? U.x1 - bw : U.x0);
+    // Герой сбоку: колонка растёт, пока блоки не упрутся в силуэт героя (по строкам альфы),
+    // а не в его прямоугольник — у фигуры в прыжке сверху и снизу много свободного места.
+    if (kind !== "strip" && hero && !heroBelow && hvis.rowL.length) {
+      const S = hvis.rowL.length;
+      const heroRight = (hero.box.x + hero.box.w * (hvis.x0 + hvis.x1) / 2) > (U.x0 + U.x1) / 2;
+      const edge = (y0: number, y1: number) => {
+        let e = heroRight ? Infinity : -Infinity;
+        const r0 = Math.max(0, Math.floor(((y0 - hero.box.y) / hero.box.h) * S));
+        const r1 = Math.min(S - 1, Math.ceil(((y1 - hero.box.y) / hero.box.h) * S));
+        for (let r = r0; r <= r1; r++) {
+          if (hvis.rowR[r] < 0) continue;
+          const xL = hero.box.x + hero.box.w * hvis.rowL[r], xR = hero.box.x + hero.box.w * hvis.rowR[r];
+          e = heroRight ? Math.min(e, xL) : Math.max(e, xR);
+        }
+        return e;
+      };
+      const x0a = U.x0, x1a = U.x1;
+      const set = (Wc: number) => {
+        W = Wc;
+        if (heroRight) [U.x0, U.x1] = [x0a, x0a + Wc];
+        else [U.x0, U.x1] = [x1a - Wc, x1a];
+        cx = (U.x0 + U.x1) / 2;
+        return make();
+      };
+      const fits = (gg: ReturnType<typeof build>) => {
+        let yy = top + (zh - gg.total) / 2;
+        const boxes: Box[] = [];
+        if (gg.hv) (boxes.push({ x: xAt(gg.hw), y: yy, w: gg.hw, h: gg.hh }), (yy += gg.hh + gap));
+        boxes.push({ x: xAt(gg.ow), y: yy, w: gg.ow, h: gg.oh });
+        yy += gg.oh + gap;
+        if (cond) {
+          const cw = Math.min(W, measure(cond, condFont(gg.cs)));
+          boxes.push({ x: xAt(cw), y: yy, w: cw, h: gg.cs * 1.2 });
+          yy += gg.cs * 1.2 + gap;
+        }
+        if (btnIn && btn) boxes.push({ x: xAt(btn.box.w), y: yy, w: btn.box.w, h: btn.box.h });
+        const m = pad * 0.3;
+        return boxes.every((b) => {
+          const e = edge(b.y, b.y + b.h);
+          return heroRight ? b.x + b.w <= e - m : b.x >= e + m;
+        });
+      };
+      const maxW = heroRight ? w - pad - x0a : x1a - pad;
+      let lo = W, hi = Math.max(W, maxW);
+      if (fits(set(hi))) lo = hi;
+      else
+        for (let it = 0; it < 12; it++) {
+          const mid = (lo + hi) / 2;
+          if (fits(set(mid))) lo = mid;
+          else hi = mid;
+        }
+      g = set(lo);
+      // Группа уже колонки (упёрлась в высоту) — прижимаем к внешнему краю баннера.
+      const condW = cond ? Math.min(W, measure(cond, condFont(g.cs))) : 0;
+      const Gw = Math.max(g.hw, g.ow, condW, btnIn && btn ? btn.box.w : 0);
+      const gy = top + (zh - g.total) / 2;
+      const e = edge(gy, gy + g.total);
+      const m = pad * 0.3;
+      const f0 = heroRight ? x0a : Math.max(x1a - maxW, isFinite(e) ? e + m : x0a);
+      const f1 = heroRight ? Math.min(x0a + maxW, isFinite(e) ? e - m : x0a + W) : x1a;
+      if (Gw < W && f1 - f0 >= Gw) {
+        // К внешнему краю (не посередине): пустота слева читалась дырой, у героя — воздух.
+        cx = heroRight ? f0 + Gw / 2 : f1 - Gw / 2;
+        [U.x0, U.x1] = [cx - Gw / 2, cx + Gw / 2];
+        W = Gw;
+        // Между группой и героем пусто — двигаем героя к тексту, пока его край не отходит от края баннера.
+        const slack = heroRight ? f1 - U.x1 : U.x0 - f0;
+        const visR = hero.box.x + hero.box.w * hvis.x1, visL = hero.box.x + hero.box.w * hvis.x0;
+        const room = heroRight ? visR - (w - pad * 0.5) : pad * 0.5 - visL;
+        // Не дальше половины пустоты: герой встаёт посередине оставшегося места, а не уходит от края целиком.
+        const sh = Math.min(slack - pad, Math.max(0, room, slack / 2));
+        if (sh > 2) {
+          const i = out.indexOf(hero);
+          if (i >= 0) out[i] = { ...hero, box: { ...hero.box, x: hero.box.x + (heroRight ? -sh : sh) } };
+        }
+      }
+    }
+    let y = heroBelow ? top : top + (zh - g.total) / 2;
+    if (g.hv) {
+      out.push(piece(g.hv, { x: xAt(g.hw), y, w: g.hw, h: g.hh }));
+      y += g.hh + gap;
+    }
+    out.push(piece(ov, { x: xAt(g.ow), y, w: g.ow, h: g.oh }));
+    y += g.oh + gap;
+    if (cond) {
+      out.push(condOp(align === "center" ? cx : align === "right" ? U.x1 : U.x0, y + g.cs * 0.6, g.cs, align, W));
+      y += g.cs * 1.2 + gap;
+    }
+    // Герой под текстом растёт вверх до группы (низ на месте) — без пустоты между ними.
+    if (heroBelow && hero) {
+      const target = y + gap * 0.5;
+      const visTop = hero.box.y + hero.box.h * hvis.y0;
+      if (visTop > target + 4) {
+        const bot = hero.box.y + hero.box.h;
+        const nh = Math.min(hero.box.h * 1.6, (bot - target) / Math.max(0.2, 1 - hvis.y0));
+        const nw = hero.box.w * (nh / hero.box.h);
+        const i = out.indexOf(hero);
+        if (i >= 0) out[i] = { ...hero, box: { x: hero.box.x + hero.box.w / 2 - nw / 2, y: bot - nh, w: nw, h: nh } };
+      }
+    }
+    // Кнопка не в группе (портрет: внизу под героем) — над строкой дисклеймера.
+    if (btn) moveBtn(btnIn ? { ...btn.box, x: xAt(btn.box.w), y } : band && btn.box.y + btn.box.h > noteTop - 2 ? { ...btn.box, y: noteTop - 2 - btn.box.h } : btn.box);
+    placeNotes(out);
+    return out;
+  };
+  /** Строки, из которых целиком складывается текст блока, → блок на их место (в отведённую им колонку). */
+  const withBlocks = (list: Op[]): Op[] => {
+    let out = list;
+    let off = blockBase;
+    for (const bl of o.blocks ?? []) {
+      const want = artWords(bl.text);
+      const vs = bl.variants.map((v, j) => ({ v, i: off + j })).filter((x) => pieceImgs[x.i]);
+      off += bl.variants.length;
+      const idx = out.flatMap((op, i) => (op.kind === "text" && !op.noArt ? [i] : []));
+      let hit: number[] | null = null;
+      for (let a = 0; a < idx.length && !hit; a++) {
+        const got: string[] = [];
+        const run: number[] = [];
+        for (let k = a; k < idx.length && got.length < want.length; k++) {
+          got.push(...artWords((out[idx[k]] as TextOp).text));
+          run.push(idx[k]);
+        }
+        if (got.length === want.length && got.every((x, i) => x === want[i])) hit = run;
+      }
+      if (!hit || !vs.length) continue;
+      const lines = hit.map((i) => out[i] as TextOp);
+      const boxes = lines.map((op) => {
+        const tw = Math.min(op.maxW, measure(op.text, op.font));
+        const x = op.align === "center" ? op.x - tw / 2 : op.align === "right" ? op.x - tw : op.x;
+        return { x, y: op.y - op.size * 0.55, w: tw, h: op.size * 1.1 };
+      });
+      const top = Math.min(...boxes.map((b) => b.y));
+      const bottom = Math.max(...boxes.map((b) => b.y + b.h));
+      const roomW = Math.max(...lines.map((op) => op.maxW), ...boxes.map((b) => b.w));
+      const roomH = (bottom - top) * 1.15;
+      const best = vs
+        .map((x) => ({ ...x, k: Math.min(roomW / x.v.w, roomH / x.v.h) }))
+        .reduce((p, c) => (c.k * c.k * c.v.w * c.v.h > p.k * p.k * p.v.w * p.v.h ? c : p));
+      const bw = best.v.w * best.k;
+      const bh = best.v.h * best.k;
+      const { align, x: ax } = lines[0];
+      const bx = align === "center" ? ax - bw / 2 : align === "right" ? ax - bw : ax;
+      // Низом — к низу своих строк: блок ниже строк по высоте, иначе дыра до следующей строки.
+      const piece: Op = { kind: "piece", i: best.i, role: bl.role ?? "text", box: { x: bx, y: Math.max(top - (roomH - (bottom - top)), bottom - bh), w: bw, h: bh } };
+      const first = hit[0];
+      const drop = new Set(hit);
+      // Остаток оффера после блока (условия: «на первую ставку») — шрифтом и тише блока:
+      // жирный капс того же кегля перебивал рисованную надпись.
+      const offerWords = artWords(o.texts.offer);
+      const restOf = (op: Op) =>
+        op.kind === "text" && !op.noArt && !drop.has(out.indexOf(op)) &&
+        want.every((x) => offerWords.includes(x)) && artWords(op.text).every((x) => offerWords.includes(x) && !want.includes(x));
+      out = out.flatMap((op, i): Op[] => {
+        if (i === first) return [piece];
+        if (drop.has(i)) return [];
+        if (op.kind === "text" && restOf(op)) {
+          const size = op.size * 0.78;
+          return [{ ...op, size, font: `800 ${size}px ${BODY_FONT}`, noArt: true }];
+        }
+        return [op];
+      });
+    }
+    return out;
+  };
   const ctaImg = o.cta ? await loadArt(o.cta.src).catch(() => null) : null;
   const heroLayer = o.heroSrc ? await loadHero(o.heroSrc).catch(() => null) : null;
   const heroImg = heroLayer?.img ?? null;
@@ -1726,18 +2336,23 @@ export async function prepareBanner(
   /** Строка целиком из ассетов → слова с масштабом; иначе null (рисуем шрифтом). */
   const artLine = (op: { text: string; size: number; noArt?: boolean }) => {
     if (op.noArt || !art.size) return null;
-    const words = artWords(op.text).map((w) => art.get(w));
+    const texts = artWords(op.text);
+    const words = texts.map((w) => art.get(w));
     if (!words.length || words.some((p) => !p)) return null;
     const k = (op.size * 1.12) / artRefH;
     const gap = op.size * 0.18;
     const list = words as NonNullable<(typeof words)[number]>[];
     // Слова строки — одной высоты букв и на одной базовой линии: рамки у слов разные
     // (точки Ё, хвосты Д и Щ), по рамке «ЗВЁЗДНАЯ» выходит крупнее «НЕДЕЛИ» и выше неё.
+    // Знаки без букв и цифр (тире, двоеточие) — в масштабе листа, а не по высоте букв:
+    // «—» по своей рамке растягивался до высоты строки в широкую плашку.
+    const sign = texts.map((t) => !/[\p{L}\p{N}]/u.test(t));
     const capPx = (p: (typeof list)[number]) => (p.cap[1] - p.cap[0]) * p.h;
-    const cap = list.length > 1 ? (k * list.reduce((sum, p) => sum + capPx(p), 0)) / list.length : 0;
-    const ks = list.map((p) => (cap && capPx(p) > 0 ? cap / capPx(p) : k));
+    const lettered = list.filter((_, i) => !sign[i]);
+    const cap = list.length > 1 && lettered.length ? (k * lettered.reduce((sum, p) => sum + capPx(p), 0)) / lettered.length : 0;
+    const ks = list.map((p, i) => (cap && !sign[i] && capPx(p) > 0 ? cap / capPx(p) : k));
     const width = list.reduce((sum, p, i) => sum + p.w * ks[i], 0) + gap * (list.length - 1);
-    return { words: list, k, ks, cap, gap, width };
+    return { words: list, k, ks, cap, gap, width, sign };
   };
   const sizeOf = (f: string) => parseFloat(/(\d+(?:\.\d+)?)px/.exec(f)?.[1] ?? "16");
   const mc = document.createElement("canvas").getContext("2d")!;
@@ -1758,7 +2373,85 @@ export async function prepareBanner(
       Object.entries(decorImgs).map(([k, img]) => [k, { w: img.naturalWidth, h: img.naturalHeight }]),
     ),
   };
-  const ops = layoutBanner(w, h, kind, full, measure);
+  const laid = layoutBanner(w, h, kind, full, measure);
+  /** Самая большая пустая область (доля площади): сетка 32×32, заняты блоки, кнопка, текст, силуэт героя. */
+  const holeScore = (ops: Op[]): number => {
+    const N = 32, cw = w / N, ch = h / N;
+    const busy: boolean[][] = Array.from({ length: N }, () => Array(N).fill(false));
+    const mark = (b: Box, grow = 0) => {
+      const x0 = Math.max(0, Math.floor((b.x - grow) / cw)), x1 = Math.min(N - 1, Math.floor((b.x + b.w + grow) / cw));
+      const y0 = Math.max(0, Math.floor((b.y - grow) / ch)), y1 = Math.min(N - 1, Math.floor((b.y + b.h + grow) / ch));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) busy[y][x] = true;
+    };
+    const hv = heroVis();
+    for (const op of ops) {
+      if (op.kind === "text") {
+        const tw = Math.min(op.maxW, measure(op.text, op.font));
+        const x = op.align === "center" ? op.x - tw / 2 : op.align === "right" ? op.x - tw : op.x;
+        mark({ x, y: op.y - op.size * 0.6, w: tw, h: op.size * 1.2 }, Math.min(w, h) * 0.02);
+      } else if (op.kind === "hero") {
+        const S = hv.rowL.length;
+        if (!S) mark(op.box);
+        else
+          for (let r = 0; r < S; r++) {
+            if (hv.rowR[r] < 0) continue;
+            mark({ x: op.box.x + op.box.w * hv.rowL[r], y: op.box.y + (op.box.h * r) / S, w: op.box.w * (hv.rowR[r] - hv.rowL[r]), h: op.box.h / S });
+          }
+      } else if (op.kind === "piece" || op.kind === "button" || op.kind === "logo" || op.kind === "badge") mark(op.box, Math.min(w, h) * 0.02);
+    }
+    // Наибольший пустой прямоугольник — по гистограммам строк.
+    const hts = Array(N).fill(0);
+    let best = 0;
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) hts[x] = busy[y][x] ? 0 : hts[x] + 1;
+      const st: number[] = [];
+      for (let x = 0; x <= N; x++) {
+        const cur = x < N ? hts[x] : 0;
+        while (st.length && hts[st[st.length - 1]] >= cur) {
+          const top = hts[st.pop()!];
+          const left = st.length ? st[st.length - 1] + 1 : 0;
+          best = Math.max(best, top * (x - left));
+        }
+        st.push(x);
+      }
+    }
+    return best / (N * N);
+  };
+  // Раскладка с блоками: пробуем варианты композиции и берём тот, где самая большая дыра меньше.
+  const restackBest = (list: Op[]): Op[] | null => {
+    const first = restack(list);
+    if (!first) return null;
+    const cands: { name: string; ops: Op[] }[] = [{ name: "auto", ops: first }];
+    const add = (name: string, l: Op[], m: "auto" | "2col" = "auto") => {
+      const r = restack(l, m);
+      if (r) cands.push({ name, ops: r });
+    };
+    if (kind !== "strip" && w / h >= 1.3) add("2col", list, "2col");
+    // Герой крупнее/мельче: якорь — его угол у края баннера (низ, внешняя сторона), текст перестраивается.
+    const hero = list.find((op): op is Extract<Op, { kind: "hero" }> => op.kind === "hero");
+    if (hero && kind !== "strip") {
+      const b = hero.box;
+      const cxh = b.x + b.w / 2;
+      const ax = Math.abs(cxh - w / 2) < w * 0.15 ? cxh : cxh > w / 2 ? b.x + b.w : b.x;
+      for (const k of [0.82, 1.18]) {
+        const nb = { x: ax - (ax - b.x) * k, y: b.y + b.h - b.h * k, w: b.w * k, h: b.h * k };
+        // Не обрезаем героя сильнее, чем было: голова не уходит за верх, бока — за края.
+        const hv = heroVis(), e = Math.min(w, h) * 0.05;
+        const vis = (bx: Box) => ({ t: bx.y + bx.h * hv.y0, l: bx.x + bx.w * hv.x0, r: bx.x + bx.w * hv.x1 });
+        const o0 = vis(b), n0 = vis(nb);
+        if (n0.t < Math.min(o0.t, e) || n0.l < Math.min(o0.l, 0) || n0.r > Math.max(o0.r, w)) continue;
+        add(`hero×${k}`, list.map((op) => (op === hero ? { ...hero, box: nb } : op)));
+      }
+    }
+    // Оценка: самая большая дыра минус бонус за площадь надписей (крупный текст лучше).
+    const textFrac = (ops: Op[]) =>
+      ops.reduce((a, op) => a + (op.kind === "piece" && op.role === "text" ? op.box.w * op.box.h : 0), 0) / (w * h);
+    const scored = cands.map((c) => ({ ...c, s: holeScore(c.ops) - 0.25 * textFrac(c.ops) }));
+    const win = scored.reduce((p, c) => (c.s < p.s - 0.01 ? c : p));
+    if (process.env.NODE_ENV !== "production") console.log(`[holes] ${w}x${h} ${scored.map((c) => `${c.name}=${(c.s * 100).toFixed(0)}%`).join(" ")} → ${win.name}`);
+    return win.ops;
+  };
+  const ops = withAge(withSmallButton(restackBest(laid) ?? withBlocks(laid)));
   const slideList = bannerSlides(full);
   const slides = slideList.length > 1 ? slideList : [];
   // Из кадра берём только его надписи и лого; фон, герой и кнопка — общие.
@@ -1770,7 +2463,7 @@ export async function prepareBanner(
 
   // Всё ли из текстов влезло: сверяем по словам (сокращения «50K», «FS» — не потеря).
   const bag = (x: string) => new Set(compactOffer(x).toUpperCase().match(/[\p{L}\d]+/gu) ?? []);
-  const onBanner = bag(ops.map((op) => (op.kind === "text" ? op.text : "")).join(" "));
+  const onBanner = bag(laid.map((op) => (op.kind === "text" ? op.text : "")).join(" "));
   const lost = (x?: string) => !!x && [...bag(x)].some((word) => !/^(И|AND|Y|E|UND|ET|VE|ТА|І)$/.test(word) && !onBanner.has(word));
   const missing: SlideName[] =
     o.pieces || o.split ? [] : (["headline", "offer", "note"] as const).filter((key) => lost(o.texts[key]));
@@ -2149,14 +2842,15 @@ export async function prepareBanner(
       } else if (op.kind === "badge") {
         const b = op.box;
         g.save();
-        roundRect(g, b, b.h * 0.12);
-        g.fillStyle = "rgba(0,0,0,.55)";
+        // Кружок: мелкий знак в углу, не плашка.
+        roundRect(g, b, b.h * 0.5);
+        g.fillStyle = "rgba(0,0,0,.45)";
         g.fill();
-        g.lineWidth = Math.max(1.5, b.h * 0.04);
+        g.lineWidth = Math.max(1, b.h * 0.06);
         g.strokeStyle = "rgba(255,255,255,.9)";
         g.stroke();
         g.fillStyle = "#ffffff";
-        g.font = font(800, b.h * 0.42, BODY_FONT);
+        g.font = font(800, b.h * 0.36, BODY_FONT);
         g.textAlign = "center";
         g.textBaseline = "middle";
         g.fillText(op.text, b.x + b.w / 2, b.y + b.h / 2);
@@ -2230,7 +2924,8 @@ export async function prepareBanner(
             const pw = p.w * a.ks[i] * fit;
             const ph = p.h * a.ks[i] * fit;
             // Базовая линия общая: низ основных букв — на op.y + половина высоты букв.
-            const py = a.cap ? op.y + (a.cap * fit) / 2 - p.cap[1] * ph : op.y - ph / 2;
+            // Знак — по середине букв строки (середина его краски на op.y).
+            const py = a.sign[i] ? op.y - ((p.cap[0] + p.cap[1]) / 2) * ph : a.cap ? op.y + (a.cap * fit) / 2 - p.cap[1] * ph : op.y - ph / 2;
             const px = x;
             moved(g, wm(op, i), px + pw / 2, op.y, () =>
               g.drawImage(p.img, px, py, pw, ph),

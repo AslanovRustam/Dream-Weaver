@@ -30,7 +30,8 @@ export function wrapUnits(text: string): string[][] {
     const glue =
       next !== undefined &&
       // Разделитель условий — в конце строки, не в начале.
-      (next === "·" || isSep(w) || isPrep(w) || (isNum(w) && !isNum(next) && !isSep(next) && !isPrep(next)));
+      // Тире «Динамо — Чорноморець» — в конце строки, не в начале следующей.
+      (next === "·" || /^[—–-]$/.test(next) || isSep(w) || isPrep(w) || (isNum(w) && !isNum(next) && !isSep(next) && !isPrep(next)));
     if (!glue) {
       units.push(cur);
       cur = [];
