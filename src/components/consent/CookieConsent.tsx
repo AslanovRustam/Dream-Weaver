@@ -8,20 +8,22 @@ import { Cookie, ShieldCheck, Sliders, X } from "lucide-react";
 import { track } from "@/lib/analytics";
 import { useT } from "@/lib/i18n";
 import {
+  ALL_ON,
   clearNonEssentialStorage,
   CONSENT_EVENT,
   CONSENT_OPEN_EVENT,
   MINIMAL,
   getConsent,
+  needsConsentChoice,
   saveConsent,
   type ConsentCategories,
 } from "@/lib/consent";
 
 // Cookie notice + settings. The copy says what we really store (see
-// lib/consent.ts): no cookies of our own, no analytics, no ad pixels — a
-// session in localStorage plus preferences and drafts. So this is a notice
-// with a real control, not a consent wall: it never covers the page, and
-// turning functional storage off actually wipes that storage.
+// lib/consent.ts): no cookies of our own, no ad pixels — a session in
+// localStorage plus preferences and drafts, and first-party analytics only
+// with consent. So this is a notice with a real control, not a consent wall:
+// it never covers the page, and turning a category off actually stops it.
 
 type Row = {
   id: keyof ConsentCategories;
@@ -30,8 +32,9 @@ type Row = {
   hasNote?: boolean;
 };
 
-// Consent is never pre-ticked: analytics starts off, and stays off until
-// somebody turns it on deliberately.
+// The settings dialog is never pre-ticked: analytics starts off there, and
+// stays off until somebody turns it on. "Accept all" in the banner is the
+// other deliberate way to turn it on — the banner text names analytics.
 const DEFAULT_DRAFT: ConsentCategories = { necessary: true, functional: true, analytics: false };
 
 const ROWS: Row[] = [
@@ -50,7 +53,7 @@ export function CookieConsent() {
   useEffect(() => {
     setMounted(true);
     const current = getConsent();
-    setNeedsChoice(current === null);
+    setNeedsChoice(needsConsentChoice(current));
     if (current) {
       setDraft({ necessary: true, functional: current.functional, analytics: current.analytics });
       // Enforce the choice on every load, not just when it is made: something
@@ -75,7 +78,7 @@ export function CookieConsent() {
   }, []);
 
   useEffect(() => {
-    const onChange = () => setNeedsChoice(getConsent() === null);
+    const onChange = () => setNeedsChoice(needsConsentChoice());
     window.addEventListener(CONSENT_EVENT, onChange);
     return () => window.removeEventListener(CONSENT_EVENT, onChange);
   }, []);
@@ -141,7 +144,7 @@ export function CookieConsent() {
               </button>
               <button
                 type="button"
-                onClick={() => decide(DEFAULT_DRAFT)}
+                onClick={() => decide(ALL_ON)}
                 className="order-1 col-span-2 min-h-10 rounded-xl bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] sm:order-none sm:col-auto"
               >
                 {t("consent.accept")}

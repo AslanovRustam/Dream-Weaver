@@ -6,24 +6,34 @@
 //     localStorage;
 //   • localStorage: the Supabase session (sb-*), plus interface preferences and
 //     unfinished drafts;
-//   • no analytics, no ad pixels, no third-party trackers.
+//   • first-party product analytics (lib/analytics.ts → /api/analytics, our own
+//     table, no third party) — ONLY with analytics consent;
+//   • no ad pixels, no third-party trackers.
 //
 // Under the ePrivacy rules only the analytics/marketing kind needs opt-in
 // consent; authentication and user-preference storage are exempt and need a
-// notice instead. So this module records a choice, keeps the analytics gate
-// ready for the day something is added, and actually enforces the functional
-// one by wiping non-essential storage while it is off.
+// notice instead. So this module records a choice, gates analytics on it, and
+// actually enforces the functional one by wiping non-essential storage while
+// it is off.
 
 export type ConsentCategories = {
   /** Sign-in, security, and the record of this very choice. Always on. */
   necessary: true;
   /** Interface preferences and unfinished drafts. */
   functional: boolean;
-  /** Nothing uses this yet — the gate exists so nothing can be added silently. */
+  /** First-party product analytics (lib/analytics.ts). */
   analytics: boolean;
 };
 
-export type Consent = ConsentCategories & { v: 1; at: string };
+/**
+ * Version of the notice the choice was made against. Bump it when the notice
+ * changes in substance: older records stay in force, but the banner asks again.
+ *   1 — notice said "no analytics"; the main button left analytics off.
+ *   2 — notice describes first-party analytics; "Accept all" turns it on.
+ */
+export const CONSENT_VERSION = 2;
+
+export type Consent = ConsentCategories & { v: number; at: string };
 
 export const CONSENT_COOKIE = "dw_consent";
 /** Fired on this window whenever the choice changes. */
@@ -52,9 +62,9 @@ export function getConsent(): Consent | null {
     const v: unknown = JSON.parse(raw);
     if (!v || typeof v !== "object") return null;
     const o = v as Partial<Consent>;
-    if (o.v !== 1) return null;
+    if (typeof o.v !== "number" || o.v < 1 || o.v > CONSENT_VERSION) return null;
     return {
-      v: 1,
+      v: o.v,
       necessary: true,
       functional: o.functional === true,
       analytics: o.analytics === true,
@@ -66,7 +76,7 @@ export function getConsent(): Consent | null {
 }
 
 export function saveConsent(c: ConsentCategories): Consent {
-  const value: Consent = { ...c, necessary: true, v: 1, at: new Date().toISOString() };
+  const value: Consent = { ...c, necessary: true, v: CONSENT_VERSION, at: new Date().toISOString() };
   if (typeof document !== "undefined") {
     const secure = window.location.protocol === "https:" ? "; Secure" : "";
     document.cookie =
@@ -76,6 +86,11 @@ export function saveConsent(c: ConsentCategories): Consent {
     window.dispatchEvent(new CustomEvent(CONSENT_EVENT, { detail: value }));
   }
   return value;
+}
+
+/** No choice yet, or one made against an older notice. */
+export function needsConsentChoice(c: Consent | null = getConsent()): boolean {
+  return c === null || c.v < CONSENT_VERSION;
 }
 
 export function isAllowed(category: keyof ConsentCategories): boolean {

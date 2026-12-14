@@ -284,16 +284,16 @@ export const en: Messages = {
   consent: {
     region: "Cookie notice",
     title: "Cookies and browser data",
-    body: "We keep only your sign-in, interface settings and project drafts — all of it stays on your device. No ad pixels, no analytics trackers.",
+    body: "We keep your sign-in, interface settings and project drafts — they stay on your device. With your consent we also keep our own usage statistics: which sections people open and where they drop off. No third-party trackers, no ad pixels.",
     settings: "Customise",
     minimal: "Essentials only",
-    accept: "Got it",
+    accept: "Accept all",
     save: "Save choice",
     dialog: {
       aria: "Data storage settings",
       overline: "Cookies and local storage",
       title: "What we keep in your browser",
-      note: "We set no cookies of our own — only a record of the choice you make here. Everything else lives in your browser's localStorage and never leaves it.",
+      note: "We set no cookies of our own — only a record of the choice you make here. Settings and drafts live in your browser's localStorage and never leave it. Statistics, if you allow them, go to our own server only.",
       always: "always on",
     },
     rows: {
@@ -308,8 +308,8 @@ export const en: Messages = {
       },
       analytics: {
         title: "Analytics",
-        body: "Anonymised statistics: which tools people use and where they get stuck.",
-        note: "Not connected right now. The switch records your choice for later — we will not turn it on without consent.",
+        body: "Our own usage statistics: which sections and tools people open and where they drop off. Collected by us, with no third-party services.",
+        note: "No IP address, no browser details, no text of your requests. If you are signed in, events are linked to your account. Kept for six months and deleted with your account. Turning this off erases the statistics id in your browser.",
       },
     },
   },
