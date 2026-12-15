@@ -11,6 +11,7 @@ import {
   plateForm,
   PLATES,
   renderBanner,
+  renderChecked,
   type ArtBlock,
   type BannerTexts,
   type Box01,
@@ -1832,7 +1833,24 @@ export async function layeredMaster(
   // Фон мастера — фон разбивки целиком (пропорции те же).
   const src = await splitSource(size, ctx, sp.bg);
   if (!src) return null;
-  const url = await renderBanner(size.w, size.h, src.kind, src.plate, src.opts);
+  const { url, issues: local } = await renderChecked(size.w, size.h, src.kind, src.plate, src.opts);
+  if (cancelled()) return null;
+  // Проверка мастера из слоёв против мастера GPT: считаем только то, чего у GPT не было
+  // (дубль, пропавшее число, наложение, надпись не на месте). Хуже GPT — показываем мастер GPT.
+  if (ctx.proof !== false) {
+    const t = (await masterTexts(split.master ? { ...ctx, master: split.master } : ctx)).texts;
+    const [mine, theirs] = await Promise.all([proofBanner(url, t), proofBanner(ctx0.master, t)]);
+    const kindOf = (x: string) => (/^плохо читается/.test(x) ? "плохо читается" : x);
+    const had = new Set(theirs.map(kindOf));
+    const worse = [...local, ...mine.filter((x) => !had.has(kindOf(x)))];
+    if (worse.length) {
+      console.warn(`[layeredMaster] мастер из слоёв хуже мастера GPT — показываем GPT: ${worse.join("; ")}`);
+      return null;
+    }
+  } else if (local.length) {
+    console.warn(`[layeredMaster] ошибки раскладки — показываем мастер GPT: ${local.join("; ")}`);
+    return null;
+  }
   await apiFetch("/api/split-layers", { method: "PUT", json: { cardId: ctx.cardId, image: url } }).catch(() => null);
   return url;
 }
@@ -1913,7 +1931,9 @@ export async function proofBanner(src: string, t: BannerTexts): Promise<string[]
     body: JSON.stringify({ image: await forProof(src), mode: "proof" }),
   }).catch(() => null);
   if (!r?.ok) return [];
-  const j = (await r.json().catch(() => null)) as { lines?: string[]; overlap?: boolean; clipped?: boolean } | null;
+  const j = (await r.json().catch(() => null)) as
+    | { lines?: string[]; overlap?: boolean; clipped?: boolean; unreadable?: string[]; face?: boolean }
+    | null;
   if (!j?.lines) return [];
   const issues: string[] = [];
   const count = (xs: string[]) => xs.reduce((m, x) => m.set(x, (m.get(x) ?? 0) + 1), new Map<string, number>());
@@ -1930,7 +1950,17 @@ export async function proofBanner(src: string, t: BannerTexts): Promise<string[]
   }
   if (j.overlap) issues.push("надписи наложились");
   if (j.clipped) issues.push("текст обрезан");
+  if (j.face) issues.push("надпись на лице");
+  // Нечитаемо — только главное (заголовок, оффер, кнопка): мелкое условие и 18+ мелкие по замыслу.
+  const main = new Set([t.headline, t.offer, t.cta].flatMap((x) => (x ?? "").toUpperCase().match(/[\p{L}\d]{3,}/gu) ?? []));
+  for (const l of j.unreadable ?? [])
+    if ((l.toUpperCase().match(/[\p{L}\d]{3,}/gu) ?? []).some((x) => main.has(x))) issues.push(`плохо читается «${l.slice(0, 40)}»`);
   return [...new Set(issues)];
+}
+
+/** Тяжесть замечаний: пропажа и дубль текста, наложение, обрезка — хуже, чем «плохо читается». */
+function weight(issues: string[]): number {
+  return issues.reduce((a, x) => a + (/^(плохо читается|мелко)/.test(x) ? 1 : 2), 0);
 }
 
 /** Собирает все тонкие размеры; onTile — по готовности каждого. */
@@ -1969,29 +1999,43 @@ export async function runLayered(
       onTile(s, { error });
       continue;
     }
-    let dataUrl: string;
+    let first: { url: string; issues: string[] };
     try {
-      dataUrl = await renderBanner(s.w, s.h, layers.kind, layers.plate, layers.opts);
+      first = await renderChecked(s.w, s.h, layers.kind, layers.plate, layers.opts);
     } catch (e) {
       onTile(s, { error: e instanceof Error ? e.message : "Не удалось собрать баннер" });
       continue;
     }
+    const dataUrl = first.url;
     // Слои остаются у тайла — из них GIF собирает анимацию по элементам.
+    const L = layers;
+    // Запасная сборка шрифтом (без рисованных блоков) — бесплатно, только если блоки были.
+    const fontAlt = async () => {
+      if (!L.opts.blocks?.length) return null;
+      const alt: LayerSource = { ...L, opts: { ...L.opts, blocks: [] } };
+      const r = await renderChecked(s.w, s.h, alt.kind, alt.plate, alt.opts).catch(() => null);
+      return r ? { dataUrl: r.url, layers: alt, local: r.issues } : null;
+    };
     if (ctx.proof === false) {
-      onTile(s, { dataUrl, layers });
+      // Без проверки моделью — хотя бы своя: ошибки раскладки → шрифтом, если там их меньше.
+      const alt = first.issues.length ? await fontAlt() : null;
+      const pick = alt && alt.local.length < first.issues.length ? alt : { dataUrl, layers: L, local: first.issues };
+      onTile(s, { dataUrl: pick.dataUrl, layers: pick.layers, warning: pick.local.join("; ") || undefined });
       continue;
     }
-    const L = layers;
     checks.push(
       (async () => {
-        let best = { dataUrl, layers: L, issues: await proofBanner(dataUrl, L.opts.texts) };
-        // Есть замечания и были рисованные блоки — запасная сборка шрифтом, берём лучшую.
-        if (best.issues.length && L.opts.blocks?.length) {
-          const alt = { ...L, opts: { ...L.opts, blocks: [] } };
-          const altUrl = await renderBanner(s.w, s.h, alt.kind, alt.plate, alt.opts).catch(() => null);
-          if (altUrl) {
-            const altIssues = await proofBanner(altUrl, alt.opts.texts);
-            if (altIssues.length < best.issues.length) best = { dataUrl: altUrl, layers: alt, issues: altIssues };
+        const proofOf = async (c: { dataUrl: string; layers: LayerSource; local: string[] }) => ({
+          ...c,
+          issues: [...c.local, ...(await proofBanner(c.dataUrl, c.layers.opts.texts))],
+        });
+        let best = await proofOf({ dataUrl, layers: L, local: first.issues });
+        // Есть замечания (своей проверки или модели) и были рисованные блоки — сборка шрифтом, берём лучшую.
+        if (best.issues.length) {
+          const alt = await fontAlt();
+          if (alt) {
+            const a = await proofOf(alt);
+            if (weight(a.issues) < weight(best.issues)) best = a;
           }
         }
         if (best.issues.length) console.warn(`[proof] ${s.w}x${s.h}: ${best.issues.join("; ")}`);

@@ -4,7 +4,7 @@
 //
 // mode: "heads" — только рамки голов, по сетке (подложка без надписей).
 // mode: "proof" — проверка готового ресайза: все строки текста как написаны + наложения.
-//   Response: { lines: string[], overlap: boolean, clipped: boolean }.
+//   Response: { lines: string[], overlap, clipped, unreadable: string[], face }.
 // Body: { image: data:image/… | https://… }
 // Response: { texts: {text, role, box:[x,y,w,h]}[], faces: [x,y,w,h][] } — доли кадра 0..1.
 // Кредиты не списываются (центы); лимит — на пользователя.
@@ -37,7 +37,9 @@ const PROOF = [
   "1) lines: transcribe EVERY line of visible text exactly as written, top to bottom, one entry per printed line (a two-line offer gives two entries). Include tiny text (18+, disclaimers) and the button label. Do not merge, fix or deduplicate: if the same words are printed twice, list them twice.",
   "2) overlap: true if any two pieces of text are drawn on top of each other (letters cross or collide), otherwise false.",
   "3) clipped: true if any text is cut off by the banner edge or hidden behind a character, otherwise false.",
-  'Return strict JSON: {"lines": string[], "overlap": boolean, "clipped": boolean}.',
+  "4) unreadable: the lines (as in 1) that a viewer could not read at this exact pixel size — letters too tiny, or letters that blend into the background behind them (weak contrast). Empty array if everything reads easily. Judge the image at its real size, do not zoom.",
+  "5) face: true if any text, button or logo is drawn over a character's face, otherwise false.",
+  'Return strict JSON: {"lines": string[], "overlap": boolean, "clipped": boolean, "unreadable": string[], "face": boolean}.',
 ].join("\n");
 
 const clampBox = (b: unknown): Box | null => {
@@ -109,9 +111,22 @@ export async function POST(request: Request) {
       const data = await res.json();
       if (!res.ok) return Response.json({ error: "Проверка недоступна" }, { status: 502 });
       await recordUsage(user.id, { model: MODEL, feature: "banner-proof", type: "llm", ...extractUsage(data, MODEL) });
-      const parsed = JSON.parse(data.choices?.[0]?.message?.content || "{}") as { lines?: unknown[]; overlap?: unknown; clipped?: unknown };
-      const lines = (parsed.lines ?? []).map((l) => String(l ?? "").trim().slice(0, 160)).filter(Boolean).slice(0, 40);
-      return Response.json({ lines, overlap: parsed.overlap === true, clipped: parsed.clipped === true });
+      const parsed = JSON.parse(data.choices?.[0]?.message?.content || "{}") as {
+        lines?: unknown[];
+        overlap?: unknown;
+        clipped?: unknown;
+        unreadable?: unknown;
+        face?: unknown;
+      };
+      const strs = (x: unknown) =>
+        (Array.isArray(x) ? x : []).map((l) => String(l ?? "").trim().slice(0, 160)).filter(Boolean).slice(0, 40);
+      return Response.json({
+        lines: strs(parsed.lines),
+        overlap: parsed.overlap === true,
+        clipped: parsed.clipped === true,
+        unreadable: strs(parsed.unreadable),
+        face: parsed.face === true,
+      });
     } catch {
       return Response.json({ error: "Проверка недоступна" }, { status: 502 });
     }
