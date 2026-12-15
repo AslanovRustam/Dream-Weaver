@@ -3,6 +3,8 @@
 // не кладётся ни текст, ни кнопка, ни декор.
 //
 // mode: "heads" — только рамки голов, по сетке (подложка без надписей).
+// mode: "proof" — проверка готового ресайза: все строки текста как написаны + наложения.
+//   Response: { lines: string[], overlap: boolean, clipped: boolean }.
 // Body: { image: data:image/… | https://… }
 // Response: { texts: {text, role, box:[x,y,w,h]}[], faces: [x,y,w,h][] } — доли кадра 0..1.
 // Кредиты не списываются (центы); лимит — на пользователя.
@@ -30,6 +32,14 @@ const SYSTEM = [
 ].join("\n");
 
 type Box = [number, number, number, number];
+const PROOF = [
+  "You proofread a finished advertising banner before it is published.",
+  "1) lines: transcribe EVERY line of visible text exactly as written, top to bottom, one entry per printed line (a two-line offer gives two entries). Include tiny text (18+, disclaimers) and the button label. Do not merge, fix or deduplicate: if the same words are printed twice, list them twice.",
+  "2) overlap: true if any two pieces of text are drawn on top of each other (letters cross or collide), otherwise false.",
+  "3) clipped: true if any text is cut off by the banner edge or hidden behind a character, otherwise false.",
+  'Return strict JSON: {"lines": string[], "overlap": boolean, "clipped": boolean}.',
+].join("\n");
+
 const clampBox = (b: unknown): Box | null => {
   if (!Array.isArray(b) || b.length !== 4) return null;
   const [x, y, w, h] = b.map(Number);
@@ -46,8 +56,6 @@ export async function POST(request: Request) {
   } catch (err) {
     return authErrorResponse(err);
   }
-  const rl = await rateLimitResponse("read-layout", user.id, 20, 60_000);
-  if (rl) return rl;
   const big = rejectLargeBody(request, 12 * 1024 * 1024);
   if (big) return big;
   let body: { image?: string; mode?: string };
@@ -56,6 +64,12 @@ export async function POST(request: Request) {
   } catch {
     return Response.json({ error: "Invalid JSON" }, { status: 400 });
   }
+  // Проверка ресайзов идёт по каждому размеру пакета — свой лимит, щедрее.
+  const proof = body.mode === "proof";
+  const rl = proof
+    ? await rateLimitResponse("banner-proof", user.id, 90, 60_000)
+    : await rateLimitResponse("read-layout", user.id, 20, 60_000);
+  if (rl) return rl;
   let image = (body.image ?? "").trim();
   if (/^https?:\/\//.test(image)) {
     try {
@@ -75,6 +89,32 @@ export async function POST(request: Request) {
     const faces = await findHeads(Buffer.from(image.slice(image.indexOf(",") + 1), "base64"), apiKey, user.id);
     if (!faces) return Response.json({ error: "Разметка недоступна" }, { status: 502 });
     return Response.json({ texts: [], faces });
+  }
+
+  if (proof) {
+    try {
+      const res = await fetch("https://api.openai.com/v1/chat/completions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model: MODEL,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: PROOF },
+            { role: "user", content: [{ type: "image_url", image_url: { url: image, detail: "high" } }] },
+          ],
+        }),
+        signal: AbortSignal.timeout(40_000),
+      });
+      const data = await res.json();
+      if (!res.ok) return Response.json({ error: "Проверка недоступна" }, { status: 502 });
+      await recordUsage(user.id, { model: MODEL, feature: "banner-proof", type: "llm", ...extractUsage(data, MODEL) });
+      const parsed = JSON.parse(data.choices?.[0]?.message?.content || "{}") as { lines?: unknown[]; overlap?: unknown; clipped?: unknown };
+      const lines = (parsed.lines ?? []).map((l) => String(l ?? "").trim().slice(0, 160)).filter(Boolean).slice(0, 40);
+      return Response.json({ lines, overlap: parsed.overlap === true, clipped: parsed.clipped === true });
+    } catch {
+      return Response.json({ error: "Проверка недоступна" }, { status: 502 });
+    }
   }
 
   try {

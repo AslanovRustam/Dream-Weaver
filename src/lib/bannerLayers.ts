@@ -24,6 +24,10 @@ export { cleanTexts, compactOffer, offerRows, wrapUnits };
  */
 export type LayerKind = "strip" | "tower" | "square" | "landscape" | "portrait";
 
+/** Связки не сверяем: строки оффера пишут «и 100 фриспинов» как «+ 100 фриспинов». */
+const LINK = new Set(["+", "&", "И", "І", "ТА", "AND", "Y", "E", "UND", "ET"]);
+const core = (ws: string[]) => ws.map((x) => x.replace(/^\+(?=\d)/, "")).filter((x) => !LINK.has(x));
+
 /** Какие размеры собираем слоями: очень вытянутые. Остальные — как раньше (i2i + кроп). */
 export function layerKind(w: number, h: number): LayerKind | null {
   if (w / h >= 3.2) return "strip";
@@ -1267,7 +1271,9 @@ function layoutColumn(w: number, h: number, kind: LayerKind, o: LayerOpts, m: Me
       bottom = Math.min(btnTop - pad * 0.5, zoneMax);
       // Персонаж крупно: почти во всю ширину, низ может уйти за край баннера (там кнопка).
       const zoneH = h - bottom - pad * 0.2;
-      let hw = Math.min(w * 1.04, zoneH * 1.3 * a);
+      // Небоскрёб: широкий персонаж (руки в стороны) по ширине баннера мельчает до полоски —
+      // здесь руки уходят за края, фигура заполняет зону под текстом.
+      let hw = Math.min(w * (kind === "tower" ? 1.9 : 1.04), zoneH * 1.3 * a);
       let hh = hw / a;
       if (hh < zoneH * 0.75 && hw < w) [hh, hw] = [zoneH * 0.75, zoneH * 0.75 * a];
       const y = Math.max(bottom + pad * 0.2, h - hh);
@@ -1821,7 +1827,7 @@ export async function prepareBanner(
     const cond = (raw.length === offerWords.length ? raw.slice(offer.words.length) : offerWords.slice(offer.words.length)).join(" ");
 
     const mine = (op: Op): op is TextOp =>
-      op.kind === "text" && !op.noArt && artWords(op.text).every((x) => headWords.includes(x) || offerWords.includes(x));
+      op.kind === "text" && !op.noArt && core(artWords(op.text)).every((x) => headWords.includes(x) || offerWords.includes(x));
     const lines = list.filter(mine);
     if (!lines.length) return null;
     const span = (op: TextOp) => {
@@ -2258,7 +2264,7 @@ export async function prepareBanner(
     let out = list;
     let off = blockBase;
     for (const bl of o.blocks ?? []) {
-      const want = artWords(bl.text);
+      const want = core(artWords(bl.text));
       const vs = bl.variants.map((v, j) => ({ v, i: off + j })).filter((x) => pieceImgs[x.i]);
       off += bl.variants.length;
       const idx = out.flatMap((op, i) => (op.kind === "text" && !op.noArt ? [i] : []));
@@ -2267,7 +2273,7 @@ export async function prepareBanner(
         const got: string[] = [];
         const run: number[] = [];
         for (let k = a; k < idx.length && got.length < want.length; k++) {
-          got.push(...artWords((out[idx[k]] as TextOp).text));
+          got.push(...core(artWords((out[idx[k]] as TextOp).text)));
           run.push(idx[k]);
         }
         if (got.length === want.length && got.every((x, i) => x === want[i])) hit = run;
@@ -2443,6 +2449,19 @@ export async function prepareBanner(
         add(`hero×${k}`, list.map((op) => (op === hero ? { ...hero, box: nb } : op)));
       }
     }
+    // Небоскрёб: колонка узкая, широкий персонаж (руки в стороны) мельчал до полоски внизу,
+    // а середина пустела. Здесь можно крупнее: руки уходят за края, герой поднимается к тексту.
+    // Голова не выше трети баннера — над ней место для оффера.
+    if (hero && kind === "tower") {
+      const b = hero.box;
+      const hv = heroVis();
+      const cxh = b.x + b.w / 2;
+      for (const k of [1.35, 1.7, 2.1]) {
+        const nb = { x: cxh - (b.w * k) / 2, y: b.y + b.h - b.h * k, w: b.w * k, h: b.h * k };
+        if (nb.y + nb.h * hv.y0 < h * 0.33) continue;
+        add(`tower×${k}`, list.map((op) => (op === hero ? { ...hero, box: nb } : op)));
+      }
+    }
     // Оценка: самая большая дыра минус бонус за площадь надписей (крупный текст лучше).
     const textFrac = (ops: Op[]) =>
       ops.reduce((a, op) => a + (op.kind === "piece" && op.role === "text" ? op.box.w * op.box.h : 0), 0) / (w * h);
@@ -2451,7 +2470,41 @@ export async function prepareBanner(
     if (process.env.NODE_ENV !== "production") console.log(`[holes] ${w}x${h} ${scored.map((c) => `${c.name}=${(c.s * 100).toFixed(0)}%`).join(" ")} → ${win.name}`);
     return win.ops;
   };
-  const ops = withAge(withSmallButton(restackBest(laid) ?? withBlocks(laid)));
+  /**
+   * Страховка от дублей (работает и на проде): строка шрифтом, все слова которой уже нарисованы
+   * в блоке надписей («+100 ФРИСПИНОВ» под блоком «…и 100 фриспинов»), — лишняя. Убираем её,
+   * а не показываем текст дважды. Надпись на кнопке не трогаем.
+   */
+  const noDup = (list: Op[]): Op[] => {
+    const textOf = new Map<number, string>();
+    let off = blockBase;
+    for (const bl of o.blocks ?? []) {
+      bl.variants.forEach((_, j) => textOf.set(off + j, bl.text));
+      off += bl.variants.length;
+    }
+    // Сжатый оффер узких размеров («50K ₽ + 100 FS») — те же слова, что «50 000 ₽ и 100 фриспинов».
+    const canon = (x: string) =>
+      /^\d+(?:[.,]\d+)?[KК]$/u.test(x)
+        ? String(Math.round(parseFloat(x.replace(",", ".")) * 1000))
+        : /^(FS|ФС|ФРИСПИН\p{L}*|FREESPINS?|SPINS?)$/u.test(x)
+          ? "FS"
+          : /^(FB|ФРИБЕТ\p{L}*|FREEBETS?)$/u.test(x)
+            ? "FB"
+            : x;
+    const norm = (t: string) => core(artWords(t)).map((x) => canon(x.replace(/[^\p{L}\d.,]/gu, "").replace(/[.,]$/, ""))).map((x) => x.replace(/[.,]/g, "")).filter(Boolean);
+    const drawn = new Set(list.flatMap((op) => (op.kind === "piece" && textOf.has(op.i) ? norm(textOf.get(op.i)!) : [])));
+    if (!drawn.size) return list;
+    const btns = list.filter((op): op is Extract<Op, { kind: "button" }> => op.kind === "button").map((b) => b.box);
+    const onBtn = (op: TextOp) => btns.some((b) => op.x >= b.x && op.x <= b.x + b.w && op.y >= b.y && op.y <= b.y + b.h);
+    return list.filter((op) => {
+      if (op.kind !== "text" || onBtn(op)) return true;
+      const ws = norm(op.text);
+      const dup = ws.length > 0 && ws.every((x) => drawn.has(x));
+      if (dup) console.warn(`[bannerLayers] ${w}x${h}: строка «${op.text}» уже есть в блоке — убрана`);
+      return !dup;
+    });
+  };
+  const ops = withAge(withSmallButton(noDup(restackBest(laid) ?? withBlocks(laid))));
   const slideList = bannerSlides(full);
   const slides = slideList.length > 1 ? slideList : [];
   // Из кадра берём только его надписи и лого; фон, герой и кнопка — общие.

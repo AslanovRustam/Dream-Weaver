@@ -15,6 +15,8 @@ import { decodeDataUrl, uploadLayerAsset } from "@/lib/ftp/storage";
 import { assertImageDataUrl, rateLimitResponse, rejectLargeBody } from "@/lib/request-guard";
 import { safeFetchImage } from "@/lib/safe-fetch";
 import type { Frac, LogoTreat } from "@/lib/logoLayer";
+import type { LetteringRecord } from "@/app/api/split-layers/lettering/route";
+import type { SplitRecord } from "@/app/api/split-layers/route";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -30,6 +32,10 @@ export type SavedLayers = {
   plates?: Record<string, string>;
   /** Логотип из файла (пишет generate-image): файл, место, подача и пиксели мастера под ним. */
   logo?: { url: string; box: Frac; treat: LogoTreat; patch: string; patchBox: Frac };
+  /** Разбивка мастера на слои (NB3) — пишет /api/split-layers. */
+  split?: SplitRecord;
+  /** Надписи столбиком для узких небоскрёбов — пишет /api/split-layers/lettering. */
+  lettering?: LetteringRecord;
 };
 
 type PostBody = {
@@ -170,6 +176,21 @@ export async function GET(request: Request, ctx: { params: Promise<{ cardId: str
     const heroSrc = await data(saved.hero?.url);
     const L = saved.logo;
     const [logoSrc, logoPatch] = L ? await Promise.all([data(L.url), data(L.patch)]) : [];
+    // Разбивка: пока идёт — только статус; готова — мастер GPT и слои картинками.
+    const sp = saved.split;
+    const split =
+      sp?.status === "done" && sp.layers && sp.master
+        ? await (async () => {
+            const layers = await Promise.all(sp.layers!.map(async (l) => ({ box: l.box, opaque: l.opaque, src: await data(l.url) })));
+            const master = await data(sp.master);
+            // Слой не скачался — разбивки как будто нет: без части слоёв мастер не собрать.
+            return master && layers.every((l) => l.src)
+              ? { status: "done" as const, at: sp.at, w: sp.w, h: sp.h, master, layers }
+              : { status: "failed" as const, at: sp.at };
+          })()
+        : sp
+          ? { status: sp.status, at: sp.at }
+          : undefined;
     return Response.json({
       layers: {
         texts: saved.texts,
@@ -182,6 +203,14 @@ export async function GET(request: Request, ctx: { params: Promise<{ cardId: str
         plates: await map(saved.plates),
         // Знак и пиксели под ним нужны вместе: без patch логотип мастера не снять.
         logo: L && logoSrc && logoPatch ? { ...L, url: undefined, src: logoSrc, patch: logoPatch } : undefined,
+        split,
+        lettering: saved.lettering
+          ? await (async () => {
+              const l = saved.lettering!;
+              const src = l.status === "done" ? await data(l.url) : undefined;
+              return { status: l.status === "done" && !src ? "failed" : l.status, at: l.at, text: l.text, src, w: l.w, h: l.h };
+            })()
+          : undefined,
       },
     });
   } catch (err) {

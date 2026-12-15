@@ -171,14 +171,12 @@ export async function nb3PrimaryText(opts: { prompt: string; size: string; refs?
   };
 }
 
-// ── Гибрид (IMAGE_PROVIDER=nb3split): мастер рисует GPT как обычно, а NB3 в фоне
-// раскладывает готовый мастер на слои. Ответ пользователю не ждёт NB3 — слои
-// появляются в public/_dev_comp/nb3/<время>-split/ через 2–6 минут, рядом master.jpg.
+// ── Разбивка мастера на слои (раздел «Баннеры»): мастер рисует GPT, NB3 раскладывает
+// готовый мастер на слои — фон, персонажи, блоки надписей, кнопка. Работает и на проде:
+// нужен только GEMINI_API_KEY; выключить — NB3_SPLIT=off. Ответ идёт 2–6 минут.
 
-export const nb3Split = () =>
-  process.env.NODE_ENV !== "production" &&
-  process.env.IMAGE_PROVIDER?.trim().toLowerCase() === "nb3split" &&
-  !!process.env.GEMINI_API_KEY?.trim();
+export const nb3SplitOn = () =>
+  !!process.env.GEMINI_API_KEY?.trim() && process.env.NB3_SPLIT?.trim().toLowerCase() !== "off";
 
 const SPLIT =
   "The attached image is a FINISHED advertising banner. Do NOT redesign, restyle, re-letter, move or resize anything in it. " +
@@ -191,38 +189,121 @@ const SPLIT =
   "Every element must be a pixel copy of the attached banner, at EXACTLY the same position, size, colour and lettering, " +
   "so stacking the layers reproduces the attached banner. Never redraw an element bigger, smaller, elsewhere or in another style.";
 
-/** Разобрать готовый мастер (data URL) на слои в NB3. Ничего не возвращает — пишет папку. */
-export async function nb3SplitMaster(master: string, size: string): Promise<void> {
-  if (!nb3Split()) return;
-  const m = /^data:(image\/[a-z+]+);base64,(.+)$/.exec(master);
-  if (!m) return;
+/**
+ * Разобрать готовый мастер на слои в NB3. null — выключено, Google не ответил или отдал
+ * картинку без слоёв (меньше трёх). При перегрузке (503) — повтор через минуту.
+ */
+export async function nb3SplitLayers(
+  master: { mime: string; b64: string },
+  size: string,
+): Promise<{ layers: Buffer[]; costUsd: number; model: string } | null> {
+  if (!nb3SplitOn()) return null;
   const key = process.env.GEMINI_API_KEY!.trim();
-  const dir = path.join(process.cwd(), "public", "_dev_comp", "nb3", new Date().toISOString().replace(/[:.]/g, "-") + "-split");
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, "master.jpg"), Buffer.from(m[2], "base64"));
-  await fs.writeFile(path.join(dir, "prompt.txt"), SPLIT);
   const body = JSON.stringify({
     model: NB3_MODEL,
-    input: [{ type: "image", mime_type: m[1], data: m[2] }, { type: "text", text: SPLIT }],
+    input: [{ type: "image", mime_type: master.mime, data: master.b64 }, { type: "text", text: SPLIT }],
     response_format: { type: "image", mime_type: "image/png", aspect_ratio: ratioFor(size), image_size: "2K" },
   });
-  for (let i = 0; i < 4; i++) {
-    if (i) await new Promise((r) => setTimeout(r, 60_000));
+  let best: Buffer[] = [];
+  let costUsd = 0;
+  for (let i = 0; i < 4 && best.length < 3; i++) {
+    if (i) await new Promise((r) => setTimeout(r, best.length ? 5_000 : 60_000));
     const t0 = Date.now();
     const r = await post(body, key).catch((e: Error) => ({ status: 0, text: e.message }));
     console.log(`[nb3split] try ${i + 1}: ${r.status} in ${Math.round((Date.now() - t0) / 1000)}s`);
     if (r.status === 200) {
-      const layers = ((JSON.parse(r.text) as Reply).steps ?? [])
+      const reply = JSON.parse(r.text) as Reply;
+      const u = reply.usage;
+      costUsd += (((u?.total_output_tokens ?? 0) + (u?.total_thought_tokens ?? 0)) * USD_PER_M_OUTPUT) / 1e6;
+      const layers = (reply.steps ?? [])
         .filter((s) => s.type === "model_output")
         .flatMap((s) => s.content ?? [])
         .filter((c) => c.type === "image" && c.data)
         .map((c) => Buffer.from(c.data!, "base64"));
-      await Promise.all(layers.map((b, j) => fs.writeFile(path.join(dir, `layer-${j}.png`), b)));
-      console.log(`[nb3split] ${layers.length} layers → ${path.relative(process.cwd(), dir)}`);
-      if (layers.length >= 3) return;
+      if (layers.length > best.length) best = layers;
+      // Картинка без слоёв — ещё одна попытка, третий раз не платим.
+      if (layers.length < 3 && best.length && i >= 1) break;
     } else if (r.status !== 503 && r.status !== 0) {
       console.error("[nb3split] error", r.status, r.text.slice(0, 400));
-      return;
+      return null;
     }
   }
+  if (best.length < 3) return null;
+  // Локально — копия слоёв на диск, чтобы смотреть глазами.
+  if (process.env.NODE_ENV !== "production") {
+    const dir = path.join(process.cwd(), "public", "_dev_comp", "nb3", new Date().toISOString().replace(/[:.]/g, "-") + "-split");
+    await fs.mkdir(dir, { recursive: true }).catch(() => undefined);
+    await Promise.all(best.map((b, j) => fs.writeFile(path.join(dir, `layer-${j}.png`), b))).catch(() => undefined);
+  }
+  return { layers: best, costUsd, model: NB3_MODEL };
+}
+
+// ── Надписи столбиком для узких небоскрёбов (120×600, 160×600): надпись мастера там не
+// крупнее ширины колонки и мельчает до полоски, шрифт — беднее мастера. NB3 перерисовывает
+// заголовок и оффер в стиле мастера столбиком: число огромное, слова строками.
+
+const LETTERING =
+  "The attached image is an advertising banner. Re-letter its headline and offer for a very NARROW tall skyscraper ad " +
+  "(the column is about 1:4, e.g. 160×600 px), in EXACTLY the same lettering style as the banner: the same fonts, weights, colours, " +
+  "3D bevel, metallic shine, outline, glow and shadow. The goal is MAXIMUM letter size in a narrow column, so: " +
+  "set the rows below one per row, top to bottom, in this order, never joining two rows and never splitting a row; " +
+  "scale EVERY row so it spans the FULL width of the stack (a short row gets taller letters — a stacked poster, like justified block lettering); " +
+  "the rows with the figure (%, amount) in the accent / gold colour, headline rows in the headline colour; tight spacing between rows. " +
+  "Use EXACTLY these characters, spelling and abbreviations (K = thousand, FS = free spins), nothing added, dropped or expanded:\n";
+
+const LETTERING_OUT =
+  "\nOutput ONE image: the lettering stack alone on a fully TRANSPARENT background (PNG with alpha) — no scene, no character, " +
+  "no button, no logo, no plaque or box behind the text, no age mark.";
+
+/**
+ * Заголовок и оффер столбиком в стиле мастера. png — с прозрачным фоном (первая картинка
+ * ответа с альфой). null — выключено, Google не ответил или отдал картинку без прозрачности.
+ */
+export async function nb3Lettering(
+  master: { mime: string; b64: string },
+  lines: string[],
+): Promise<{ png: Buffer; costUsd: number; model: string } | null> {
+  if (!nb3SplitOn()) return null;
+  const key = process.env.GEMINI_API_KEY!.trim();
+  const words = lines.map((l, i) => `ROW ${i + 1}: ${l}`).join("\n");
+  const body = JSON.stringify({
+    model: NB3_MODEL,
+    input: [{ type: "image", mime_type: master.mime, data: master.b64 }, { type: "text", text: LETTERING + words + LETTERING_OUT }],
+    response_format: { type: "image", mime_type: "image/png", aspect_ratio: "9:16", image_size: "2K" },
+  });
+  let costUsd = 0;
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise((r) => setTimeout(r, 30_000));
+    const t0 = Date.now();
+    const r = await post(body, key).catch((e: Error) => ({ status: 0, text: e.message }));
+    console.log(`[nb3lettering] try ${i + 1}: ${r.status} in ${Math.round((Date.now() - t0) / 1000)}s`);
+    if (r.status === 200) {
+      const reply = JSON.parse(r.text) as Reply;
+      const u = reply.usage;
+      costUsd += (((u?.total_output_tokens ?? 0) + (u?.total_thought_tokens ?? 0)) * USD_PER_M_OUTPUT) / 1e6;
+      const imgs = (reply.steps ?? [])
+        .filter((s) => s.type === "model_output")
+        .flatMap((s) => s.content ?? [])
+        .filter((c) => c.type === "image" && c.data)
+        .map((c) => Buffer.from(c.data!, "base64"));
+      for (const png of imgs) {
+        const { isOpaque } = await sharp(png).stats();
+        if (!isOpaque) {
+          if (process.env.NODE_ENV !== "production") {
+            const dir = path.join(process.cwd(), "public", "_dev_comp", "nb3");
+            await fs.mkdir(dir, { recursive: true }).catch(() => undefined);
+            await fs.writeFile(path.join(dir, `lettering-${Date.now()}.png`), png).catch(() => undefined);
+          }
+          return { png, costUsd, model: NB3_MODEL };
+        }
+      }
+      // Без прозрачности вырезать надпись нечем — один повтор, дальше не платим.
+      console.log(`[nb3lettering] ${imgs.length} image(s), none transparent`);
+      if (i >= 1) break;
+    } else if (r.status !== 503 && r.status !== 0) {
+      console.error("[nb3lettering] error", r.status, r.text.slice(0, 400));
+      return null;
+    }
+  }
+  return null;
 }

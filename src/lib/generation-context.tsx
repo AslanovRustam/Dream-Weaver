@@ -39,7 +39,7 @@ import {
 } from "./imageGen";
 import { variationsFor } from "./bannerVariations";
 import { planResizes, type SourcePlan } from "./resizePlan";
-import { gifLayersFor, isLayered, masterLayers, runLayered, type SavedLayers } from "./bannerLayersRun";
+import { gifLayersFor, isLayered, layeredMaster, masterLayers, runLayered, splitReady, type SavedLayers } from "./bannerLayersRun";
 import type { LayerSource } from "./bannerLayers";
 import { stripLogo } from "./logoCanvas";
 import type { LogoLayer } from "./logoLayer";
@@ -61,6 +61,8 @@ export type BatchTile = {
   /** Тонкие форматы: слои, из которых собран баннер (для анимации GIF). */
   layers?: LayerSource;
   error?: string;
+  /** Проверка готового размера по картинке нашла проблему (дубль, пропажа, наложение). */
+  warning?: string;
 };
 
 /**
@@ -79,6 +81,8 @@ export type MasterVariant = {
   logoLayer?: LogoLayer | null;
   /** Чем этот вариант отличался от соседей — уезжает в бриф вместе с ним. */
   variation?: string;
+  /** Собран из слоёв разбивки NB3. */
+  layered?: boolean;
 };
 
 /** Сколько вариантов разрешаем за раз: роут держит 4 запроса от юзера в лёте. */
@@ -98,6 +102,10 @@ interface GenerationStateSnapshot {
   variants: MasterVariant[];
   /** Какой из вариантов сейчас лежит на холсте. */
   activeVariantId: string | null;
+  /** Мастер по слоям: «layers» — мастер GPT готов, NB3 раскладывает его на слои (минуты). */
+  masterPhase?: "layers" | null;
+  /** Мастер на холсте уже собран из слоёв разбивки — пересобирать его ещё раз не нужно. */
+  masterLayered?: boolean;
 }
 
 interface GenerationContextValue extends GenerationStateSnapshot {
@@ -183,6 +191,7 @@ const INITIAL: GenerationStateSnapshot = {
   cardId: null,
   variants: [],
   activeVariantId: null,
+  masterPhase: null,
 };
 
 const Ctx = createContext<GenerationContextValue | null>(null);
@@ -418,6 +427,7 @@ export function GenerationProvider({ children }: ProviderProps) {
         lastUsage: usage ?? null,
         errorMsg: "",
         tiles: tiles ?? [],
+        masterLayered: false,
       });
     },
     [patch],
@@ -458,6 +468,7 @@ export function GenerationProvider({ children }: ProviderProps) {
         lastPayload: { ...payload, variation: v.variation ?? "", card_id: v.cardId ?? undefined, logo_layer: v.logoLayer ?? null },
         lastMasterRatio: payload.aspect_ratio,
         activeVariantId: v.id,
+        masterLayered: !!v.layered,
         tiles: [],
       });
     },
@@ -494,6 +505,7 @@ export function GenerationProvider({ children }: ProviderProps) {
         lastPayload: null,
         variants: n > 1 ? variants : [],
         activeVariantId: null,
+        masterPhase: null,
       });
 
       let first: string | null = null;
@@ -503,17 +515,43 @@ export function GenerationProvider({ children }: ProviderProps) {
         try {
           const result = await generateImage({ ...payload, variation: v.variation ?? "" });
           if (cancelRef.current) return;
+          // Мастер по слоям: сырой мастер GPT не показываем — после разбивки на слои и
+          // пересборки баннер другой, ресайзы делаются из пересобранного. Разбивки нет
+          // (выключена, не вышла) — показываем мастер GPT.
+          let image = result.image;
+          if (result.card_id) {
+            const rebuilt = await layeredMaster(
+              {
+                master: result.image,
+                base: { ...payload, card_id: result.card_id, logo_layer: result.logo_layer ?? null },
+                plates: new Map(),
+                epoch: -1,
+                cardId: result.card_id,
+                saved: savedFor(result.card_id),
+              },
+              () => cancelRef.current,
+              () => {
+                if (!first) patch({ masterPhase: "layers" });
+              },
+            ).catch((e) => {
+              console.warn("[layeredMaster] fallback to GPT master", e);
+              return null;
+            });
+            if (cancelRef.current) return;
+            if (rebuilt) image = rebuilt;
+          }
           const done: MasterVariant = {
             ...v,
             status: "done",
-            imageUrl: result.image,
+            imageUrl: image,
+            layered: image !== result.image,
             cardId: result.card_id ?? null,
             usage: result.usage,
             logoLayer: result.logo_layer ?? null,
           };
           if (n > 1) updateVariant(v.id, done);
           if (!first) {
-            first = result.image;
+            first = image;
             activate(done, payload);
           }
         } catch (e) {
@@ -535,10 +573,10 @@ export function GenerationProvider({ children }: ProviderProps) {
       await Promise.all(workers);
 
       if (cancelRef.current) return first;
-      patch(first ? { status: "done" } : { status: "error", errorMsg: firstError });
+      patch(first ? { status: "done", masterPhase: null } : { status: "error", errorMsg: firstError, masterPhase: null });
       return first;
     },
-    [patch, updateVariant, activate],
+    [patch, updateVariant, activate, savedFor],
   );
 
   const runMaster = useCallback<GenerationContextValue["runMaster"]>(
@@ -566,9 +604,11 @@ export function GenerationProvider({ children }: ProviderProps) {
   );
 
   const runBatch = useCallback<GenerationContextValue["runBatch"]>(
-    async ({ sizes, master, masterRatio, basePayload: basePayload0, reuseCache, resizeMode = "classic" }) => {
+    async ({ sizes, master, masterRatio, basePayload: basePayload0, reuseCache, resizeMode: mode0 = "classic" }) => {
       if (sizes.length === 0 || !master) return;
       const basePayload = await withCardLogo(basePayload0);
+      // Мастер разобран на слои — все размеры из слоёв: без генераций и в одной вёрстке с мастером.
+      const resizeMode = (await splitReady(basePayload.card_id, savedFor(basePayload.card_id))) ? "layers" : mode0;
       resizeModeRef.current = resizeMode;
       cancelRef.current = false;
       const epoch = masterEpochRef.current;
@@ -764,7 +804,7 @@ export function GenerationProvider({ children }: ProviderProps) {
           (t, r) => {
             const s = sizeByKey.get(`${t.w}x${t.h}`)!;
             if ("dataUrl" in r) {
-              updateTile(`${t.w}x${t.h}`, { status: "done", dataUrl: r.dataUrl, layers: r.layers });
+              updateTile(`${t.w}x${t.h}`, { status: "done", dataUrl: r.dataUrl, layers: r.layers, warning: r.warning });
               void persistResizeTile(basePayload.card_id, s, r.dataUrl);
             } else updateTile(`${t.w}x${t.h}`, { status: "error", error: formatGenerationError(r.error) });
           },
@@ -845,16 +885,17 @@ export function GenerationProvider({ children }: ProviderProps) {
           }
         }
 
-        if (isLayered(tile.size) || resizeModeRef.current === "layers") {
+        // После перезагрузки режим страницы не известен — карточка с разбивкой собирается слоями.
+        if (isLayered(tile.size) || resizeModeRef.current === "layers" || (await splitReady(basePayload.card_id, savedFor(basePayload.card_id)))) {
           // Тонкий формат: новая подложка (кэш этой формы сбрасываем) + текст кодом.
           const epoch = masterEpochRef.current;
           for (const k of [...sourceCacheRef.current.keys()]) if (k.startsWith(`${epoch}|plate|`)) sourceCacheRef.current.delete(k);
-          const got: { dataUrl?: string; layers?: LayerSource; error?: string } = {};
+          const got: { dataUrl?: string; layers?: LayerSource; error?: string; warning?: string } = {};
           // Перегенерация — новая подложка (сохранённую не берём, новая её заменит); надписи — из карточки.
           await runLayered([tile.size], { master: masterDataUrl, base: basePayload, plates: sourceCacheRef.current, epoch, cardId: basePayload.card_id, saved: savedFor(basePayload.card_id), freshPlates: true }, (_, r) => Object.assign(got, r), () => false);
           await minVisible;
           if (got.dataUrl) {
-            updateTile(id, { status: "done", dataUrl: got.dataUrl, layers: got.layers });
+            updateTile(id, { status: "done", dataUrl: got.dataUrl, layers: got.layers, warning: got.warning });
             void persistResizeTile(basePayload.card_id, tile.size, got.dataUrl);
           } else updateTile(id, { status: "error", error: formatGenerationError(got.error || "Ошибка") });
           return;

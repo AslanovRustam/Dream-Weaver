@@ -10,7 +10,7 @@ import { safeFetchImage } from "@/lib/safe-fetch";
 import { rateLimitResponse, MAX_DATAURL_BYTES, acquireSlot, assertImageDataUrl, rejectLargeBody } from "@/lib/request-guard";
 import { estimateBannerCredits, RESIZE_CREDITS_PER_FORMAT } from "@/lib/credit-estimate";
 import { grokOnFailure, grokPrimaryText } from "@/lib/grokImage";
-import { nb3PrimaryText, nb3SplitMaster } from "@/lib/nb3Image";
+import { nb3PrimaryText } from "@/lib/nb3Image";
 import { composeLogo, logoColors, removeLogo } from "@/lib/logoComposite";
 import { bestSlot, judgeSlots } from "@/lib/logoSpot";
 import type { Frac, LogoLayer } from "@/lib/logoLayer";
@@ -1968,8 +1968,6 @@ async function generateImage(request: Request, slot: { release?: () => void }) {
           } catch (e) {
             console.error("OpenAI response parse failed", e);
           }
-          // Тест: IMAGE_PROVIDER=nb3split — готовый мастер GPT в фоне раскладывается на слои в NB3.
-          if (image && !hasSourceImage && !body.plate) void nb3SplitMaster(image, size).catch((e) => console.error("[nb3split]", e));
           if (!image) {
             // Detect safety blocks. Three flavours:
             //   1. Explicit OpenAI content_filter finish_reason

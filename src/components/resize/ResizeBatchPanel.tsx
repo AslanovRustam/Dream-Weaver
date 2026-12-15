@@ -892,6 +892,10 @@ export function ResizeBatchPanel({
                             >
                               {t.error || "Ошибка генерации"}
                             </span>
+                          ) : t.status === "done" && t.warning ? (
+                            <span className="truncate text-xs text-amber-400" title={`Проверка по картинке: ${t.warning}`}>
+                              ⚠ {t.warning}
+                            </span>
                           ) : t.status === "done" && tileIssues?.[t.id]?.length ? (
                             <span className="truncate text-xs text-amber-400" title={`Не по ТЗ: ${tileIssues[t.id].join("; ")}`}>
                               ⚠ {tileIssues[t.id].join("; ")}

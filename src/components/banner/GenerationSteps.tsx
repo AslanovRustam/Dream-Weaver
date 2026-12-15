@@ -28,8 +28,11 @@ export function GenerationSteps({
   seconds,
   done,
   total,
+  phase,
 }: {
   seconds: number;
+  /** Мастер по слоям: «scene» — рисуем сцену, «layers» — раскладываем на слои и собираем. */
+  phase?: "scene" | "layers" | null;
   /** Сколько вариантов уже готово (для пачки). */
   done: number;
   /** Сколько всего заказали. 1 — обычная одиночная генерация. */
@@ -40,6 +43,20 @@ export function GenerationSteps({
   // таймера заводить не нужно.
   const order = useMemo(() => [...STEPS].sort(() => Math.random() - 0.5), []);
   const line = order[Math.floor(seconds / 5) % order.length];
+
+  // Этапы мастера по слоям — настоящие: второй идёт минуты, без них экран выглядит зависшим.
+  if (phase)
+    return (
+      <>
+        <p className="text-sm font-medium text-foreground">
+          {phase === "scene" ? line : "Раскладываем баннер на слои и собираем его…"}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {phase === "scene" ? "Шаг 1 из 2: рисуем сцену" : "Шаг 2 из 2: обычно 2–4 минуты"}
+          {total > 1 ? ` · готово ${done} из ${total}` : ""} · {seconds} с
+        </p>
+      </>
+    );
 
   return (
     <>

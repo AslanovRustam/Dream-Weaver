@@ -267,6 +267,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     error?: string;
     /** Итог визуальной оценки раскладки — рядом с «Пересобрано по слоям». */
     note?: string;
+    /** Мастер уже собран из разбивки NB3: показывать нечего, раскладка — для лендинга. */
+    single?: boolean;
   } | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
   // Раскладка, которую выбрала оценка: из неё же режутся слои для лендинга.
@@ -292,6 +294,13 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
         const w = Math.round(r >= 1 ? long : long * r);
         const h = Math.round(r >= 1 ? long / r : long);
         const layers = await gen.gifLayers({ w, h }, { ratio: gen.lastMasterRatio || "1:1" });
+        // Мастер уже собран из разбивки NB3 — он и есть пересборка: второй и оценка не нужны,
+        // раскладку запоминаем только для лендинга.
+        if (gen.masterLayered) {
+          layeredPick.current = { forUrl: layeredMaster, w, h, kind: layers.kind, plate: layers.plate, opts: layers.opts };
+          if (alive) setLayeredView({ forUrl: layeredMaster, status: "done", src: layeredMaster, single: true });
+          return;
+        }
         // Два варианта раскладки: по местам надписей оригинала и стандартный. Какой лучше —
         // решает визуальная оценка (модель сравнивает их с оригиналом); не ответила — первый.
         // Лица персонажей знают все варианты: на них не ложится ничего.
@@ -2701,7 +2710,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
 
           {(() => {
             const rawUrl = DEV_PREVIEW_RESULT ? DEV_PREVIEW_IMAGE : gen.imageUrl;
-            const lv = resizeMode === "layers" && layeredView?.forUrl === rawUrl ? layeredView : null;
+            const lv0 = resizeMode === "layers" && layeredView?.forUrl === rawUrl ? layeredView : null;
+            const lv = lv0?.single || gen.masterLayered ? null : lv0;
             const imageUrl = lv?.status === "done" && lv.src && !showOriginal ? lv.src : rawUrl;
             const lastPayload = DEV_PREVIEW_RESULT
               ? ({ preset_id: preset } as unknown as GeneratePayload)
@@ -2734,6 +2744,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                       seconds={genSeconds}
                       done={gen.variants.filter((v) => v.status === "done").length}
                       total={gen.variants.length || 1}
+                      phase={gen.masterPhase}
                     />
                     <button
                       type="button"
