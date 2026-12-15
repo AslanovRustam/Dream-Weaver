@@ -48,10 +48,10 @@ function masterRead(ctx: LayeredCtx): Promise<MasterRead | null> {
   const key = ctxKey(ctx);
   let p = readCache.get(key);
   if (!p) {
-    p = apiFetch("/api/read-layout", { method: "POST", json: { image: ctx.master } })
-      .then((r) => (r.ok ? (r.json() as Promise<MasterRead>) : null))
-      .catch(() => null);
+    p = readLayout(ctx.master);
     readCache.set(key, p);
+    // Неудачу не запоминаем: следующий размер прочитает снова.
+    void p.then((r) => { if (!r) readCache.delete(key); });
   }
   return p;
 }
@@ -800,7 +800,10 @@ type SplitParts = {
   aspect: number;
   hero?: { src: string; w: number; h: number };
   /** Слои надписей (без лого, 18+, кнопки) — сверху вниз; в блоки их собирает splitSource по текстам. */
-  lines: { src: string; box: SplitBox; text: string }[];
+  /** k — высота самой низкой строки надписи в слое к высоте слоя (по OCR; слой в две строки ≈ 0,45). */
+  lines: { src: string; box: SplitBox; text: string; k?: number }[];
+  /** Все слои поверх фона по порядку, как стояли у NB3 (без бренда), — мастер своей пропорции. */
+  asIs: { src: string; box: SplitBox; role: string; anchored?: boolean; mbox?: number[]; nb?: SplitBox; crop?: boolean }[];
   /** Размер холста разбивки — для склейки соседних слоёв в один блок. */
   W: number;
   H: number;
@@ -982,6 +985,80 @@ async function layerCanvas(l: { src: string; box: SplitBox }, W: number, H: numb
   return { img, x: l.box[0] * W, y: l.box[1] * H, w: l.box[2] * W, h: l.box[3] * H };
 }
 
+/**
+ * Слой надписи в несколько строк → по слою на строку. Строки — полосы непрозрачных рядов,
+ * разделённые прозрачным промежутком (мелкие промежутки внутри строки — точки «Й», «Ё» —
+ * не в счёт); каждая полоса не ниже четверти самой высокой. Текст делится по словам
+ * пропорционально длине строк. Одна строка — слой как был.
+ */
+async function splitRows(l: { src: string; box: SplitBox; text: string }): Promise<{ src: string; box: SplitBox; text: string }[]> {
+  const img = await loadImg(l.src);
+  const W = img.naturalWidth, H = img.naturalHeight;
+  if (W < 8 || H < 16) return [l];
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, W, H).data;
+  const ink = new Array<number>(H).fill(0);
+  for (let y = 0; y < H; y++) {
+    let n = 0;
+    for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 60) n++;
+    ink[y] = n;
+  }
+  const on = ink.map((n) => n > W * 0.004);
+  let bands: [number, number][] = [];
+  for (let y = 0; y < H; y++) {
+    if (!on[y]) continue;
+    const y0 = y;
+    while (y < H && on[y]) y++;
+    bands.push([y0, y]);
+  }
+  // Промежутки меньше 6% высоты — внутри строки: склеиваем.
+  bands = bands.reduce<[number, number][]>((a, b) => {
+    const last = a[a.length - 1];
+    if (last && b[0] - last[1] < H * 0.06) last[1] = b[1];
+    else a.push([...b]);
+    return a;
+  }, []);
+  const tall = Math.max(...bands.map((b) => b[1] - b[0]));
+  bands = bands.filter((b) => b[1] - b[0] >= tall * 0.25);
+  if (bands.length < 2) return [l];
+  const parts = bands.map(([y0, y1]) => {
+    let x0 = W, x1 = -1;
+    for (let y = y0; y < y1; y++)
+      for (let x = 0; x < W; x++)
+        if (d[(y * W + x) * 4 + 3] > 60) {
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+        }
+    const m = 3;
+    const ya = Math.max(0, y0 - m), yb = Math.min(H, y1 + m), xa = Math.max(0, x0 - m), xb = Math.min(W, x1 + 1 + m);
+    const cc = document.createElement("canvas");
+    cc.width = xb - xa;
+    cc.height = yb - ya;
+    cc.getContext("2d")!.drawImage(img, xa, ya, cc.width, cc.height, 0, 0, cc.width, cc.height);
+    const box: SplitBox = [l.box[0] + (xa / W) * l.box[2], l.box[1] + (ya / H) * l.box[3], (cc.width / W) * l.box[2], (cc.height / H) * l.box[3]];
+    return { src: cc.toDataURL("image/png"), box, chars: cc.width / Math.max(1, y1 - y0) };
+  });
+  // Слова — по строкам пропорционально их «длине в буквах» (ширина / высота строки).
+  const words = l.text.split(/\s+/).filter(Boolean);
+  const total = parts.reduce((a, q) => a + q.chars, 0);
+  const lens = words.map((x) => x.length + 1);
+  const all = lens.reduce((a, b) => a + b, 0);
+  let wi = 0, acc = 0, need = 0;
+  return parts.map((q, i) => {
+    need += (q.chars / total) * all;
+    const mine: string[] = [];
+    while (wi < words.length && (i === parts.length - 1 || acc + lens[wi] / 2 <= need)) {
+      acc += lens[wi];
+      mine.push(words[wi++]);
+    }
+    return { src: q.src, box: q.box, text: mine.join(" ") };
+  });
+}
+
 /** Слой на сером поле, не крупнее 768 px — для чтения разметки (прозрачность модель видит плохо). */
 async function onGray(src: string): Promise<string> {
   const img = await loadImg(src);
@@ -1076,6 +1153,21 @@ async function buttonFrom(
 
 const partsCache = new Map<string, Promise<SplitParts | null>>();
 
+/**
+ * Разметка картинки с повтором: на лимите (429) и сбое сервера ждём и пробуем снова. Слой, который
+ * так и не прочитан, нельзя считать «не надписью» — он уехал бы в героя (кнопка внутри персонажа).
+ */
+async function readLayout(image: string): Promise<MasterRead | null> {
+  for (let i = 0; i < 4; i++) {
+    const r = await apiFetch("/api/read-layout", { method: "POST", json: { image } }).catch(() => null);
+    if (r?.ok) return (await r.json().catch(() => null)) as MasterRead | null;
+    if (r && r.status !== 429 && r.status < 500) return null;
+    const after = Number(r?.headers.get("retry-after")) || 0;
+    await new Promise((ok) => setTimeout(ok, Math.max(after * 1000, 2500 * 2 ** i)));
+  }
+  return null;
+}
+
 /** Роли слоёв по разметке мастера GPT: фон, персонажи (одной картинкой), блоки надписей, кнопка. */
 function splitParts(split: SplitData, ctx: LayeredCtx): Promise<SplitParts | null> {
   const key = `${ctx.cardId}|${split.at}`;
@@ -1087,10 +1179,8 @@ function splitParts(split: SplitData, ctx: LayeredCtx): Promise<SplitParts | nul
       // Два непрозрачных подряд — первый готовый баннер, второй чистый фон.
       const bgLayer = opaque.length > 1 ? opaque[1] : opaque[0];
       if (!bgLayer || !split.master) return null;
-      const read = await apiFetch("/api/read-layout", { method: "POST", json: { image: split.master } })
-        .then((r) => (r.ok ? (r.json() as Promise<MasterRead>) : null))
-        .catch(() => null);
-      if (!read) return null;
+      const read = await readLayout(split.master);
+      if (!read) throw new Error("разметка мастера не прочитана");
       const bgImg = await loadImg(bgLayer.src);
       const W = bgImg.naturalWidth;
       const H = bgImg.naturalHeight;
@@ -1098,31 +1188,45 @@ function splitParts(split: SplitData, ctx: LayeredCtx): Promise<SplitParts | nul
       let button: { src: string; box: SplitBox; text: string } | null = null;
       // NB3 рисует элементы не на тех местах и не того размера, что в мастере, — роль слоя
       // узнаём по его содержимому: каждый слой читаем отдельно (разметка, центы).
-      const reads = await Promise.all(
-        layers.map(async (l) =>
-          l.opaque
-            ? null
-            : apiFetch("/api/read-layout", { method: "POST", json: { image: await onGray(l.src) } })
-                .then((r) => (r.ok ? (r.json() as Promise<MasterRead>) : null))
-                .catch(() => null),
-        ),
-      );
+      const reads = await Promise.all(layers.map(async (l) => (l.opaque ? null : readLayout(await onGray(l.src)))));
+      // Хоть один слой не прочитан — разбивку не используем (не кэшируется, следующий размер попробует снова).
+      if (layers.some((l, i) => !l.opaque && !reads[i])) throw new Error("слои разбивки не прочитаны");
       const lines: SplitParts["lines"] = [];
+      const asIs: SplitParts["asIs"] = [];
+      // Название бренда карточки: слой с ним — логотип модели (разметка не всегда зовёт его brand).
+      const brandName = (
+        (await masterTexts({ ...ctx, master: split.master }).catch(() => null))?.texts.brand ??
+        (await savedOf(ctx))?.texts?.brand ??
+        ""
+      ).trim();
       layers.forEach((l, i) => {
         if (l.opaque) return;
         const area = l.box[2] * l.box[3];
         const texts = (reads[i]?.texts ?? []).filter((t) => t.text.trim() && t.role !== "other");
         // Доля слоя под надписями: у персонажа с надписью на майке она мала.
         const cover = texts.reduce((s, t) => s + t.box[2] * t.box[3], 0);
-        if (texts.length && cover >= 0.15) {
-          const main = [...texts].sort((x, y) => y.box[2] * y.box[3] - x.box[2] * x.box[3])[0];
+        const big = texts.length && cover >= 0.15 ? [...texts].sort((x, y) => y.box[2] * y.box[3] - x.box[2] * x.box[3])[0] : null;
+        // NB3 рисует слои не на тех местах и не того размера — ставим каждый туда, где его
+        // элемент на мастере GPT: надпись — по рамкам тех же слов, персонажа — по лицу.
+        // Логотип, нарисованный моделью, не ставим нигде (файла лого нет — лого нет).
+        const isBrand = !!brandName && texts.some((t) => similar(t.text, brandName) >= 0.6);
+        const al = isBrand ? "brand" : alignToMaster(l.box, texts, reads[i]?.faces ?? [], read, !!big);
+        if (al !== "brand")
+          asIs.push({ src: l.src, box: al?.box ?? l.box, role: big ? big.role : "object", anchored: !!al, mbox: al?.full ? al.mbox : undefined, nb: l.box });
+        if (big) {
+          const main = big;
           const text = [...texts]
             .sort((x, y) => x.box[1] - y.box[1] || x.box[0] - y.box[0])
             .map((t) => t.text)
             .join(" ");
           if (main.role === "button") {
             if (!button) button = { src: l.src, box: l.box, text };
-          } else if (main.role !== "legal") lines.push({ src: l.src, box: l.box, text });
+          } else if (main.role !== "legal") {
+            // Строки, слитые в один слой (косые, без прозрачного зазора), на строки не режутся —
+            // реальная высота строки берётся из разметки слоя.
+            const k = Math.min(1, ...texts.filter((t) => t.role !== "button").map((t) => t.box[3] * 1.15));
+            lines.push({ src: l.src, box: l.box, text, k });
+          }
           // 18+ и юр. строка — наши; лого и прочие надписи отсеет сверка с текстами.
           return;
         }
@@ -1130,6 +1234,46 @@ function splitParts(split: SplitData, ctx: LayeredCtx): Promise<SplitParts | nul
         if (area >= 0.003) objects.push(l);
       });
       lines.sort((a, b) => a.box[1] - b.box[1] || a.box[0] - b.box[0]);
+      // Слой в несколько строк («до 50 000 ₽ / и 100 фриспинов») — режем на строки: варианты
+      // блоков (столбиком, в линию, одной строкой) и правило читаемости работают по строкам.
+      const rowsOf = await Promise.all(lines.map((l) => splitRows(l).catch(() => [l])));
+      lines.splice(0, lines.length, ...rowsOf.flat());
+      // Место каждого слоя на мастере уточняем по пикселям (рамки OCR грубые).
+      {
+        const mImg = await loadImg(split.master);
+        for (const a of asIs) {
+          const prior = !!a.anchored && a.role !== "object" && a.box[2] * a.box[3] < 0.03;
+          // Два старта: по словам/лицу мастера и по рамке NB3 (разметка от прогона к прогону разная).
+          const fs = await Promise.all(
+            [a.box, ...(a.nb && a.anchored && !prior ? [a.nb] : [])].map((g) => fitOnMaster(a.src, g, mImg, prior).catch(() => null)),
+          );
+          const f = fs.reduce<(typeof fs)[number]>((x, y) => (y && (!x || y.cost < x.cost) ? y : x), null);
+          if (f) a.box = f.box;
+          // Надпись NB3 не совпала с мастером по цвету (другой цвет, кегль) — берём её с самого
+          // мастера: вырезка по рамке тех же слов (вместе с плашкой под ней).
+          // …или место по пикселям не там, где те же слова по разметке мастера (мелкая белая строка
+          // липнет к белым буквам заголовка).
+          const off = (b: SplitBox, m: number[]) => {
+            const cx = b[0] + b[2] / 2, cy = b[1] + b[3] / 2;
+            const kw = b[2] / m[2];
+            return Math.abs(cx - (m[0] + m[2] / 2)) > m[2] * 0.65 || Math.abs(cy - (m[1] + m[3] / 2)) > m[3] * 0.8 || kw < 0.7 || kw > 1.45;
+          };
+          if (a.role !== "object" && a.role !== "button" && a.mbox && (!f || f.diff > 45 || off(f.box, a.mbox))) {
+            const b = a.mbox, px = b[2] * 0.04, py = b[3] * 0.06;
+            const box: SplitBox = [Math.max(0, b[0] - px), Math.max(0, b[1] - py), Math.min(1, b[2] + px * 2), Math.min(1, b[3] + py * 2)];
+            const c = document.createElement("canvas");
+            const mw = mImg.naturalWidth, mh = mImg.naturalHeight;
+            c.width = Math.max(1, Math.round(box[2] * mw));
+            c.height = Math.max(1, Math.round(box[3] * mh));
+            c.getContext("2d")!.drawImage(mImg, box[0] * mw, box[1] * mh, c.width, c.height, 0, 0, c.width, c.height);
+            a.src = c.toDataURL("image/png");
+            a.box = box;
+            a.crop = true;
+          }
+        }
+        // Вырезки с мастера — поверх всего: на мастере такая строка лежит на плашке (слой NB3).
+        asIs.sort((x, y) => Number(!!x.crop) - Number(!!y.crop));
+      }
       // Персонажи и предметы (пара игроков, VS) — одной картинкой, как стояли в мастере.
       let hero: SplitParts["hero"];
       if (objects.length) {
@@ -1153,6 +1297,7 @@ function splitParts(split: SplitData, ctx: LayeredCtx): Promise<SplitParts | nul
       return {
         bg: bgLayer.src,
         aspect: W / H,
+        asIs,
         hero,
         lines,
         W,
@@ -1196,6 +1341,149 @@ async function splitPlate(form: LayerKind, sp: SplitParts, ctx: LayeredCtx): Pro
 }
 
 /** Похожесть строк (буквы и цифры, без регистра) 0..1 — по расстоянию Левенштейна. */
+/**
+ * Уточнение места слоя на мастере по пикселям: перебор масштаба (×0,55…×1,6 от оценки) и
+ * сдвига (±25% кадра) на уменьшенном мастере; цена — средняя разница цвета в непрозрачных
+ * точках слоя. Слой NB3 перерисован с мастера, поэтому совпадает с ним почти по цвету.
+ */
+async function fitOnMaster(src: string, guess: SplitBox, master: HTMLImageElement, prior = false): Promise<{ box: SplitBox; diff: number; cost: number }> {
+  // Грубо на 128 px (шаг ~8 px мастера), затем точно на 384 px рядом с найденным.
+  const coarse = await fitPass(src, guess, master, prior, 128, [0.55, 1.6], 14, 0.25);
+  const fine = await fitPass(src, coarse.box, master, false, 384, [0.95, 1.05], 5, 0.016);
+  return { box: fine.box, diff: coarse.diff, cost: coarse.cost };
+}
+
+async function fitPass(
+  src: string,
+  guess: SplitBox,
+  master: HTMLImageElement,
+  prior: boolean,
+  M: number,
+  [k0, k1]: [number, number],
+  steps: number,
+  range: number,
+): Promise<{ box: SplitBox; diff: number; cost: number }> {
+  const Mw = M, Mh = Math.max(16, Math.round((M * master.naturalHeight) / master.naturalWidth));
+  const mc = document.createElement("canvas");
+  mc.width = Mw;
+  mc.height = Mh;
+  const mg = mc.getContext("2d", { willReadFrequently: true })!;
+  mg.drawImage(master, 0, 0, Mw, Mh);
+  const md = mg.getImageData(0, 0, Mw, Mh).data;
+  const img = await loadImg(src);
+  let best = { cost: Infinity, box: guess, diff: Infinity };
+  for (let si = 0; si < steps; si++) {
+    const k = k0 * Math.pow(k1 / k0, si / (steps - 1));
+    const lw = Math.round(guess[2] * k * Mw), lh = Math.round(guess[3] * k * Mh);
+    if (lw < 4 || lh < 4 || lw > Mw * 1.6 || lh > Mh * 1.6) continue;
+    const lc = document.createElement("canvas");
+    lc.width = lw;
+    lc.height = lh;
+    const lg = lc.getContext("2d", { willReadFrequently: true })!;
+    lg.drawImage(img, 0, 0, lw, lh);
+    const ld = lg.getImageData(0, 0, lw, lh).data;
+    const pts: number[] = [];
+    for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) if (ld[(y * lw + x) * 4 + 3] > 160) pts.push(x, y);
+    const n = pts.length / 2;
+    if (n < 12) continue;
+    const step = Math.max(1, Math.floor(n / 400));
+    let lum = 0;
+    for (let j = 0; j < n; j++) {
+      const li = (pts[j * 2 + 1] * lw + pts[j * 2]) * 4;
+      lum += (ld[li] + ld[li + 1] + ld[li + 2]) / 3;
+    }
+    lum /= n;
+    const ring: number[] = [];
+    const op = (x: number, y: number) => x >= 0 && y >= 0 && x < lw && y < lh && ld[(y * lw + x) * 4 + 3] > 160;
+    for (let y = -1; y <= lh; y++)
+      for (let x = -1; x <= lw; x++)
+        if (!op(x, y) && (op(x - 1, y) || op(x + 1, y) || op(x, y - 1) || op(x, y + 1))) ring.push(x, y);
+    const rn0 = ring.length / 2;
+    const rstep = Math.max(1, Math.floor(rn0 / 300));
+    // Центр — как у оценки при этом масштабе.
+    const cx0 = (guess[0] + guess[2] / 2) * Mw - lw / 2, cy0 = (guess[1] + guess[3] / 2) * Mh - lh / 2;
+    const R = Math.max(2, Math.round(M * range));
+    for (let dy = -R; dy <= R; dy++)
+      for (let dx = -R; dx <= R; dx++) {
+        const ox = Math.round(cx0 + dx), oy = Math.round(cy0 + dy);
+        let c = 0, m = 0;
+        for (let j = 0; j < n; j += step) {
+          const x = pts[j * 2] + ox, y = pts[j * 2 + 1] + oy;
+          m++;
+          if (x < 0 || y < 0 || x >= Mw || y >= Mh) {
+            c += 255;
+            continue;
+          }
+          const li = (pts[j * 2 + 1] * lw + pts[j * 2]) * 4, mi = (y * Mw + x) * 4;
+          c += (Math.abs(ld[li] - md[mi]) + Math.abs(ld[li + 1] - md[mi + 1]) + Math.abs(ld[li + 2] - md[mi + 2])) / 3;
+          if (m > 40 && c / m - 40 > best.cost + 40) break;
+        }
+        // Кромка: прозрачные точки вплотную к буквам. На верном месте фон вокруг букв другой
+        // яркости (белые буквы на белом рукаве совпали бы по цвету, но кромки там нет).
+        let rc = 0, rn = 0;
+        for (let j = 0; j < rn0; j += rstep) {
+          const x = ring[j * 2] + ox, y = ring[j * 2 + 1] + oy;
+          if (x < 0 || y < 0 || x >= Mw || y >= Mh) continue;
+          const mi = (y * Mw + x) * 4;
+          rc += Math.abs((md[mi] + md[mi + 1] + md[mi + 2]) / 3 - lum);
+          rn++;
+        }
+        // Мелкая надпись с местом по словам мастера: цвет у NB3 бывает другой («на первую
+        // ставку» тёмным по плашке у мастера) — держим её у этого места.
+        const cost = c / Math.max(1, m) - 0.5 * Math.min(80, rc / Math.max(1, rn)) + (prior ? (60 * Math.hypot(dx, dy)) / R + 20 * Math.abs(Math.log(k)) : 0);
+        if (cost < best.cost) best = { cost, box: [ox / Mw, oy / Mh, lw / Mw, lh / Mh], diff: c / Math.max(1, m) };
+      }
+  }
+  return { box: best.box, diff: best.diff, cost: best.cost };
+}
+
+/**
+ * Где слой NB3 стоит на мастере GPT. Надпись: рамка её слов в слое → рамка тех же слов на
+ * мастере (общий масштаб по ширине и высоте, центр в центр). Персонаж: самое крупное лицо в
+ * слое → самое крупное лицо мастера. "brand" — слой с логотипом модели; null — не нашли пары.
+ */
+function alignToMaster(
+  lb: SplitBox,
+  texts: MasterRead["texts"],
+  faces: MasterRead["faces"],
+  master: MasterRead,
+  isText: boolean,
+): { box: SplitBox | null; mbox?: number[]; full?: boolean } | "brand" | null {
+  const map = (ib: number[], tb: number[], byW: boolean): SplitBox | null => {
+    const sw = tb[2] / (ib[2] * lb[2]), sh = tb[3] / (ib[3] * lb[3]);
+    const sc = byW ? Math.sqrt(sw * sh) : sh;
+    if (!isFinite(sc) || sc <= 0) return null;
+    const w = lb[2] * sc, h = lb[3] * sc;
+    return [tb[0] + tb[2] / 2 - (ib[0] + ib[2] / 2) * w, tb[1] + tb[3] / 2 - (ib[1] + ib[3] / 2) * h, w, h];
+  };
+  const union = (bs: number[][]) => {
+    const x0 = Math.min(...bs.map((b) => b[0])), y0 = Math.min(...bs.map((b) => b[1]));
+    const x1 = Math.max(...bs.map((b) => b[0] + b[2])), y1 = Math.max(...bs.map((b) => b[1] + b[3]));
+    return [x0, y0, x1 - x0, y1 - y0];
+  };
+  if (isText) {
+    const pairs = texts
+      .map((t) => {
+        const m = master.texts
+          .map((x) => ({ x, s: similar(t.text, x.text) }))
+          .sort((a, b) => b.s - a.s)[0];
+        return m && m.s >= 0.6 ? { t, m: m.x } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => !!x);
+    if (pairs.some((p) => p.m.role === "brand" || p.t.role === "brand")) return "brand";
+    if (!pairs.length) return null;
+    // Одна и та же надпись мастера на две строки слоя — рамку берём один раз.
+    const ms = [...new Set(pairs.map((p) => p.m))];
+    const mbox = union(ms.map((m) => m.box));
+    const box = map(union(pairs.map((p) => p.t.box)), mbox, true);
+    return { box, mbox, full: pairs.length === texts.length };
+  }
+  const big = (fs: MasterRead["faces"]) => [...fs].sort((a, b) => b[2] * b[3] - a[2] * a[3])[0];
+  const lf = faces.length ? big(faces) : null, mf = master.faces.length ? big(master.faces) : null;
+  const box = lf && mf ? map(lf, mf, true) : null;
+  return box ? { box } : null;
+}
+
 function similar(a: string, b: string): number {
   const n = (x: string) => x.toUpperCase().replace(/[^\p{L}\d]/gu, "");
   const x = n(a);
@@ -1273,11 +1561,127 @@ function stackLines(run: SplitParts["lines"], W: number, H: number) {
   return p;
 }
 
-/** Блок из подряд идущих слоёв: как стояли и (если строк несколько) столбиком. */
+/**
+ * Те же строки в одну линию — для полос (728×90, 970×90, 468×60): самая крупная строка
+ * (обычно число «200%») как есть, строки до и после неё — столбиками по бокам высотой с неё.
+ * Столбиком, как на мастере, оффер в полосе мельчает до нечитаемого.
+ */
+const rowCache = new Map<string, Promise<{ src: string; w: number; h: number }>>();
+function rowLines(run: SplitParts["lines"], W: number, H: number) {
+  const key = run.map((l) => l.src.length + ":" + l.src.slice(-24)).join("|");
+  let p = rowCache.get(key);
+  if (!p) {
+    p = (async () => {
+      const L = await Promise.all(run.map((l) => layerCanvas(l, W, H)));
+      const bi = L.reduce((b, l, i) => (l.h > L[b].h ? i : b), 0);
+      const big = L[bi];
+      const bh = big.h;
+      const gap = Math.round(bh * 0.12);
+      const lg = Math.round(bh * 0.04);
+      // Столбик строк высотой с крупную: общий масштаб, чтобы сумма высот совпала.
+      const col = (ls: typeof L) => {
+        if (!ls.length) return null;
+        const sum = ls.reduce((a, l) => a + l.h, 0) + lg * (ls.length - 1);
+        // Не крупнее, чем на мастере ×1,25: «на первую ставку» не перерастает «Фрибет 500».
+        const k = Math.min(1.25, (bh - lg * (ls.length - 1)) / (sum - lg * (ls.length - 1)));
+        const hh = ls.reduce((a, l) => a + l.h * k, 0) + lg * (ls.length - 1);
+        return { ls, k, w: Math.max(...ls.map((l) => l.w * k)), y0: (bh - hh) / 2 };
+      };
+      const left = col(L.slice(0, bi));
+      const right = col(L.slice(bi + 1));
+      const cw = (left ? left.w + gap : 0) + big.w + (right ? gap + right.w : 0);
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(cw));
+      c.height = Math.max(1, Math.round(bh));
+      const g = c.getContext("2d")!;
+      const drawCol = (cl: NonNullable<ReturnType<typeof col>>, x0: number, alignRight: boolean) => {
+        let y = cl.y0;
+        for (const l of cl.ls) {
+          const lw = l.w * cl.k, lh = l.h * cl.k;
+          g.drawImage(l.img, alignRight ? x0 + cl.w - lw : x0, y, lw, lh);
+          y += lh + lg;
+        }
+      };
+      let x = 0;
+      if (left) {
+        drawCol(left, 0, true);
+        x = left.w + gap;
+      }
+      g.drawImage(big.img, x, 0, big.w, bh);
+      if (right) drawCol(right, x + big.w + gap, false);
+      return { src: c.toDataURL("image/png"), w: c.width, h: c.height };
+    })();
+    rowCache.set(key, p);
+  }
+  return p;
+}
+
+/**
+ * Оффер одной строкой — запасной вариант мелких полос (468×60, 320×50): все строки в ряд,
+ * число чуть крупнее остальных (×1/0.72), по центру высоты. Буквы строк крупнее, чем в «двух
+ * этажах» рядом с числом; по форме места движок его не выбирает — только по читаемости.
+ */
+const lineCache = new Map<string, Promise<{ src: string; w: number; h: number }>>();
+const LINE_K = 0.72;
+/** Высоты строк «одной строкой» к крупной: не больше 0,72 и не крупнее ×1,6 от мастера
+ *  («на первую ставку» не перерастает «Фрибет 500»). */
+const lineKs = (hs: number[]) => {
+  const bi = hs.reduce((b, x, i) => (x > hs[b] ? i : b), 0);
+  return hs.map((x, i) => (i === bi ? 1 : Math.min(LINE_K, (1.6 * x) / hs[bi])));
+};
+function lineLines(run: SplitParts["lines"], W: number, H: number) {
+  const key = run.map((l) => l.src.length + ":" + l.src.slice(-24)).join("|");
+  let p = lineCache.get(key);
+  if (!p) {
+    p = (async () => {
+      const L = await Promise.all(run.map((l) => layerCanvas(l, W, H)));
+      const H0 = 200;
+      const hs = lineKs(run.map((l) => l.box[3])).map((k) => H0 * k);
+      const ws = L.map((l, i) => (l.w * hs[i]) / l.h);
+      const gap = Math.round(H0 * 0.1);
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(ws.reduce((a, b) => a + b, 0) + gap * (L.length - 1)));
+      c.height = H0;
+      const g = c.getContext("2d")!;
+      let x = 0;
+      L.forEach((l, i) => {
+        g.drawImage(l.img, x, (H0 - hs[i]) / 2, ws[i], hs[i]);
+        x += ws[i] + gap;
+      });
+      return { src: c.toDataURL("image/png"), w: c.width, h: c.height };
+    })();
+    lineCache.set(key, p);
+  }
+  return p;
+}
+
+/**
+ * Блок из подряд идущих слоёв: как стояли, столбиком, в одну линию (число и строки рядом)
+ * и одной строкой (для мелких полос). minK — высота самой мелкой строки к высоте варианта.
+ */
 async function blockVariants(run: SplitParts["lines"], W: number, H: number) {
-  const vs = [await joinLines(run, W, H)];
-  if (run.length > 1) vs.push(await stackLines(run, W, H));
-  return vs;
+  const hs = run.map((l) => l.box[3] * H);
+  // Высота букв самой низкой строки внутри слоя (слой может нести две строки).
+  const ks0 = run.map((l) => l.k ?? 1);
+  const lk = Math.min(...ks0);
+  const ws = run.map((l) => l.box[2] * W);
+  const y0 = Math.min(...run.map((l) => l.box[1])), y1 = Math.max(...run.map((l) => l.box[1] + l.box[3]));
+  const joined = { ...(await joinLines(run, W, H)), minK: Math.min(...hs.map((x, i) => x * ks0[i])) / ((y1 - y0) * H) };
+  if (run.length < 2) return [joined];
+  const cw = Math.max(...ws);
+  const ks = ws.map((x) => Math.min(cw / x, 1.6));
+  const stacked = await stackLines(run, W, H);
+  const stackMin = Math.min(...hs.map((x, i) => x * ks[i] * ks0[i])) * (stacked.w / cw) / stacked.h;
+  const bi = hs.reduce((b, x, i) => (x > hs[b] ? i : b), 0);
+  // В одну линию: столбики по бокам высотой с крупную строку — мельче всего строка самого высокого столбика.
+  const colMin = (a: number[]) => (a.length ? Math.min(...a) * Math.min(1.25 / hs[bi], 1 / a.reduce((s, x) => s + x, 0)) : 1);
+  const rowMin = Math.min(colMin(hs.slice(0, bi)), colMin(hs.slice(bi + 1))) * 0.92 * lk;
+  return [
+    joined,
+    { ...stacked, minK: stackMin },
+    { ...(await rowLines(run, W, H)), minK: rowMin },
+    { ...(await lineLines(run, W, H)), minK: Math.min(...lineKs(hs).map((k, i) => k * ks0[i])), line: true },
+  ];
 }
 
 /**
@@ -1347,10 +1751,28 @@ async function splitSource(size: { w: number; h: number }, ctx: LayeredCtx, plat
   const sp = await splitParts(split, ctx);
   if (!sp) return null;
   const kind = gifKind(size.w, size.h);
+  // Размер самого мастера: слои ровно на свои места, как их нарисовала модель, — перекомпоновка
+  // здесь только портила мастер (герой мельче и в угол, условия отрывались от плашки).
+  // Только крупные (сам мастер, 1080×1080): на мелких той же пропорции надписи мастера нечитаемы.
+  if (sp.asIs.length && Math.min(size.w, size.h) >= 600 && Math.abs(size.w / size.h - sp.aspect) / sp.aspect < 0.03) {
+    const { texts, accent } = await masterTexts(split.master ? { ...ctx, master: split.master } : ctx);
+    return {
+      kind,
+      plate: sp.bg,
+      opts: {
+        texts,
+        accent,
+        pieces: sp.asIs.map((p) => ({ box: b01(p.box), role: p.role === "object" ? "decor" : p.role })),
+        pieceSrc: sp.asIs.map((p) => p.src),
+      },
+    };
+  }
   // Тексты — с мастера GPT, который разбит на слои: на экране уже наша пересборка, и читать
   // её — значит повторять за движком его же перенос («+100 ФРИСПИНОВ» вместо «и 100 фриспинов»).
   const { texts: t0, accent } = await masterTexts(split.master ? { ...ctx, master: split.master } : ctx);
-  const t1 = withConditions(honest(t0, ctx.base), ctx.base);
+  // Заголовок, прочитанный в начало оффера, — отдельным блоком: по правилам он уходит первым
+  // (мелкие полосы), а внутри блока оффера его не убрать.
+  const t1 = headFromOffer(withConditions(honest(t0, ctx.base), ctx.base));
   // Узкий небоскрёб (120×600, 160×600): надпись-картинка там не крупнее ширины колонки и
   // мельчает до полоски сверху. Шрифтом движок ставит оффер афишей — числа крупно, слова
   // строками, по центру зоны над героем (правило с прода) — поэтому здесь блоков нет.
