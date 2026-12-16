@@ -1759,6 +1759,39 @@ export async function prepareBanner(
         if (n > 8) bodyK = n / 64;
       }
     }
+    // Высота подписи на кнопке-картинке — по пикселям: строки тела, где в средней части есть
+    // заметно отличающиеся от фона строки точки (буквы). Оценка «0.36 тела» сильно занижала
+    // подпись кнопок GPT — нормальная «PLAY» менялась на плоскую кнопку шрифтом.
+    let textK = 0;
+    {
+      const cw = 128;
+      const ch = Math.max(24, Math.min(128, Math.round((cw * ctaImg.naturalHeight) / Math.max(1, ctaImg.naturalWidth))));
+      const c = document.createElement("canvas");
+      c.width = cw;
+      c.height = ch;
+      const g = c.getContext("2d", { willReadFrequently: true });
+      if (g) {
+        g.drawImage(ctaImg, 0, 0, cw, ch);
+        const d = g.getImageData(0, 0, cw, ch).data;
+        const lum = (i: number) => d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+        let y0 = -1, y1 = -1;
+        for (let y = 0; y < ch; y++) {
+          if (d[(y * cw + cw / 2) * 4 + 3] <= 200) continue;
+          const row: number[] = [];
+          for (let x = Math.round(cw * 0.2); x < cw * 0.8; x++) if (d[(y * cw + x) * 4 + 3] > 200) row.push(lum((y * cw + x) * 4));
+          if (row.length < 8) continue;
+          const med = [...row].sort((a, b) => a - b)[row.length >> 1];
+          const hits = row.filter((v) => Math.abs(v - med) > 55).length;
+          if (hits >= Math.max(3, row.length * 0.06)) {
+            if (y0 < 0) y0 = y;
+            y1 = y;
+          }
+        }
+        const span = y0 >= 0 ? (y1 - y0 + 1) / ch : 0;
+        if (span > 0.12 && span < bodyK * 0.85) textK = span;
+      }
+    }
+    const labOf = (bh: number) => (textK ? bh * textK : bh * bodyK * 0.36);
     // Подпись кнопки-картинки — не мельче ~1/25 меньшей стороны (10–14 px): растим кнопку от
     // центра, если рядом свободно (не задевает надписи, лого и край).
     // Полоса (728×90, 970×90, 320×50): кнопка — главный элемент справа, подпись ~16% высоты
@@ -1785,7 +1818,7 @@ export async function prepareBanner(
       });
     list = list.map((op) => {
       if (op.kind !== "button" || !op.art) return op;
-      const lab = op.box.h * bodyK * 0.36;
+      const lab = labOf(op.box.h);
       if (lab >= want * 0.9) return op;
       // У правого края (полоса) — растёт влево, правый край на месте.
       const atRight = op.box.x + op.box.w > w * 0.85;
@@ -1809,7 +1842,8 @@ export async function prepareBanner(
       return op;
     });
     return list.flatMap((op): Op[] => {
-      if (op.kind !== "button" || !op.art || op.box.h * bodyK * 0.36 >= 10) return [op];
+      // Своя кнопка вместо картинки — только когда подпись на картинке правда мелкая.
+      if (op.kind !== "button" || !op.art || labOf(op.box.h) >= (textK ? 8 : 10)) return [op];
       const color = inkColor(ctaImg) ?? o.accent;
       // Своя кнопка — с читаемой подписью (≥ 10 px, если влезает по ширине баннера): узкий
       // небоскрёб давал кнопку в 15 px высотой и подпись в 6 px. Растёт от центра, в пределах кадра.
@@ -2720,11 +2754,15 @@ export async function prepareBanner(
   const ops = withAge(withSmallButton(noDup(restackBest(laid) ?? withBlocks(laid))));
   const issues = audit(ops);
   if (issues.length) console.warn(`[audit] ${w}x${h}: ${issues.join("; ")}`);
-  const slideList = bannerSlides(full);
+  // Условия уже стоят строкой на всех кадрах — отдельный кадр с ними был бы повтором.
+  const noteText = (full.texts.note ?? "").trim();
+  const noteShown = !!noteText && ops.some((op) => op.kind === "text" && op.noArt && op.text === noteText);
+  const slideList = bannerSlides(full).filter((sl) => !(noteShown && sl.name === "note"));
   const slides = slideList.length > 1 ? slideList : [];
   // Из кадра берём только его надписи и лого; фон, герой и кнопка — общие.
   const slideOps = slides.map((sl) =>
-    layoutBanner(w, h, kind, sl.opts, measure).filter(
+    // Со строкой условий в раскладке — надписи кадра встают над ней, а не на неё.
+    layoutBanner(w, h, kind, noteShown ? { ...sl.opts, texts: { ...sl.opts.texts, note: noteText } } : sl.opts, measure).filter(
       (op) => op.kind === "logo" || (op.kind === "text" && !op.noArt),
     ),
   );
