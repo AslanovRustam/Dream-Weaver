@@ -1761,10 +1761,22 @@ export async function prepareBanner(
     }
     // Подпись кнопки-картинки — не мельче ~1/25 меньшей стороны (10–14 px): растим кнопку от
     // центра, если рядом свободно (не задевает надписи, лого и край).
-    const want = Math.max(10, Math.min(14, Math.min(w, h) * 0.04));
+    // Полоса (728×90, 970×90, 320×50): кнопка — главный элемент справа, подпись ~16% высоты
+    // (728×90 → 14 px), а не по ширине-лимиту раскладки с пустотой перед кнопкой.
+    const strip = w / h >= 3;
+    const want = strip ? Math.max(10, Math.min(16, h * 0.16)) : Math.max(10, Math.min(14, Math.min(w, h) * 0.04));
+    const e = Math.max(2, Math.min(w, h) * 0.06);
     const others = list.filter((x) => x.kind === "piece" || x.kind === "logo" || (x.kind === "text" && !x.noArt));
     const boxOf = (x: Op): Box | null =>
-      x.kind === "text" ? { x: x.x - (x.align === "center" ? x.maxW / 2 : x.align === "right" ? x.maxW : 0), y: x.y - x.size / 2, w: x.maxW, h: x.size } : "box" in x ? x.box : null;
+      x.kind === "text"
+        ? (() => {
+            // Фактическая ширина строки, а не maxW (иначе пустота за текстом считалась занятой).
+            const tw = Math.min(x.maxW, measure(x.text, x.font));
+            return { x: x.x - (x.align === "center" ? tw / 2 : x.align === "right" ? tw : 0), y: x.y - x.size / 2, w: tw, h: x.size };
+          })()
+        : "box" in x
+          ? x.box
+          : null;
     const free = (b: Box) =>
       b.x >= 0 && b.y >= 0 && b.x + b.w <= w && b.y + b.h <= h &&
       others.every((x) => {
@@ -1775,16 +1787,24 @@ export async function prepareBanner(
       if (op.kind !== "button" || !op.art) return op;
       const lab = op.box.h * bodyK * 0.36;
       if (lab >= want * 0.9) return op;
-      for (const k of [want / lab, 1.5, 1.3, 1.15].filter((x) => x > 1.05 && x <= 1.8)) {
+      // У правого края (полоса) — растёт влево, правый край на месте.
+      const atRight = op.box.x + op.box.w > w * 0.85;
+      // Самый крупный масштаб до нужного, который влезает в свободное место (шаг 0.05).
+      const top = Math.min(1.8, want / lab);
+      const ks: number[] = [];
+      for (let k = top; k > 1.05; k -= 0.05) ks.push(k);
+      for (const k of ks) {
         const nw = op.box.w * k, nh = op.box.h * k;
         // У края — сдвигаем внутрь кадра (кнопка внизу небоскрёба росла бы за низ).
         const nb = {
-          x: Math.min(w - nw, Math.max(0, op.box.x + (op.box.w - nw) / 2)),
+          x: atRight ? op.box.x + op.box.w - nw : Math.min(w - nw, Math.max(0, op.box.x + (op.box.w - nw) / 2)),
           y: Math.min(h - nh, Math.max(0, op.box.y + (op.box.h - nh) / 2)),
           w: nw,
           h: nh,
         };
-        if (nw <= w && free(nb)) return { ...op, box: nb };
+        // Тело кнопки (без свечения) — не ближе e к краям кадра.
+        const gy = (nh * (1 - bodyK)) / 2;
+        if (nw <= w && nb.y + gy >= e * 0.5 && nb.y + nh - gy <= h - e * 0.5 && free(nb)) return { ...op, box: nb };
       }
       return op;
     });
