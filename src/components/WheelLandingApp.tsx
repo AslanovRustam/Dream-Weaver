@@ -38,6 +38,7 @@ import { LandingBlocksPicker } from "@/components/landing/LandingBlocksPicker";
 import { useExtrasAssets } from "@/components/landing/useExtrasAssets";
 import { accentFromPalette, paletteFromImage } from "@/lib/imagePalette";
 import { defaultExtras, normalizeExtras, stripExtrasImages, type LandingExtras } from "@/lib/landingKit";
+import { lockupAssets, lockupLook } from "@/lib/landingForms";
 import { AssetRunPanel } from "@/components/landing/AssetRunPanel";
 import { BuildingOverlay } from "@/components/landing/BuildingOverlay";
 import { analyzeSeedBanner } from "@/lib/landingSeed";
@@ -244,6 +245,8 @@ export function WheelLandingApp() {
       // лендинг успевал показаться с чужой композицией, текстом и кнопкой
       // поперёк экрана, пока настоящий фон ещё рисовался.
       if (bannerImg) setBannerRef(bannerImg);
+      // Надписи баннера блоком в шапку (если баннер собран по слоям); от прошлого баннера — прочь.
+      void lockupLook(bannerImg).then((l) => setExtras((x) => ({ ...x, look: { ...x.look, ...l } })));
       // AUTHORITATIVE и для самой картинки персонажа: восстановленный черновик
       // мог оставить персонажа от прошлого баннера. Если на этом баннере
       // человек есть, шаг сборки вернёт картинку через несколько секунд.
@@ -279,9 +282,17 @@ export function WheelLandingApp() {
         setTheme(bgPrompt);
         setCharPrompts((p) => ({ ...p, left: charPrompt }));
 
+        // Баннер собран по слоям — фон без персонажа и сам персонаж уже есть: ставим их как
+        // есть (персонаж — отдельным слоем по раскладке лендинга), генерируем только недостающее.
+        const own = await lockupAssets(bannerImg);
+        if (own.bg) setBgImage(own.bg);
+        if (own.hero) {
+          setCharImages((c) => ({ ...c, left: own.hero! }));
+          setCharOn((c) => ({ ...c, left: true }));
+        }
         await assetRun.start([
-          bgStep(bgPrompt, bannerImg || undefined),
-          ...(bannerHasCharacter ? [charStep("left", charPrompt, bannerImg || undefined)] : []),
+          ...(own.bg ? [] : [bgStep(bgPrompt, bannerImg || undefined)]),
+          ...(bannerHasCharacter && !own.hero ? [charStep("left", charPrompt, bannerImg || undefined)] : []),
         ]);
       })();
       toast.success("Данные баннера перенесены — собираем лендинг…");

@@ -5,11 +5,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 // Превью лендинга в редакторе — настоящий экспорт (тот же HTML, что «Скачать HTML»),
 // а не React-макет: что видно в редакторе, то и скачают. Рамка держит реальные CSS-пиксели
 // устройства и целиком масштабируется под колонку. Пересборка — с паузой после правок.
-export type PreviewViewport = "portrait" | "landscape" | "desktop";
+export type PreviewViewport = "portrait" | "landscape" | "tablet" | "desktop";
 
 const SIZES: Record<PreviewViewport, { w: number; h: number }> = {
   portrait: { w: 390, h: 844 },
   landscape: { w: 844, h: 390 },
+  tablet: { w: 820, h: 1100 },
   desktop: { w: 1280, h: 860 },
 };
 

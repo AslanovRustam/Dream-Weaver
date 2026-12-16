@@ -130,6 +130,24 @@ export function LandingExtrasPanel({
             );
           })}
         </div>
+        {x.look.lockup ? (
+          <>
+            <p className="mb-1.5 mt-3 ds-caption">Заголовок и оффер</p>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                [false, "Из баннера", "Надписи баннера как есть — тем же шрифтом и цветом"],
+                [true, "Текстом", "Заголовок и оффер из полей, шрифтом страницы"],
+              ] as const).map(([off, label, hint]) => {
+                const on = !!x.look.lockupOff === off;
+                return (
+                  <button key={label} type="button" title={hint} aria-pressed={on} onClick={() => patch("look", { lockupOff: off })} className={`rounded-lg border px-2 py-2 text-sm transition ${on ? CHIP_ON : CHIP_OFF}`}>
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        ) : null}
       </div>
     ) : null;
 

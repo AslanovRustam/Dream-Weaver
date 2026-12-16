@@ -20,6 +20,7 @@ import {
   type LayerKind,
   type LayerSource,
 } from "./bannerLayers";
+import type { FormLayers } from "./landingForms";
 import { slotsFromPixels } from "./textSlots";
 import { logoPiece, stripLogo } from "./logoCanvas";
 import type { LogoLayer } from "./logoLayer";
@@ -761,6 +762,7 @@ export async function masterLayers(
         slots,
         pieces: cut.pieces.map(({ box, role }) => ({ box, role })),
         pieceSrc: cut.pieces.map((p) => p.src),
+        ...(L?.box && L.treat ? { logoPiece: cut.pieces.length - 1 } : {}),
       },
     };
   }
@@ -1885,6 +1887,34 @@ export async function layersFor(
       art: art.filter((p) => p.role !== "button"),
       cta: art.find((p) => p.role === "button") ?? null,
     },
+  };
+}
+
+/**
+ * Слои формы для первого экрана лендинга: подложка, тексты и надписи, которые уже есть у
+ * карточки или в этой сессии. generate — нарисовать подложку, если её нет (одна генерация);
+ * лист надписей (дорогой) не рисуем никогда. null — подложки нет и рисовать не просили.
+ */
+export async function landingLayers(
+  form: "landscape" | "portrait",
+  ctx0: LayeredCtx,
+  generate = false,
+): Promise<FormLayers | null> {
+  const ctx = await withLogo(ctx0);
+  const saved = await savedOf(ctx);
+  const ready = ctx.plates.get(`${ctx.epoch}|plate|${form}`) ?? saved?.plates?.[form];
+  if (!ready && !generate) return null;
+  const plate = ready ?? (await plateFor(form, ctx));
+  const { texts, accent } = await masterTexts(ctx);
+  const art: ArtPiece[] = saved?.art?.length ? saved.art : (artCache.get(ctxKey(ctx)) ?? []);
+  const faces = art.length ? await plateFaces(form, plate, ctx, texts) : undefined;
+  return {
+    plate,
+    texts: withConditions(honest(texts, ctx.base), ctx.base),
+    accent,
+    art,
+    logoSrc: ctx.logo?.src,
+    faces,
   };
 }
 

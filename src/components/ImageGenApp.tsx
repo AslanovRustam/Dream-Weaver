@@ -3,10 +3,11 @@
 import { brandForTz, dropNote } from "@/lib/offerTruth";
 import { track } from "@/lib/analytics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { prepareBanner, renderBanner, type LayerSource } from "@/lib/bannerLayers";
+import { renderBanner, type LayerSource } from "@/lib/bannerLayers";
 import { isLayered, type SavedLayers } from "@/lib/bannerLayersRun";
 import { resizeIssues, resizeRequirements } from "@/lib/tz/resizeCheck";
 import { idbSet } from "@/lib/idbStore";
+import { saveLockup } from "@/lib/landingForms";
 import { useRouter } from "next/navigation";
 import {
   ArrowUpRight,
@@ -1148,9 +1149,13 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     if (!p || landingBusy) return;
     setLandingBusy(true);
     try {
-      const b = await prepareBanner(p.w, p.h, p.kind, p.plate, p.opts);
+      // Своя раскладка под десктоп, планшет и телефон — как ресайзы.
+      const main = { w: p.w, h: p.h, kind: p.kind, plate: p.plate, opts: p.opts };
       await idbSet("dw:layeredLanding", {
-        sprites: b.sprites(),
+        forms: await gen.landingForms(main),
+        main,
+        forUrl: p.forUrl,
+        texts: { headline: p.opts.texts.headline, offer: p.opts.texts.offer, cta: p.opts.texts.cta },
         accent: p.opts.accent,
         brand: brandName,
         language,
@@ -1165,8 +1170,11 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     }
   };
 
-  const makeLandingFromBanner = (mechanic: "wheel" | "slot" | "crash") => {
+  const makeLandingFromBanner = async (mechanic: "wheel" | "slot" | "crash") => {
     if (!imageUrl) return;
+    // Баннер собран по слоям — его надписи одним блоком уйдут в шапку лендинга (без генераций).
+    const p = layeredPick.current;
+    await saveLockup(imageUrl, p && p.forUrl === imageUrl ? { w: p.w, h: p.h, kind: p.kind, plate: p.plate, opts: p.opts } : null).catch(() => {});
     // Разбор баннера переехал на лендинг: там он первый шаг сборки и виден в
     // общем списке. Здесь бы он означал несколько секунд тоста на уходящем
     // экране — ожидание без единого признака, что дальше будет ещё дольше.

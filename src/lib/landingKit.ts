@@ -60,6 +60,12 @@ export type LandingExtras = {
     sceneHero?: "promo" | "full";
     /** Телефон, раскладка promo: что первым — текст с оффером (по умолчанию) или игра. */
     mobileOrder?: "offer" | "game";
+    /** Надписи баннера одним блоком (заголовок, оффер) — вместо набранных шрифтом в шапке promo. */
+    lockup?: string;
+    /** Лого, вырезанное из баннера: в шапку, когда файла лого нет. */
+    lockupBrand?: string;
+    /** Блок из баннера есть, но показать заголовок и оффер текстом. */
+    lockupOff?: boolean;
   };
   /** Юр. текст: строка внизу первого экрана и подвал. */
   legal: string;
@@ -1100,6 +1106,6 @@ export function stripExtrasImages(x: LandingExtras): LandingExtras {
     ...x,
     bonuses: { ...x.bonuses, items: x.bonuses.items.map(({ title, text }) => ({ title, text })) },
     games: { ...x.games, items: x.games.items.map(({ title, sub }) => ({ title, sub })) },
-    look: { ...x.look, floatImgs: undefined },
+    look: { ...x.look, floatImgs: undefined, lockup: undefined, lockupBrand: undefined },
   };
 }

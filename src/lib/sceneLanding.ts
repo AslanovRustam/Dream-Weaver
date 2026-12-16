@@ -180,6 +180,10 @@ function promoCss(accent: string): string {
   .pBonus .plus{color:var(--ac)}
   .pBonus img{position:absolute;right:0;top:50%;width:clamp(64px,18vw,110px);transform:translateY(-55%);filter:drop-shadow(0 10px 18px rgba(0,0,0,.5));animation:pBobImg 4s ease-in-out infinite}
   .pFine{margin-top:8px;font-size:12px;color:rgba(255,255,255,.55)}
+  /* Надписи баннера блоком: картинка по краю букв, своя высота на телефоне и на десктопе. */
+  .pSr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .pLock{position:relative;z-index:4;display:block;width:auto;height:auto;max-width:min(100%,460px);max-height:min(36svh,330px);margin:4px auto 0;filter:drop-shadow(0 6px 18px rgba(0,0,0,.45));animation:pRise .8s cubic-bezier(.2,.8,.2,1) both}
+  .hasChar .pLock{max-width:56%;margin-left:0}
   .pGame{grid-area:game;position:relative;justify-self:center;width:100%;max-width:460px}
   .pCard{position:relative;z-index:2;border-radius:26px;padding:10px;background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.02));border:1px solid color-mix(in srgb,var(--ac) 45%,transparent);box-shadow:0 0 0 6px rgba(255,255,255,.02),0 30px 70px rgba(0,0,0,.55),0 0 60px color-mix(in srgb,var(--ac) 22%,transparent)}
   .pTop{display:flex;align-items:center;justify-content:space-between;padding:4px 8px 10px;font:800 10.5px/1 ${body};letter-spacing:.12em;text-transform:uppercase;color:rgba(255,255,255,.75)}
@@ -196,15 +200,17 @@ function promoCss(accent: string): string {
   .pStage .halo{position:absolute;left:50%;top:40%;width:116%;aspect-ratio:1;translate:-50% -50%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--ac) 50%,transparent),color-mix(in srgb,var(--ac) 14%,transparent) 70%,transparent);box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--ac) 65%,#fff 35%),inset 0 0 30px color-mix(in srgb,var(--ac) 55%,transparent),0 0 50px color-mix(in srgb,var(--ac) 35%,transparent);animation:pHalo 4s ease-in-out infinite}
   .pStage .floor{position:absolute;left:-4%;right:-4%;bottom:0;height:22%;border-radius:50%;background:radial-gradient(closest-side,color-mix(in srgb,var(--ac) 60%,#fff 10%),color-mix(in srgb,var(--ac) 22%,transparent) 55%,transparent);filter:blur(5px)}
   .pStage img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;object-position:bottom center;filter:drop-shadow(0 0 22px color-mix(in srgb,var(--ac) 35%,transparent));-webkit-mask-image:linear-gradient(180deg,#000 66%,transparent 97%);mask-image:linear-gradient(180deg,#000 66%,transparent 97%);animation:pRise .9s cubic-bezier(.2,.8,.2,1) both}
-  .pStage.m{right:-16px;top:-4px;bottom:-6px;width:min(60vw,330px)}
+  /* Телефон: персонаж — правая половина, текст — левая (подзаголовок на теле не читался). */
+  .pStage.m{right:-16px;top:-4px;bottom:-6px;width:min(52vw,300px)}
   .pStage.d{display:none}
   /* Текст поверх персонажа: слева — мягкая тень под текстом, заголовок не лезет на лицо. */
-  .hasChar .pCopy{min-height:min(84vw,400px)}
+  /* Ниже ростом, чтобы игра с её кнопкой влезала в первый экран телефона. */
+  .hasChar .pCopy{min-height:min(64vw,300px)}
   .hasChar .pCopy::before{content:"";position:absolute;z-index:2;inset:-20px 0 -10px -16px;background:linear-gradient(90deg,rgba(11,8,21,.8),rgba(11,8,21,.45) 45%,transparent 68%);pointer-events:none}
   .hasChar .pEye,.hasChar .pCopy h1,.hasChar .pBonusT,.hasChar .pBonus,.hasChar .pFine{position:relative;z-index:4}
-  .hasChar .pCopy h1{max-width:62%;font-size:clamp(24px,6.6vw,46px);overflow-wrap:normal;hyphens:manual;text-shadow:0 4px 24px rgba(0,0,0,.6)}
+  .hasChar .pCopy h1{max-width:56%;font-size:clamp(24px,6.6vw,46px);overflow-wrap:normal;hyphens:manual;text-shadow:0 4px 24px rgba(0,0,0,.6)}
   .hasChar .pBonus{max-width:72%;font-size:clamp(24px,6.4vw,52px);text-shadow:0 2px 16px rgba(0,0,0,.8)}
-  .hasChar .pFine{max-width:62%}
+  .hasChar .pFine{max-width:52%}
   .pFrame iframe{display:block;width:100%;height:100%;border:0}
   .pFl{position:absolute;z-index:1;width:clamp(56px,14vw,96px);filter:drop-shadow(0 12px 18px rgba(0,0,0,.5));animation:pBob 5s ease-in-out infinite;pointer-events:none}
   .pFl.a{left:-6%;top:12%}.pFl.b{right:-7%;top:46%;animation-delay:-1.6s}.pFl.c{left:-4%;bottom:6%;animation-delay:-3s}
@@ -246,15 +252,21 @@ function promoCss(accent: string): string {
     .pStage.m{display:none}
     .pStage.d{display:block;bottom:-4%;height:86%;width:52%}
     .pStage.d.l{left:-38%}.pStage.d.r{right:-38%}
+    /* Один персонаж (вырезка из слоёв баннера) — крупно, на стыке текста и игры, за рамкой:
+       как герой на баннере, а не фигурка в щели между колонками. */
+    .oneChar .pStage.d.l{left:-64%;width:84%;height:100%;bottom:-6%}
+    .oneChar .pCopy,.oneChar .pAct{position:relative;z-index:3}
+    .oneChar .pAct .pLegal{max-width:62%}
     .hasChar .pCopy{min-height:0}
     .hasChar .pCopy::before{display:none}
     .hasChar .pBonus{font-size:clamp(28px,7.4vw,52px)}
     .hasChar .pCopy h1,.hasChar .pBonus,.hasChar .pFine{max-width:none}
     .hasChar .pCopy h1{font-size:clamp(34px,4.4vw,68px)}
+    .pLock,.hasChar .pLock{max-width:min(100%,600px);max-height:min(50vh,470px);margin:0}
     .pBonus{padding-right:0}
     .pBonus img{position:static;transform:none;margin-left:6px;animation-name:pBob}
   }
-  @media(prefers-reduced-motion:reduce){.pFl,.pBonus img,.pTop i,.pStage *{animation:none}}
+  @media(prefers-reduced-motion:reduce){.pFl,.pBonus img,.pTop i,.pStage *,.pLock{animation:none}}
   /* Блоки ниже — тем же шрифтом и с номерами секций, как в первом экране. */
   .ex{font-family:${body};counter-reset:psec}
   .ex h2{font-family:${head};letter-spacing:-.02em;text-transform:uppercase}
@@ -277,7 +289,11 @@ function promoPage(sceneHtml: string, opts: { extras: LandingExtras; accent: str
   const k = kitParts(extras, opts.accent, true, opts.ctaUrl, opts.kind);
   const s = k.strings;
   const p = opts.promo;
-  const logo = img(p.logo) ? `<img src="${p.logo}" alt="${esc(p.brand)}"/>` : esc(p.brand || "LOGO");
+  // Надписи баннера блоком (вырезки мастера) — вместо набранных шрифтом заголовка и оффера.
+  const lock = !opts.extras.look.lockupOff ? img(opts.extras.look.lockup) : "";
+  // Лого из баннера — уже с подложкой, как на баннере (тёмное лого на тёмной шапке видно).
+  const logoSrc = (lock ? img(opts.extras.look.lockupBrand) : "") || img(p.logo) || img(opts.extras.look.lockupBrand);
+  const logo = logoSrc ? `<img src="${logoSrc}" alt="${esc(p.brand)}"/>` : esc(p.brand || "LOGO");
   const floats = (p.floats ?? []).map(img).filter(Boolean).slice(0, 3);
   const cta = esc(p.cta || s.claimNow);
   const chars = (p.chars ?? []).map(img).filter(Boolean).slice(0, 2);
@@ -299,14 +315,18 @@ ${k.css}
 </head>
 <body>
   <header class="pHead"><span class="pLogo">${logo}</span><div class="pHR"><span class="pBadge"><i></i>${esc(s.promoBadge)}</span><button type="button" class="pBtn pBtnSm" data-excta>${cta} ↗</button></div></header>
-  <section class="pHero${chars.length ? " hasChar" : ""}${extras.look.mobileOrder === "game" ? " gameFirst" : ""}">
+  <section class="pHero${chars.length ? " hasChar" : ""}${chars.length === 1 ? " oneChar" : ""}${extras.look.mobileOrder === "game" ? " gameFirst" : ""}">
     ${img(p.bg) ? `<div class="pBg" style="background-image:url('${p.bg}')"></div>` : ""}
     <div class="pWrap">
       <div class="pCopy">
-        <div class="pEye"><b>✦</b>${esc(s.promoEyebrow)}</div>
-        <h1>${headlineHtml(p.headline)}</h1>
+        ${
+          lock
+            ? `<h1 class="pSr">${esc([p.headline, p.offer].filter((t) => t.trim()).join(" — "))}</h1><img class="pLock" src="${lock}" alt=""/>`
+            : `<div class="pEye"><b>✦</b>${esc(s.promoEyebrow)}</div>
+        <h1>${headlineHtml(p.headline)}</h1>`
+        }
         ${chars[0] ? charStage(chars[0], "m") : ""}
-        ${p.offer.trim() ? `<div class="pBonusT">${esc(s.promoBonus)}</div><div class="pBonus">${offerHtml(p.offer)}${img(p.reward) ? `<img src="${p.reward}" alt=""/>` : ""}</div><p class="pFine">${esc(s.promoFine)}</p>` : ""}
+        ${lock ? (p.offer.trim() ? `<p class="pFine">${esc(s.promoFine)}</p>` : "") : p.offer.trim() ? `<div class="pBonusT">${esc(s.promoBonus)}</div><div class="pBonus">${offerHtml(p.offer)}${img(p.reward) ? `<img src="${p.reward}" alt=""/>` : ""}</div><p class="pFine">${esc(s.promoFine)}</p>` : ""}
       </div>
       <div class="pGame">
         ${floats.map((u, i) => `<img class="pFl ${"abc"[i]}" src="${u}" alt=""/>`).join("")}

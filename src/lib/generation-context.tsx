@@ -39,7 +39,8 @@ import {
 } from "./imageGen";
 import { variationsFor } from "./bannerVariations";
 import { planResizes, type SourcePlan } from "./resizePlan";
-import { gifLayersFor, isLayered, layeredMaster, masterLayers, runLayered, splitReady, type SavedLayers } from "./bannerLayersRun";
+import { gifLayersFor, isLayered, landingLayers, layeredMaster, masterLayers, runLayered, splitReady, type SavedLayers } from "./bannerLayersRun";
+import { buildLandingForms, type LandingForms, type MainLayers } from "./landingForms";
 import type { LayerSource } from "./bannerLayers";
 import { stripLogo } from "./logoCanvas";
 import type { LogoLayer } from "./logoLayer";
@@ -155,6 +156,9 @@ interface GenerationContextValue extends GenerationStateSnapshot {
     /** Пересборка самого мастера (раздел «Слои»): его пропорции — чистая копия мастера + раскладка как у него. */
     asMaster?: { ratio: string },
   ) => Promise<LayerSource>;
+  /** Первый экран лендинга под десктоп, планшет и телефон из слоёв мастера. Без генераций;
+   *  generate — нарисовать недостающую подложку этой ориентации (одна генерация). */
+  landingForms: (main: MainLayers, generate?: "landscape" | "portrait") => Promise<LandingForms>;
   /** Drop a single tile from the current batch (user deleted that format).
    *  A later "Download ZIP" naturally excludes it. */
   removeTile: (id: string) => void;
@@ -821,7 +825,7 @@ export function GenerationProvider({ children }: ProviderProps) {
     setState((prev) => ({ ...prev, tiles: prev.tiles.filter((t) => t.id !== id) }));
   }, []);
 
-  const gifLayers = useCallback<GenerationContextValue["gifLayers"]>(async (size, asMaster) => {
+  const layerCtx = useCallback(async () => {
     const snap = stateRef.current;
     const master = snap.imageUrl;
     if (!master) throw new Error("Нет баннера");
@@ -831,7 +835,7 @@ export function GenerationProvider({ children }: ProviderProps) {
       masterDataUrl = r.dataUrl;
     }
     const base = snap.lastPayload ?? ({} as GeneratePayload);
-    const ctx = {
+    return {
       master: masterDataUrl,
       base,
       plates: sourceCacheRef.current,
@@ -839,8 +843,19 @@ export function GenerationProvider({ children }: ProviderProps) {
       cardId: base.card_id,
       saved: savedFor(base.card_id),
     };
-    return asMaster ? masterLayers(size, asMaster.ratio, ctx) : gifLayersFor(size, ctx);
   }, [savedFor]);
+
+  const gifLayers = useCallback<GenerationContextValue["gifLayers"]>(async (size, asMaster) => {
+    const ctx = await layerCtx();
+    return asMaster ? masterLayers(size, asMaster.ratio, ctx) : gifLayersFor(size, ctx);
+  }, [layerCtx]);
+
+  const landingForms = useCallback<GenerationContextValue["landingForms"]>(async (main, generate) => {
+    const ctx = await layerCtx();
+    // Нарисовать попросили, а не вышло — ошибку показываем, а не молчим черновым фоном.
+    const drawn = generate ? await landingLayers(generate, ctx, true) : null;
+    return buildLandingForms(main, async (form) => (form === generate ? drawn : landingLayers(form, ctx)));
+  }, [layerCtx]);
 
   const regenerateTile = useCallback<GenerationContextValue["regenerateTile"]>(
     async (id) => {
@@ -990,6 +1005,7 @@ export function GenerationProvider({ children }: ProviderProps) {
       cancel,
       regenerateTile,
       gifLayers,
+      landingForms,
       removeTile,
       clear,
       setMasterImage,
@@ -1009,6 +1025,7 @@ export function GenerationProvider({ children }: ProviderProps) {
       cancel,
       regenerateTile,
       gifLayers,
+      landingForms,
       removeTile,
       clear,
       setMasterImage,

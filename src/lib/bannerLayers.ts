@@ -136,6 +136,8 @@ export type LayerOpts = {
   /** Надписи, вырезанные из пикселей мастера (masterCut): каждая — на своё место, как у мастера.
    *  Есть — раскладка не нужна: подложка + эти слои. Картинки — у renderBanner (pieceSrc). */
   pieces?: { box: Box01; role: string }[] | null;
+  /** Какая из вырезок — логотип из файла (role "brand", как и вырезанные надписи бренда). */
+  logoPiece?: number;
 };
 
 /** Ширина строки текста данным шрифтом (canvas.measureText или оценка в проверке). */
@@ -3099,6 +3101,12 @@ export async function prepareBanner(
     }
   };
 
+  /** Подпись кодовой кнопки. Бренд и преимущества тоже набраны кодом, но кнопке не принадлежат. */
+  const onButton = (op: Op): boolean => {
+    if (op.kind !== "text" || !op.noArt || btn?.kind !== "button") return false;
+    const b = btn.box;
+    return op.y > b.y && op.y < b.y + b.h && op.x >= b.x && op.x <= b.x + b.w;
+  };
   const draw = (g: CanvasRenderingContext2D, t?: number, style: BannerMotion = "full", pick?: (op: Op) => boolean) => {
     // Лёгкий вариант: надписи стоят (без вылета, удара и затухания) — двигаются кнопка, блик, искры.
     const wordT = style === "light" || style === "build" ? undefined : t;
@@ -3272,7 +3280,7 @@ export async function prepareBanner(
               g.fill();
             }
             // Подпись кодовой кнопки — вместе с кнопкой.
-            for (const lb of ops) if (lb.kind === "text" && lb.noArt) drawText(g, lb);
+            for (const lb of ops) if (lb.kind === "text" && onButton(lb)) drawText(g, lb);
             // В кадрах — блик на первом и последнем (лого/CTA), не на каждом: вес.
             if (build || cuts) return;
             if (sl) btnShine(g, b, si === 0 || si === slides.length - 1 ? lt : undefined, [0.85]);
@@ -3281,7 +3289,7 @@ export async function prepareBanner(
         );
         sparkAt.push({ x: b.x + b.w * 0.92, y: b.y + b.h * 0.12 });
       } else if (op.kind === "text" && op.noArt) {
-        if (!btn) drawText(g, op);
+        if (!onButton(op)) drawText(g, op);
       } else if (op.kind === "text" && artLine(op)) {
         const a = artLine(op)!;
         // Шире колонки (крайний случай) — ужимаем строку целиком.
@@ -3352,7 +3360,7 @@ export async function prepareBanner(
     const items: BannerSprite[] = [];
     for (const op of ops) {
       if (op.kind === "plate" || op.kind === "shade") continue;
-      if (op.kind === "text" && op.noArt && btn) continue; // подпись — внутри кнопки
+      if (onButton(op)) continue; // подпись — внутри кнопки
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, w, h);
       draw(g, undefined, "full", (x) => x === op);
@@ -3375,7 +3383,8 @@ export async function prepareBanner(
                 : "text"
             : op.kind,
         accent: op.kind === "text" && op.color === o.accent ? true : undefined,
-        src: piece.toDataURL("image/png"),
+        // WebP с прозрачностью в разы легче; где его нет (Safari) — браузер отдаст PNG.
+        src: piece.toDataURL("image/webp", 0.92),
         box: { x: x0 / w, y: y0 / h, w: cw / w, h: ch / h },
       });
     }
