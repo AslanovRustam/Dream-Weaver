@@ -256,7 +256,9 @@ function promoCss(accent: string): string {
        как герой на баннере, а не фигурка в щели между колонками. */
     .oneChar .pStage.d.l{left:-64%;width:84%;height:100%;bottom:-6%}
     .oneChar .pCopy,.oneChar .pAct{position:relative;z-index:3}
-    .oneChar .pAct .pLegal{max-width:62%}
+    .oneChar .pAct .pLegal,.oneChar .pAct .pTrust{max-width:62%}
+    /* Кнопка не заходит на руку персонажа: колонка текста кончается там, где начинается его сцена. */
+    .oneChar .pAct .pBtn{max-width:min(420px,58%)}
     .hasChar .pCopy{min-height:0}
     .hasChar .pCopy::before{display:none}
     .hasChar .pBonus{font-size:clamp(28px,7.4vw,52px)}
