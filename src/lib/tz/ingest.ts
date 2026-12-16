@@ -13,6 +13,7 @@ import { extractLogoCandidates, extractSiteName, nameFromHost } from "@/lib/bran
 import { guessGeo } from "@/lib/geoBlock";
 import { fetchPublicHtml, fetchPublicImage, fetchPublicUrlFollowing, proxyUrl } from "@/lib/safe-fetch";
 import { sniffDocument } from "@/lib/request-guard";
+import { tzText, type TzLang, type TzText } from "./ingestText";
 import { chromePath, withScreenshots, type Shot } from "./screenshot";
 
 export type TzImage = {
@@ -39,10 +40,7 @@ export type TzLinkInfo = {
 };
 
 /** Что пишем, когда сайт закрыт по стране: пользователю — что сделать. */
-const blockedNote = () =>
-  proxyUrl()
-    ? "сайт закрыт для нашего сервера даже через прокси — пришлите скриншоты сайта"
-    : "сайт закрыт для страны нашего сервера — пришлите скриншоты сайта";
+const blockedNote = (tt: TzText) => (proxyUrl() ? tt("blockedProxy") : tt("blocked"));
 
 export type TzSource = { kind: "text" | "file" | "image" | "link"; name: string; ok: boolean; note?: string };
 
@@ -164,28 +162,28 @@ function googleExport(url: string): { kind: "doc" | "image"; url: string } | nul
   return null;
 }
 
-async function openLink(url: string, geo: string | null): Promise<{ info: TzLinkInfo; images: TzImage[] }> {
+async function openLink(url: string, geo: string | null, tt: TzText): Promise<{ info: TzLinkInfo; images: TzImage[] }> {
   const base: TzLinkInfo = { url, ok: false, kind: "page", name: nameFromHost(url), title: "", description: "", text: "" };
   const g = googleExport(url);
   try {
     if (g?.kind === "doc") {
       const res = await withTimeout(fetchPublicUrlFollowing(g.url, 2 * 1024 * 1024), LINK_TIMEOUT);
-      if (res.status !== 200) throw new Error(res.status === 401 || res.status === 403 ? "документ закрыт — нужен публичный доступ" : `ответ ${res.status}`);
+      if (res.status !== 200) throw new Error(res.status === 401 || res.status === 403 ? tt("docClosed") : tt("response", { n: res.status }));
       const text = res.body.toString("utf8");
-      if (/<html/i.test(text.slice(0, 500))) throw new Error("документ закрыт — нужен публичный доступ");
+      if (/<html/i.test(text.slice(0, 500))) throw new Error(tt("docClosed"));
       return { info: { ...base, ok: true, kind: "doc", name: "Google Doc", text: text.slice(0, 8000) }, images: [] };
     }
     if (g?.kind === "image" || IMG_EXT.test(url)) {
       const { buffer, mime } = await withTimeout(fetchPublicImage(g?.url ?? url), LINK_TIMEOUT);
-      if (!okImage(buffer, mime)) throw new Error("не картинка или слишком большая");
+      if (!okImage(buffer, mime)) throw new Error(tt("notImage"));
       return {
-        info: { ...base, ok: true, kind: "image", name: "картинка" },
+        info: { ...base, ok: true, kind: "image", name: tt("image") },
         images: [{ id: "", src: toDataUrl(buffer, mime), from: `ссылка ${url}` }],
       };
     }
     const { html, finalUrl, blocked } = await withTimeout(fetchPublicHtml(url, { geo }), LINK_TIMEOUT * 2);
     // Блок по стране — не сайт: ни текст, ни картинки этой страницы не референс.
-    if (blocked) return { info: { ...base, url: finalUrl || url, blocked: true, error: blockedNote() }, images: [] };
+    if (blocked) return { info: { ...base, url: finalUrl || url, blocked: true, error: blockedNote(tt) }, images: [] };
     const head = html.slice(0, 80_000);
     const info: TzLinkInfo = {
       ...base,
@@ -214,24 +212,25 @@ async function openLink(url: string, geo: string | null): Promise<{ info: TzLink
         /* картинка недоступна — страница всё равно прочитана */
       }
     }
-    if (!info.text && !info.title) info.error = "страница пустая без скриптов — видно только название";
+    if (!info.text && !info.title) info.error = tt("emptyPage");
     return { info, images: imgs };
   } catch (e) {
-    return { info: { ...base, error: e instanceof Error ? e.message : "не открылась" }, images: [] };
+    return { info: { ...base, error: e instanceof Error ? e.message : tt("notOpenedShort") }, images: [] };
   }
 }
 
-/** Ход разбора — короткие строки по-русски («Открыл olymp-csn.com — «Olymp»»), для живого прогресса. */
+/** Ход разбора — короткие строки на языке интерфейса («Открыл olymp-csn.com — «Olymp»»), для живого прогресса. */
 export type TzEvent = (message: string) => void;
 
-export async function ingestTz(input: TzInput, onEvent: TzEvent = () => {}): Promise<TzBundle> {
+export async function ingestTz(input: TzInput, onEvent: TzEvent = () => {}, lang: TzLang = "ru"): Promise<TzBundle> {
+  const tt = tzText(lang);
   const sources: TzSource[] = [];
   const images: TzImage[] = [];
   const texts: string[] = [];
   const own = (input.text ?? "").trim();
   if (own) {
     texts.push(own);
-    sources.push({ kind: "text", name: "текст", ok: true });
+    sources.push({ kind: "text", name: tt("text"), ok: true });
   }
 
   for (const f of input.files ?? []) {
@@ -246,31 +245,31 @@ export async function ingestTz(input: TzInput, onEvent: TzEvent = () => {}): Pro
         texts.push(`[Файл ${name}]\n${d.text}`);
         const good = d.images.filter((i) => okImage(i.buf, i.mime));
         good.forEach((i) => images.push({ id: "", src: toDataUrl(i.buf, i.mime), from: `файл ${name}` }));
-        sources.push({ kind: "file", name, ok: true, note: good.length ? `картинок внутри: ${good.length}` : undefined });
-        onEvent(`Прочитал ${name}${good.length ? ` — картинок внутри: ${good.length}` : ""}`);
+        sources.push({ kind: "file", name, ok: true, note: good.length ? tt("imagesInside", { n: good.length }) : undefined });
+        onEvent(good.length ? tt("readFileImages", { name, n: good.length }) : tt("readFile", { name }));
       } else if (lower.endsWith(".pdf") && kind === "pdf") {
         texts.push(`[Файл ${name}]\n${await extractPdf(buf)}`);
-        sources.push({ kind: "file", name, ok: true, note: "картинки из PDF пока не берём — приложите их отдельно" });
-        onEvent(`Прочитал ${name}`);
+        sources.push({ kind: "file", name, ok: true, note: tt("pdfNoImages") });
+        onEvent(tt("readFile", { name }));
       } else if (/\.(png|jpe?g|webp|gif)$/.test(lower)) {
         const mime = lower.endsWith(".png") ? "image/png" : lower.endsWith(".webp") ? "image/webp" : lower.endsWith(".gif") ? "image/gif" : "image/jpeg";
         if (buf.length <= MAX_IMAGE_BYTES) images.push({ id: "", src: toDataUrl(buf, mime), from: `файл ${name}` });
-        sources.push({ kind: "image", name, ok: buf.length <= MAX_IMAGE_BYTES, note: buf.length > MAX_IMAGE_BYTES ? "больше 4 МБ" : undefined });
+        sources.push({ kind: "image", name, ok: buf.length <= MAX_IMAGE_BYTES, note: buf.length > MAX_IMAGE_BYTES ? tt("over4mb") : undefined });
       } else if (!kind) {
         texts.push(`[Файл ${name}]\n${new TextDecoder("utf-8", { fatal: true }).decode(buf)}`);
         sources.push({ kind: "file", name, ok: true });
       } else {
-        sources.push({ kind: "file", name, ok: false, note: "формат не поддерживается — нужен .docx, .pdf, .txt или картинка" });
+        sources.push({ kind: "file", name, ok: false, note: tt("badFormat") });
       }
     } catch {
-      sources.push({ kind: "file", name, ok: false, note: "не удалось прочитать" });
+      sources.push({ kind: "file", name, ok: false, note: tt("unreadable") });
     }
   }
 
   for (const src of input.images ?? []) {
     if (typeof src === "string" && /^data:image\/(png|jpeg|webp|gif);base64,/.test(src) && src.length < MAX_IMAGE_BYTES * 1.4) {
       images.push({ id: "", src, from: "вложение" });
-      sources.push({ kind: "image", name: "картинка", ok: true });
+      sources.push({ kind: "image", name: tt("image"), ok: true });
     }
   }
 
@@ -278,7 +277,7 @@ export async function ingestTz(input: TzInput, onEvent: TzEvent = () => {}): Pro
   const urls = findLinks(texts.join("\n"));
   // Страна оффера — если сайт закрыт для страны сервера, смотрим через прокси этой страны.
   const geo = urls.length ? guessGeo(texts.join("\n"), urls) : null;
-  if (urls.length) onEvent(`Открываю ссылки: ${urls.length}`);
+  if (urls.length) onEvent(tt("openingLinks", { n: urls.length }));
   const hostOf = (u: string) => {
     try {
       return new URL(u).host.replace(/^www\./, "");
@@ -288,19 +287,19 @@ export async function ingestTz(input: TzInput, onEvent: TzEvent = () => {}): Pro
   };
   // Страницы (не картинки и не документы) ещё и снимаем браузером — если он есть.
   const shotUrls = urls.filter((u) => !IMG_EXT.test(u) && !googleExport(u)).slice(0, MAX_SHOTS);
-  if (shotUrls.length && chromePath()) onEvent(`Снимаю скриншоты страниц: ${shotUrls.length}`);
+  if (shotUrls.length && chromePath()) onEvent(tt("shooting", { n: shotUrls.length }));
   const { opened, shots } = await withScreenshots(chromePath() ? shotUrls : [], async (shoot) => {
     const shotsP = Promise.all(
       shotUrls.map((u) =>
         shoot(u).then((sh) => {
-          if (sh && !sh.blocked) onEvent(`Скриншот ${hostOf(u)}${sh.proxied ? ` (через ${(geo ?? "прокси").toUpperCase()})` : ""} — смотрю стиль сайта`);
+          if (sh && !sh.blocked) onEvent(sh.proxied ? tt("shotVia", { host: hostOf(u), via: geo ? geo.toUpperCase() : tt("proxy") }) : tt("shot", { host: hostOf(u) }));
           return [u, sh] as const;
         }),
       ),
     );
     const openedP = Promise.all(
       urls.map((u) =>
-        openLink(u, geo).then((o) => {
+        openLink(u, geo, tt).then((o) => {
         const host = (() => {
           try {
             return new URL(o.info.url).host.replace(/^www\./, "");
@@ -310,8 +309,9 @@ export async function ingestTz(input: TzInput, onEvent: TzEvent = () => {}): Pro
         })();
         onEvent(
           o.info.ok
-            ? `Открыл ${host}${o.info.kind === "image" ? " — картинка-референс" : o.info.name ? ` — «${o.info.name}»` : ""}${o.images.length && o.info.kind === "page" ? `, взял картинок: ${o.images.length}` : ""}`
-            : `${host} не открылся: ${o.info.error ?? "ошибка"}`,
+            ? (o.info.kind === "image" ? tt("openedImage", { host }) : o.info.name ? tt("openedNamed", { host, name: o.info.name }) : tt("opened", { host })) +
+              (o.images.length && o.info.kind === "page" ? tt("tookImages", { n: o.images.length }) : "")
+            : tt("notOpened", { host, error: o.info.error ?? tt("error") }),
         );
         return o;
       }),
@@ -326,9 +326,9 @@ export async function ingestTz(input: TzInput, onEvent: TzEvent = () => {}): Pro
     if (sh.blocked) {
       // Блок отрисовался скриптом (в HTML его не было) — сайт для нас закрыт.
       if (o.info.kind === "page" && !o.info.blocked) {
-        o.info = { ...o.info, ok: false, blocked: true, text: "", error: blockedNote() };
+        o.info = { ...o.info, ok: false, blocked: true, text: "", error: blockedNote(tt) };
         o.images = [];
-        onEvent(`${hostOf(o.info.url)} закрыт для нашей страны`);
+        onEvent(tt("closedForCountry", { host: hostOf(o.info.url) }));
       }
       continue;
     }
@@ -349,7 +349,7 @@ export async function ingestTz(input: TzInput, onEvent: TzEvent = () => {}): Pro
 
   // Картинки по порядку: вложения и файлы важнее превью сайтов.
   const kept = images.slice(0, MAX_IMAGES).map((im, i) => ({ ...im, id: `img${i + 1}` }));
-  if (images.length > MAX_IMAGES) sources.push({ kind: "image", name: "картинки", ok: true, note: `взяли первые ${MAX_IMAGES} из ${images.length}` });
+  if (images.length > MAX_IMAGES) sources.push({ kind: "image", name: tt("images"), ok: true, note: tt("firstImages", { max: MAX_IMAGES, n: images.length }) });
 
   return { text: texts.join("\n\n").replace(/\s+\n/g, "\n").trim().slice(0, MAX_TEXT), images: kept, links, sources };
 }
