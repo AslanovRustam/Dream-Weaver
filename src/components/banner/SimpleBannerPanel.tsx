@@ -15,7 +15,8 @@ import { CheckOutcome } from "@/components/simple/CheckOutcome";
 import { ComplianceCheck } from "@/components/compliance/ComplianceCheck";
 import { NextTools } from "@/components/simple/NextTools";
 import { TzEditBox } from "@/components/simple/TzEditBox";
-import { TzInputBox, type TzExample } from "@/components/simple/TzInputBox";
+import { TzInputBox, tzExample, type TzExample } from "@/components/simple/TzInputBox";
+import { useT } from "@/lib/i18n";
 import { JobRow, TzJobCard } from "@/components/simple/TzJobCard";
 import { TzPlanGate } from "@/components/simple/TzPlanGate";
 import type { TzCheck, TzImage, TzLinkInfo, TzRunInput, TzSource } from "@/lib/tz/client";
@@ -82,26 +83,10 @@ export type AutoCandidate = {
   score: number;
 };
 
-const BANNER_EXAMPLES: TzExample[] = [
-  {
-    label: "Бонус на депозит",
-    text: "Баннеры под акцию для Узбекистана: 100% на первый депозит до 5 000 000 сум + 50 фриспинов. Форматы 1080×1080, сторис 1080×1920 и 1200×628 для Facebook. Тексты на узбекском, кнопка «O'ynash». Восточная сказка: ночь, золото, лампа джинна. 18+.",
-  },
-  {
-    label: "Финал Лиги чемпионов",
-    text: "Баннер для ставок на финал Лиги чемпионов, Реал — Боруссия, 1 июня. Фрибет 500 ₽ за первую ставку. Русский язык, стадион, вспышки, кубок. Кнопка «Сделать ставку». Форматы: пост и сторис. 18+.",
-  },
-  {
-    label: "Хэллоуин, 2 варианта",
-    text: "Два варианта баннера для A/B: хэллоуинский турнир, призовой фонд €10 000 и 200 фриспинов. Вариант А — ведьма-маскот, вариант Б — тыквы и туман. Английский, кнопка «Join now», 16:9.",
-  },
-  {
-    label: "Новый слот",
-    text: "Анонс нового слота: новогодние сладости, снег, яркие конфеты. 100 фриспинов новым игрокам. Тексты на русском, кнопка «Играть». Квадрат для соцсетей.",
-  },
-];
+const BANNER_EXAMPLES: TzExample[] = ["deposit", "ucl", "halloween", "slot"].map((id) => tzExample(`simple.examples.banner.${id}`));
 
 export function SimpleBannerInput({ tool, busy, estimate, onRun }: { tool: string; busy: boolean; estimate: string; onRun: (input: TzRunInput) => void }) {
+  const t = useT();
   return (
     <TzInputBox
       tool={tool}
@@ -109,9 +94,9 @@ export function SimpleBannerInput({ tool, busy, estimate, onRun }: { tool: strin
       busy={busy}
       estimate={estimate}
       options={[
-        { id: "resizes", label: "Сразу сделать ресайзы под площадки из ТЗ", default: true },
-        { id: "all", label: "Если в ТЗ несколько разных баннеров — сделать все", default: true },
-        { id: "two", label: "Два варианта на разных шаблонах — выберу лучший по ТЗ (×2 к цене баннера)", default: false },
+        { id: "resizes", label: t("simple.banner.optResizes"), default: true },
+        { id: "all", label: t("simple.banner.optAll"), default: true },
+        { id: "two", label: t("simple.banner.optTwo"), default: false },
       ]}
       onRun={onRun}
     />
@@ -151,18 +136,19 @@ export function SimpleBannerStatus({
   onMakeBanner: (index: number) => void;
   onShowResult: (image: string) => void;
 }) {
+  const t = useT();
   const job = auto.job;
   const u = job ? { job, images: auto.images ?? [], links: auto.links ?? [], sources: auto.sources ?? [] } : null;
   const many = (job?.banners.length ?? 0) > 1;
   const steps = [
-    { id: "reading", label: "Читаю ТЗ, файлы и ссылки" },
-    { id: "planning", label: "Выбираю шаблон и пишу описание баннера" },
+    { id: "reading", label: t("simple.common.reading") },
+    { id: "planning", label: t("simple.common.planningBanner") },
     {
       id: "generating",
-      label: `${many ? `Генерирую баннер ${auto.bannerIndex + 1} из ${job!.banners.length}` : "Генерирую баннер"}${auto.twoVariants && auto.variant ? ` · вариант ${auto.variant === "A" ? "А" : "Б"}` : ""}`,
+      label: `${many ? t("simple.banner.generatingN", { i: auto.bannerIndex + 1, n: job!.banners.length }) : t("simple.common.generatingBanner")}${auto.twoVariants && auto.variant ? ` · ${t("simple.banner.variant", { v: t(`simple.banner.letter${auto.variant}`) })}` : ""}`,
     },
-    { id: "checking", label: auto.phase === "fixing" ? "Исправляю то, что не прошло проверку" : "Проверяю баннер по требованиям ТЗ" },
-    ...(auto.wantResizes ? [{ id: "resizing", label: "Делаю ресайзы под площадки и сверяю их с ТЗ" }] : []),
+    { id: "checking", label: auto.phase === "fixing" ? t("simple.common.fixing") : t("simple.common.checkingBanner") },
+    ...(auto.wantResizes ? [{ id: "resizing", label: t("simple.banner.resizing") }] : []),
   ];
   const current =
     auto.phase === "done"
@@ -189,7 +175,7 @@ export function SimpleBannerStatus({
           error={auto.phase === "error" ? auto.error : undefined}
           log={auto.log}
           onRetry={auto.interrupted || auto.job ? onResume : undefined}
-          retryLabel={auto.interrupted ? "Продолжить с того же места" : "Запустить снова"}
+          retryLabel={auto.interrupted ? t("simple.common.continueSame") : t("simple.common.runAgain")}
         />
       ) : null}
 
@@ -207,7 +193,7 @@ export function SimpleBannerStatus({
             </div>
           ))}
           {auto.wantResizes && job!.sizes.length ? (
-            <div className="text-muted-foreground">Ресайзы: {job!.sizes.map((s) => `${s.w}×${s.h}`).join(", ")}</div>
+            <div className="text-muted-foreground">{t("simple.banner.resizes")}: {job!.sizes.map((s) => `${s.w}×${s.h}`).join(", ")}</div>
           ) : null}
         </TzPlanGate>
       ) : null}
@@ -228,8 +214,8 @@ export function SimpleBannerStatus({
 
       {auto.phase === "done" && job && auto.input ? (
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-background/40 p-3">
-          <div className="text-xs text-muted-foreground">Поправить словами — перегенерирую и проверю по ТЗ</div>
-          <TzEditBox onEdit={onEdit} busy={busy} costLabel={`≈ ${editCost} кр. за правку`} />
+          <div className="text-xs text-muted-foreground">{t("simple.banner.editHint")}</div>
+          <TzEditBox onEdit={onEdit} busy={busy} costLabel={t("simple.banner.editCost", { n: editCost })} />
           {image ? <ComplianceCheck image={image} geoHint={u?.job.geo} facts={u ? tzFacts(u.job) : undefined} /> : null}
           {u ? <NextTools from={from === "bannerLayers" ? "bannerLayers" : "banner"} understood={u} input={auto.input} image={image ?? undefined} /> : null}
         </div>
@@ -242,35 +228,35 @@ export function SimpleBannerStatus({
           rows={
             <>
               {auto.templateName ? (
-                <JobRow label="Шаблон">
+                <JobRow label={t("simple.common.row.template")}>
                   {auto.templateName}
                   {banner?.presetWhy ? ` — ${banner.presetWhy}` : ""}
                 </JobRow>
               ) : null}
               {job!.sizes.length ? (
-                <JobRow label="Размеры">{job!.sizes.map((s) => `${s.w}×${s.h}${s.label ? ` (${s.label})` : ""}`).join(", ")}</JobRow>
+                <JobRow label={t("simple.common.row.sizes")}>{job!.sizes.map((s) => `${s.w}×${s.h}${s.label ? ` (${s.label})` : ""}`).join(", ")}</JobRow>
               ) : null}
             </>
           }
         >
           {auto.candidates?.length ? (
             <div>
-              <div className="mb-1.5 text-xs text-muted-foreground">Варианты на разных шаблонах</div>
+              <div className="mb-1.5 text-xs text-muted-foreground">{t("simple.banner.candidates")}</div>
               <div className="flex flex-wrap gap-3">
                 {auto.candidates.map((c) => (
-                  <button key={c.key} type="button" onClick={() => onShowResult(c.image)} className="w-28 text-left" title="Показать">
+                  <button key={c.key} type="button" onClick={() => onShowResult(c.image)} className="w-28 text-left" title={t("simple.common.show")}>
                     <img
                       src={c.image}
                       alt=""
                       className={`h-20 w-28 rounded-md object-cover ${auto.chosen === c.key ? "ring-2 ring-accent-green" : "opacity-80"}`}
                     />
                     <div className="mt-1 text-[11px] leading-tight">
-                      {c.key === "A" ? "А" : "Б"} · {c.template}
+                      {t(`simple.banner.letter${c.key}`)} · {c.template}
                       <br />
                       <span className="text-muted-foreground">
-                        {c.check ? `по ТЗ: ${c.check.results.filter((r) => r.ok).length}/${c.check.results.length}` : "без проверки"}
+                        {c.check ? t("simple.banner.score", { ok: c.check.results.filter((r) => r.ok).length, n: c.check.results.length }) : t("simple.banner.noCheck")}
                       </span>
-                      {auto.chosen === c.key ? <span className="text-accent-green"> · выбран</span> : null}
+                      {auto.chosen === c.key ? <span className="text-accent-green"> · {t("simple.banner.chosen")}</span> : null}
                     </div>
                   </button>
                 ))}
@@ -279,7 +265,7 @@ export function SimpleBannerStatus({
           ) : null}
           {many ? (
             <div>
-              <div className="mb-1.5 text-xs text-muted-foreground">Креативы в ТЗ: {job!.banners.length}</div>
+              <div className="mb-1.5 text-xs text-muted-foreground">{t("simple.banner.creatives", { n: job!.banners.length })}</div>
               <div className="flex flex-col gap-1.5">
                 {job!.banners.map((b, i) => {
                   const res = auto.results.find((r) => r.index === i);
@@ -288,7 +274,7 @@ export function SimpleBannerStatus({
                     <div key={i} className="flex items-center justify-between gap-2 text-xs">
                       <span className="flex min-w-0 items-center gap-2">
                         {res ? (
-                          <button type="button" onClick={() => onShowResult(res.image)} title="Показать">
+                          <button type="button" onClick={() => onShowResult(res.image)} title={t("simple.common.show")}>
                             <img src={res.image} alt="" className="h-8 w-8 rounded object-cover" />
                           </button>
                         ) : (
@@ -309,7 +295,7 @@ export function SimpleBannerStatus({
                           onClick={() => onMakeBanner(i)}
                           className="shrink-0 rounded-md border border-border px-2 py-0.5 hover:border-foreground/40 disabled:opacity-50"
                         >
-                          Сделать
+                          {t("simple.banner.make")}
                         </button>
                       )}
                     </div>
@@ -326,6 +312,7 @@ export function SimpleBannerStatus({
 
 /** Итог проверки ресайзов: сколько по ТЗ и что не так с остальными (переделать — в меню плитки). */
 function ResizeReport({ rows }: { rows: { size: string; issues: string[]; checking: boolean }[] }) {
+  const t = useT();
   const bad = rows.filter((r) => !r.checking && r.issues.length);
   const checking = rows.filter((r) => r.checking).length;
   const ok = rows.length - bad.length - checking;
@@ -333,8 +320,8 @@ function ResizeReport({ rows }: { rows: { size: string; issues: string[]; checki
     <div className={`flex flex-col gap-1.5 rounded-xl border p-3 text-xs ${bad.length ? "border-amber-400/40 bg-amber-400/5" : "border-border bg-background/40"}`}>
       <div className="flex items-center gap-1.5 font-medium">
         {bad.length ? <AlertTriangle className="h-3.5 w-3.5 text-amber-400" /> : <Check className="h-3.5 w-3.5 text-accent-green" />}
-        Ресайзы по ТЗ: {ok} из {rows.length}
-        {checking ? <span className="font-normal text-muted-foreground"> · проверяю {checking}…</span> : null}
+        {t("simple.banner.resizeOk", { ok, n: rows.length })}
+        {checking ? <span className="font-normal text-muted-foreground"> · {t("simple.banner.resizeChecking", { n: checking })}</span> : null}
       </div>
       {bad.length ? (
         <>
@@ -345,7 +332,7 @@ function ResizeReport({ rows }: { rows: { size: string; issues: string[]; checki
               </li>
             ))}
           </ul>
-          <div className="text-muted-foreground">Переделать размер — «⋯ → Перегенерировать» у плитки; новый вариант проверю сам.</div>
+          <div className="text-muted-foreground">{t("simple.banner.resizeHint")}</div>
         </>
       ) : null}
     </div>

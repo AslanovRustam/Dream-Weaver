@@ -22,6 +22,7 @@ import { AppShell } from "@/components/AppShell";
 import { BackButton } from "@/components/BackButton";
 import { CreditPacks } from "@/components/billing/CreditPacks";
 import { estimateBannerCredits, RESIZE_CREDITS_PER_FORMAT } from "@/lib/credit-estimate";
+import { useLocale, useT } from "@/lib/i18n";
 
 // Top-ups currently go through support (payment isn't wired yet) — the CTAs
 // route here so a click is never a dead no-op.
@@ -33,11 +34,7 @@ type Audience = "individual" | "business";
 // после оплаты вели сразу куда нужно. По умолчанию — «Кредиты»: подписки пока
 // оформляются через поддержку, а пакеты можно купить онлайн.
 type Tab = "plans" | "credits" | "payments";
-const TABS: { value: Tab; label: string }[] = [
-  { value: "plans", label: "Подписка" },
-  { value: "credits", label: "Кредиты" },
-  { value: "payments", label: "Платежи" },
-];
+const TABS: Tab[] = ["plans", "credits", "payments"];
 const readTab = (): Tab => {
   if (typeof window === "undefined") return "credits";
   const t = new URLSearchParams(window.location.search).get("tab");
@@ -58,110 +55,139 @@ type Plan = {
 
 const BANNER_CREDITS = estimateBannerCredits();
 const RESIZE_CREDITS = RESIZE_CREDITS_PER_FORMAT;
-const ru = (n: number) => Math.round(n).toLocaleString("ru-RU");
-const bannersNote = (credits: number) => `≈ ${ru(credits / BANNER_CREDITS)} баннеров`;
-const resizesNote = (credits: number) => `≈ ${ru(credits / RESIZE_CREDITS)} ресайзов`;
+type T = (path: string, vars?: Record<string, string | number>) => string;
+const NUM_LOCALE: Record<string, string> = { ru: "ru-RU", uk: "uk-UA", en: "en-US" };
+const fmtNum = (n: number, locale: string) =>
+  Math.round(n).toLocaleString(NUM_LOCALE[locale] ?? "ru-RU");
 
-// The annual price is monthly × 0.8 (a 20% discount). The middle plan is the
-// popular one. The «≈ N баннеров/ресайзов» volumes are derived from the real
+type PlanSpec = {
+  id: string;
+  monthly: number | null;
+  credits: number | null;
+  notes: ({ banners: number } | { resizes: number } | { key: string; n?: number })[];
+  features: { key: string; n?: number; included: boolean }[];
+  popular?: boolean;
+  cta?: boolean;
+};
+
+// The annual price is monthly x 0.8 (a 20% discount). The middle plan is the
+// popular one. The "≈ N banners/resizes" volumes are derived from the real
 // credit rates above, so they always agree with the prices in the builders.
-const INDIVIDUAL_PLANS: Plan[] = [
+const INDIVIDUAL_SPECS: PlanSpec[] = [
   {
     id: "start",
-    name: "Старт",
-    tagline: "Для первых проектов и тестов",
     monthly: 15,
-    credits: "300 кредитов/мес",
-    creditNotes: [bannersNote(300), resizesNote(300)],
+    credits: 300,
+    notes: [{ banners: 300 }, { resizes: 300 }],
     features: [
-      { text: "Параллельные генерации: до 2", included: true },
-      { text: "Все форматы ресайзов", included: true },
-      { text: "Приоритетная очередь генерации", included: false },
+      { key: "parallel", n: 2, included: true },
+      { key: "allResizes", included: true },
+      { key: "priorityQueue", included: false },
     ],
   },
   {
     id: "pro",
-    name: "Профи",
-    tagline: "Для регулярной работы",
     monthly: 50,
-    credits: "1 000 кредитов/мес",
-    creditNotes: [bannersNote(1000), resizesNote(1000)],
+    credits: 1000,
+    notes: [{ banners: 1000 }, { resizes: 1000 }],
     features: [
-      { text: "Параллельные генерации: до 6", included: true },
-      { text: "Приоритетная очередь генерации", included: true },
-      { text: "Ранний доступ к новым функциям", included: true },
+      { key: "parallel", n: 6, included: true },
+      { key: "priorityQueue", included: true },
+      { key: "earlyAccess", included: true },
     ],
     popular: true,
   },
   {
     id: "studio",
-    name: "Студия",
-    tagline: "Максимум объёма для потока задач",
     monthly: 125,
-    credits: "3 000 кредитов/мес",
-    creditNotes: [bannersNote(3000), resizesNote(3000)],
+    credits: 3000,
+    notes: [{ banners: 3000 }, { resizes: 3000 }],
     features: [
-      { text: "Параллельные генерации: до 12", included: true },
-      { text: "Приоритетная очередь генерации", included: true },
-      { text: "Самая низкая цена за кредит", included: true },
+      { key: "parallel", n: 12, included: true },
+      { key: "priorityQueue", included: true },
+      { key: "lowestPrice", included: true },
     ],
   },
 ];
 
-const BUSINESS_PLANS: Plan[] = [
+const BUSINESS_SPECS: PlanSpec[] = [
   {
     id: "team",
-    name: "Команда",
-    tagline: "Для небольшой команды дизайнеров",
     monthly: 250,
-    credits: "8 000 кредитов/мес",
-    creditNotes: [bannersNote(8000), "до 5 пользователей"],
+    credits: 8000,
+    notes: [{ banners: 8000 }, { key: "upToUsers", n: 5 }],
     features: [
-      { text: "Общий баланс на команду", included: true },
-      { text: "Роли и права доступа", included: true },
-      { text: "Выделенный менеджер", included: false },
+      { key: "sharedBalance", included: true },
+      { key: "roles", included: true },
+      { key: "manager", included: false },
     ],
   },
   {
     id: "agency",
-    name: "Агентство",
-    tagline: "Для агентств и больших потоков",
     monthly: 600,
-    credits: "20 000 кредитов/мес",
-    creditNotes: [bannersNote(20000), "до 15 пользователей"],
+    credits: 20000,
+    notes: [{ banners: 20000 }, { key: "upToUsers", n: 15 }],
     features: [
-      { text: "Общий баланс на команду", included: true },
-      { text: "Роли и права доступа", included: true },
-      { text: "Выделенный менеджер", included: true },
+      { key: "sharedBalance", included: true },
+      { key: "roles", included: true },
+      { key: "manager", included: true },
     ],
     popular: true,
   },
   {
     id: "enterprise",
-    name: "Корпоративный",
-    tagline: "Индивидуальные условия под задачи",
     monthly: null,
-    credits: "Кредиты по договору",
-    creditNotes: ["Объём под ваш поток", "Без лимита пользователей"],
+    credits: null,
+    notes: [{ key: "volumeForYou" }, { key: "unlimitedUsers" }],
     features: [
-      { text: "Кастомный объём кредитов", included: true },
-      { text: "SSO и контроль доступа", included: true },
-      { text: "Приоритетная поддержка и SLA", included: true },
+      { key: "customVolume", included: true },
+      { key: "sso", included: true },
+      { key: "prioritySupport", included: true },
     ],
-    cta: "Связаться с нами",
+    cta: true,
   },
 ];
 
+function buildPlans(specs: PlanSpec[], t: T, locale: string): Plan[] {
+  return specs.map((s) => ({
+    id: s.id,
+    name: t(`pages.billing.plan.${s.id}.name`),
+    tagline: t(`pages.billing.plan.${s.id}.tagline`),
+    monthly: s.monthly,
+    credits:
+      s.credits === null
+        ? t("pages.billing.creditsByContract")
+        : t("pages.billing.creditsPerMonth", { n: fmtNum(s.credits, locale) }),
+    creditNotes: s.notes.map((n) =>
+      "banners" in n
+        ? t("pages.billing.approxBanners", { n: fmtNum(n.banners / BANNER_CREDITS, locale) })
+        : "resizes" in n
+          ? t("pages.billing.approxResizes", { n: fmtNum(n.resizes / RESIZE_CREDITS, locale) })
+          : t(`pages.billing.note.${n.key}`, { n: n.n ?? "" }),
+    ),
+    features: s.features.map((f) => ({
+      text: t(`pages.billing.feature.${f.key}`, { n: f.n ?? "" }),
+      included: f.included,
+    })),
+    popular: s.popular,
+    cta: s.cta ? t("pages.billing.contactUs") : undefined,
+  }));
+}
+
 export default function BillingPage() {
+  const t = useT();
+  const { locale } = useLocale();
   const goBack = useSmartBack("/account");
   const [audience, setAudience] = useState<Audience>("individual");
   const [annual, setAnnual] = useState(true);
   const [tab, setTabState] = useState<Tab>("credits");
 
   useEffect(() => {
-    document.title = "Тарифы и оплата — GenGO";
     setTabState(readTab());
   }, []);
+  useEffect(() => {
+    document.title = `${t("pages.billing.title")} — GenGO`;
+  }, [t]);
 
   const setTab = (t: Tab) => {
     setTabState(t);
@@ -171,7 +197,7 @@ export default function BillingPage() {
     window.history.replaceState(null, "", url.toString());
   };
 
-  const plans = audience === "individual" ? INDIVIDUAL_PLANS : BUSINESS_PLANS;
+  const plans = buildPlans(audience === "individual" ? INDIVIDUAL_SPECS : BUSINESS_SPECS, t, locale);
 
   return (
     <div className="min-h-screen">
@@ -182,10 +208,10 @@ export default function BillingPage() {
         <BackButton onClick={goBack} className="-ml-2 mb-4" />
 
         <div className="mb-6 text-center">
-          <h1 className="ds-h1 sm:text-3xl">Тарифы и оплата</h1>
+          <h1 className="ds-h1 sm:text-3xl">{t("pages.billing.title")}</h1>
         </div>
         <div className="mb-8 flex justify-center">
-          <Segmented value={tab} onChange={(v) => setTab(v as Tab)} options={TABS} />
+          <Segmented value={tab} onChange={(v) => setTab(v as Tab)} options={TABS.map((v) => ({ value: v, label: t(`pages.billing.tab.${v}`) }))} />
         </div>
 
         {tab === "credits" ? <CreditPacks view="packs" /> : null}
@@ -194,8 +220,7 @@ export default function BillingPage() {
         <>
         <div className="mb-8 text-center">
           <p className="mx-auto max-w-md text-sm text-muted-foreground">
-            Кредиты начисляются каждый месяц и тратятся на генерацию: 1 баннер — {BANNER_CREDITS} кр.,
-            1 ресайз — {RESIZE_CREDITS} кр. При оплате за год — скидка 20%.
+            {t("pages.billing.plansIntro", { banner: BANNER_CREDITS, resize: RESIZE_CREDITS })}
           </p>
         </div>
 
@@ -204,8 +229,8 @@ export default function BillingPage() {
             value={audience}
             onChange={(v) => setAudience(v as Audience)}
             options={[
-              { value: "individual", label: "Индивидуальные" },
-              { value: "business", label: "Бизнес" },
+              { value: "individual", label: t("pages.billing.audience.individual") },
+              { value: "business", label: t("pages.billing.audience.business") },
             ]}
           />
           <PeriodSwitch annual={annual} onChange={setAnnual} />
@@ -218,8 +243,7 @@ export default function BillingPage() {
         </div>
 
         <p className="mx-auto mt-8 max-w-md text-center text-xs text-muted-foreground">
-          Подписки пока оформляются через поддержку. Разовые пакеты кредитов — во вкладке
-          «Кредиты», оплата криптой онлайн.
+          {t("pages.billing.plansFootnote")}
         </p>
         </>
         ) : null}
@@ -261,6 +285,7 @@ function Segmented({
 }
 
 function PeriodSwitch({ annual, onChange }: { annual: boolean; onChange: (v: boolean) => void }) {
+  const t = useT();
   // All three zones are clickable (the «Ежемесячно» label, the toggle itself,
   // the «Ежегодно» label) so the switch responds to any of them.
   // Mobile: 3-column grid (1fr | toggle | 1fr) keeps the TOGGLE dead-centre on
@@ -273,13 +298,13 @@ function PeriodSwitch({ annual, onChange }: { annual: boolean; onChange: (v: boo
         onClick={() => onChange(false)}
         className={`justify-self-end whitespace-nowrap ${annual ? "text-muted-foreground transition hover:text-foreground" : "font-medium text-foreground"}`}
       >
-        Ежемесячно
+        {t("pages.billing.monthly")}
       </button>
       <button
         type="button"
         role="switch"
         aria-checked={annual}
-        aria-label="Переключить период оплаты"
+        aria-label={t("pages.billing.togglePeriod")}
         onClick={() => onChange(!annual)}
         className={`relative h-6 w-11 shrink-0 rounded-full transition-colors after:absolute after:left-1/2 after:top-1/2 after:h-11 after:w-11 after:-translate-x-1/2 after:-translate-y-1/2 after:content-[''] ${
           annual ? "bg-accent-green" : "bg-white/15"
@@ -297,7 +322,7 @@ function PeriodSwitch({ annual, onChange }: { annual: boolean; onChange: (v: boo
           onClick={() => onChange(true)}
           className={annual ? "font-medium text-foreground" : "text-muted-foreground transition hover:text-foreground"}
         >
-          Ежегодно
+          {t("pages.billing.annually")}
         </button>
         <span className="rounded-full bg-accent-green/15 px-2 py-0.5 text-xs font-semibold text-accent-green">
           −20%
@@ -308,6 +333,7 @@ function PeriodSwitch({ annual, onChange }: { annual: boolean; onChange: (v: boo
 }
 
 function PlanCard({ plan, annual }: { plan: Plan; annual: boolean }) {
+  const t = useT();
   const popular = plan.popular;
   const custom = plan.monthly === null;
   const annualPerMonth = custom ? null : Math.round((plan.monthly as number) * 0.8);
@@ -343,7 +369,7 @@ function PlanCard({ plan, annual }: { plan: Plan; annual: boolean }) {
       {popular ? (
         <span className="absolute -top-3 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-[color:var(--violet-600)] px-3 py-1 text-xs font-semibold text-white shadow-glow-violet">
           <Sparkles className="h-3.5 w-3.5" />
-          Популярный выбор
+          {t("pages.billing.popular")}
         </span>
       ) : null}
 
@@ -386,9 +412,9 @@ function PlanCard({ plan, annual }: { plan: Plan; annual: boolean }) {
           </span>
         ) : null}
         <span className="text-4xl font-semibold tracking-tight tabular-nums">
-          {custom ? "По запросу" : `$${current}`}
+          {custom ? t("pages.billing.onRequest") : `$${current}`}
         </span>
-        {!custom ? <span className="text-sm text-muted-foreground">в месяц</span> : null}
+        {!custom ? <span className="text-sm text-muted-foreground">{t("pages.billing.perMonth")}</span> : null}
       </div>
 
       <div className="space-y-3">
@@ -404,7 +430,7 @@ function PlanCard({ plan, annual }: { plan: Plan; annual: boolean }) {
           if (custom) {
             return (
               <a href={SUPPORT_MAILTO} className={cls}>
-                {plan.cta ?? "Связаться с нами"}
+                {plan.cta ?? t("pages.billing.contactUs")}
               </a>
             );
           }
@@ -413,13 +439,13 @@ function PlanCard({ plan, annual }: { plan: Plan; annual: boolean }) {
               type="button"
               className={cls}
               onClick={() =>
-                toast("Оплата скоро будет доступна", {
-                  description: "Сейчас пополнение — через поддержку, мы поможем подобрать тариф.",
-                  action: { label: "Написать", onClick: () => window.open(SUPPORT_MAILTO) },
+                toast(t("pages.billing.toastSoon"), {
+                  description: t("pages.billing.toastSoonDesc"),
+                  action: { label: t("pages.billing.write"), onClick: () => window.open(SUPPORT_MAILTO) },
                 })
               }
             >
-              {plan.cta ?? "Выбрать план"}
+              {plan.cta ?? t("pages.billing.choosePlan")}
             </button>
           );
         })()}
@@ -435,8 +461,8 @@ function PlanCard({ plan, annual }: { plan: Plan; annual: boolean }) {
               annual ? "" : "invisible max-sm:hidden"
             }`}
           >
-            <span className="font-semibold text-foreground">Экономия ${savings}</span>
-            <span className="text-muted-foreground"> в год</span>
+            <span className="font-semibold text-foreground">{t("pages.billing.savings", { amount: `$${savings}` })}</span>
+            <span className="text-muted-foreground"> {t("pages.billing.perYear")}</span>
           </div>
         ) : null}
       </div>

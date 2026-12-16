@@ -36,6 +36,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { getUiLocale, translate, useT, useTx } from "@/lib/i18n";
+import { mechanicName } from "@/lib/i18n/labels";
+
 import { BackButton } from "@/components/BackButton";
 import { RowActionMenu, type RowAction } from "@/components/RowActionMenu";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
@@ -66,14 +69,6 @@ const TYPES: ProjectType[] = [
   "campaign" as ProjectType,
   ...(["banner", "landing", "playable", "email", "video"] as ProjectType[]).filter((t) => isSectionEnabled(t as SectionId)),
 ];
-const TYPE_PLURAL: Record<ProjectType, string> = {
-  banner: "Баннеры",
-  landing: "Лендинги",
-  playable: "Плейблы",
-  video: "Видео",
-  email: "Письма",
-  campaign: "Кампании",
-};
 
 // Feature flag: "Избранное" is temporarily hidden across История (desktop filter
 // toggle, mobile sheet toggle, per-card ♥). All favorites state, filter logic and
@@ -83,18 +78,19 @@ const SHOW_FAVORITES = false;
 export function HistoryApp() {
   const router = useRouter();
   const goBack = useSmartBack("/account");
+  const t = useT();
   const [tab, setTab] = useState<Tab>("projects");
 
   return (
     <div className="mx-auto max-w-6xl px-4 pt-4 pb-24 sm:py-8">
       <BackButton onClick={goBack} className="-ml-2 mb-4" />
-      <h1 className="ds-h1 sm:text-3xl">История</h1>
+      <h1 className="ds-h1 sm:text-3xl">{t("history.h1")}</h1>
 
       <div className="mt-4 flex border-b border-border">
         {(
           [
-            ["projects", "Мои проекты"],
-            ["credits", "Кредиты"],
+            ["projects", t("history.tabs.projects")],
+            ["credits", t("history.tabs.credits")],
           ] as [Tab, string][]
         ).map(([id, label]) => (
           <button
@@ -124,6 +120,7 @@ export function HistoryApp() {
 
 function ProjectsTab() {
   const router = useRouter();
+  const t = useT();
   const { user } = useAuth();
   const { activeId, workspaces } = useWorkspace();
   const [projects, setProjects] = useState<Project[] | null>(null);
@@ -227,18 +224,18 @@ function ProjectsTab() {
     // Unique id — the old `${id}-copy-${name.length}${updatedAt slice}` scheme
     // collided when the same card was duplicated twice (same length + tail),
     // producing duplicate React keys that made later actions hit both copies.
-    const copy: Project = { ...p, id: `${p.id}-copy-${crypto.randomUUID().slice(0, 8)}`, name: `${p.name} (копия)`, updatedAt: new Date().toISOString(), favorite: false, real: false };
+    const copy: Project = { ...p, id: `${p.id}-copy-${crypto.randomUUID().slice(0, 8)}`, name: t("history.copySuffix", { name: p.name }), updatedAt: new Date().toISOString(), favorite: false, real: false };
     setProjects((prev) => (prev ? [copy, ...prev] : prev));
-    toast.success("Проект дублирован");
+    toast.success(t("history.toast.duplicated"));
   };
   const trash = (p: Project) => {
     // У черновиков писем корзины нет — удаление сразу, поэтому с подтверждением.
     if (p.source === "email") {
-      void confirm({ title: `Удалить черновик «${p.name}»?`, body: "У писем нет корзины — восстановить не получится.", destructive: true, confirmLabel: "Удалить" }).then((ok) => {
+      void confirm({ title: t("history.confirm.emailTitle", { name: p.name }), body: t("history.confirm.emailBody"), destructive: true, confirmLabel: t("history.confirm.delete") }).then((ok) => {
         if (!ok) return;
         setProjects((prev) => (prev ? prev.filter((x) => x.id !== p.id) : prev));
         void removeDraft(p.id, true);
-        toast("Черновик письма удалён");
+        toast(t("history.toast.emailDeleted"));
       });
       return;
     }
@@ -246,24 +243,24 @@ function ProjectsTab() {
     setSelected((s) => { const n = new Set(s); n.delete(p.id); return n; });
     if (p.source === "project") void patchProject(p.id, { deleted: true });
     else if (p.real) apiJson("/api/history/bulk-delete", { method: "POST", json: { card_ids: [p.id] } }).catch(() => {});
-    toast("Перемещено в корзину");
+    toast(t("history.toast.trashed"));
   };
   const restore = (p: Project) => {
     patch(p.id, (x) => ({ ...x, deleted: false }));
     if (p.source === "project") void patchProject(p.id, { deleted: false });
     else if (p.real) apiJson("/api/history/restore", { method: "POST", json: { card_id: p.id } }).catch(() => {});
-    toast.success("Восстановлено");
+    toast.success(t("history.toast.restored"));
   };
   const hardDelete = (p: Project) => {
     setProjects((prev) => (prev ? prev.filter((x) => x.id !== p.id) : prev));
     setSelected((s) => { const n = new Set(s); n.delete(p.id); return n; });
     if (p.source === "project") void deleteProject(p.id);
-    toast("Удалено навсегда");
+    toast(t("history.toast.deleted"));
   };
   const download = (p: Project) => {
-    if (p.type === "landing") toast("Скачивание HTML лендинга…");
-    else if (p.type === "playable") toast("Скачивание HTML5-пакета…");
-    else toast("Скачивание файла…");
+    if (p.type === "landing") toast(t("history.toast.dlLanding"));
+    else if (p.type === "playable") toast(t("history.toast.dlPlayable"));
+    else toast(t("history.toast.dlFile"));
   };
   const openProject = (p: Project) => {
     // Only banners can be reopened with their saved state (?card= restore).
@@ -286,11 +283,11 @@ function ProjectsTab() {
     if (p.source === "project") {
       openSavedProject(p.id)
         .then((route) => router.push(route))
-        .catch((e) => toast.error(e instanceof Error ? e.message : "Не удалось открыть проект"));
+        .catch((e) => toast.error(e instanceof Error ? e.message : t("history.toast.openFail")));
       return;
     }
     if (p.real) {
-      toast("Открытие проектов этого типа скоро — пока доступны баннеры");
+      toast(t("history.toast.openSoon"));
       return;
     }
     if (p.type === "campaign") return router.push("/campaign");
@@ -311,7 +308,7 @@ function ProjectsTab() {
     setProjects((prev) => (prev ? prev.map((p) => (keep.has(p.id) ? { ...p, deleted: true } : p)) : prev));
     setSelected(new Set());
     if (realIds.length) apiJson("/api/history/bulk-delete", { method: "POST", json: { card_ids: realIds } }).catch(() => {});
-    toast(`Перемещено в корзину: ${ids.size}`);
+    toast(t("history.toast.trashedN", { n: ids.size }));
   };
 
   const confirm = useConfirm();
@@ -326,16 +323,16 @@ function ProjectsTab() {
     realIds.forEach((id) =>
       apiJson("/api/history/restore", { method: "POST", json: { card_id: id } }).catch(() => {}),
     );
-    toast.success(`Восстановлено: ${ids.size}`);
+    toast.success(t("history.toast.restoredN", { n: ids.size }));
   };
   const bulkHardDelete = async () => {
     // Guard the irreversible bulk delete the same way the per-card ⋯ menu does.
-    if (!(await confirm({ title: "Удалить выбранные проекты навсегда?", body: "Действие необратимо.", destructive: true, confirmLabel: "Удалить" }))) return;
+    if (!(await confirm({ title: t("history.confirm.bulkTitle"), body: t("history.confirm.irreversible"), destructive: true, confirmLabel: t("history.confirm.delete") }))) return;
     const ids = new Set(selected);
     (projects || []).filter((p) => ids.has(p.id) && p.source === "project").forEach((p) => void deleteProject(p.id));
     setProjects((prev) => (prev ? prev.filter((p) => !ids.has(p.id)) : prev));
     setSelected(new Set());
-    toast(`Удалено навсегда: ${ids.size}`);
+    toast(t("history.toast.deletedN", { n: ids.size }));
   };
 
   const isMobile = useIsMobile();
@@ -351,15 +348,15 @@ function ProjectsTab() {
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Поиск по названию проекта"
-              aria-label="Поиск проектов"
+              placeholder={t("history.projects.searchPh")}
+              aria-label={t("history.projects.searchAria")}
               className="h-11 w-full rounded-lg border border-border bg-elevated pl-9 pr-10 text-sm outline-none transition focus:border-accent-green"
             />
             {q ? (
               <button
                 type="button"
                 onClick={() => setQ("")}
-                aria-label="Очистить поиск"
+                aria-label={t("history.projects.clearSearch")}
                 className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition hover:bg-white/10 hover:text-foreground"
               >
                 <X className="h-4 w-4" />
@@ -372,7 +369,7 @@ function ProjectsTab() {
           <button
             type="button"
             onClick={() => setFilterSheet(true)}
-            aria-label="Фильтры и сортировка"
+            aria-label={t("history.projects.filters")}
             className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-border transition hover:bg-white/5 sm:hidden"
           >
             <SlidersHorizontal className="h-4 w-4" />
@@ -396,7 +393,7 @@ function ProjectsTab() {
       </div>
 
       {projects === null ? (
-        <div className="py-20 text-center text-sm text-muted-foreground">Загрузка…</div>
+        <div className="py-20 text-center text-sm text-muted-foreground">{t("history.loading")}</div>
       ) : filtered.length === 0 ? (
         <ProjectsEmpty bucket={bucket} filtered={Boolean(q || type !== "all" || favoritesOnly)} />
       ) : (
@@ -433,24 +430,24 @@ function ProjectsTab() {
       {selected.size > 0 ? (
         <div className="fixed inset-x-0 bottom-4 z-30 flex justify-center px-4">
           <div className="flex items-center gap-2 rounded-full border border-border bg-popover px-3 py-2 shadow-xl">
-            <span className="px-1 text-sm">Выделено: {selected.size}</span>
+            <span className="px-1 text-sm">{t("history.projects.selected", { n: selected.size })}</span>
             {bucket === "trash" ? (
               <>
                 <button
                   type="button"
                   onClick={bulkRestore}
-                  aria-label="Восстановить"
+                  aria-label={t("history.projects.restore")}
                   className="inline-flex items-center gap-1.5 rounded-full bg-accent-green/15 px-3 py-1.5 text-sm text-accent-green transition hover:bg-accent-green/25"
                 >
-                  <RotateCcw className="h-4 w-4" /> <span className="max-sm:hidden">Восстановить</span>
+                  <RotateCcw className="h-4 w-4" /> <span className="max-sm:hidden">{t("history.projects.restore")}</span>
                 </button>
                 <button
                   type="button"
                   onClick={bulkHardDelete}
-                  aria-label="Удалить навсегда"
+                  aria-label={t("history.projects.deleteForever")}
                   className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--status-error)]/15 px-3 py-1.5 text-sm text-[color:var(--status-error)] transition hover:bg-[color:var(--status-error)]/25"
                 >
-                  <Trash2 className="h-4 w-4" /> <span className="max-sm:hidden">Удалить навсегда</span>
+                  <Trash2 className="h-4 w-4" /> <span className="max-sm:hidden">{t("history.projects.deleteForever")}</span>
                 </button>
               </>
             ) : (
@@ -459,25 +456,25 @@ function ProjectsTab() {
                 onClick={bulkTrash}
                 className="inline-flex items-center gap-1.5 rounded-full bg-[color:var(--status-error)]/15 px-3 py-1.5 text-sm text-[color:var(--status-error)] transition hover:bg-[color:var(--status-error)]/25"
               >
-                <Trash2 className="h-4 w-4" /> В корзину
+                <Trash2 className="h-4 w-4" /> {t("history.projects.toTrash")}
               </button>
             )}
-            <button type="button" onClick={() => setSelected(new Set())} aria-label="Снять выделение" className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground">
+            <button type="button" onClick={() => setSelected(new Set())} aria-label={t("history.projects.clearSelection")} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground">
               <X className="h-4 w-4" />
             </button>
           </div>
         </div>
       ) : null}
 
-      <BottomSheet open={filterSheet} onClose={() => setFilterSheet(false)} title="Фильтры и сортировка">
+      <BottomSheet open={filterSheet} onClose={() => setFilterSheet(false)} title={t("history.projects.filters")}>
         <div className="flex flex-col gap-5">
-          <SheetGroup label="Тип">
+          <SheetGroup label={t("history.projects.type")}>
             <TypePills type={type} onType={setType} wrap />
           </SheetGroup>
-          <SheetGroup label="Сортировка">
+          <SheetGroup label={t("history.projects.sort")}>
             <SortSelect sort={sort} onSort={setSort} full />
           </SheetGroup>
-          <SheetGroup label="Показывать">
+          <SheetGroup label={t("history.projects.show")}>
             <div className="flex flex-col gap-2">
               {SHOW_FAVORITES ? <FavToggle on={favoritesOnly} onToggle={() => setFavoritesOnly((v) => !v)} full /> : null}
               <BucketToggle bucket={bucket} onBucket={setBucket} full />
@@ -488,7 +485,7 @@ function ProjectsTab() {
             onClick={() => setFilterSheet(false)}
             className="min-h-12 w-full rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
           >
-            Показать
+            {t("history.projects.apply")}
           </button>
         </div>
       </BottomSheet>
@@ -518,6 +515,8 @@ function toggleSel(setSelected: React.Dispatch<React.SetStateAction<Set<string>>
 }
 
 export function Preview({ p, rounded }: { p: Project; rounded: string }) {
+  const t = useT();
+  const tx = useTx();
   const Icon = projectTypeInfo(p.type).icon;
   return (
     <div className={`relative overflow-hidden bg-background ${rounded}`}>
@@ -533,18 +532,18 @@ export function Preview({ p, rounded }: { p: Project; rounded: string }) {
           </span>
         </span>
       ) : null}
-      <span className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-md bg-black/60 text-accent-green backdrop-blur" title={projectTypeInfo(p.type).title}>
+      <span className="absolute left-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-md bg-black/60 text-accent-green backdrop-blur" title={tx(`history.typeOne.${p.type}`, projectTypeInfo(p.type).title)}>
         <Icon className="h-3.5 w-3.5" />
       </span>
       {p.layers ? (
         <span className="absolute bottom-1.5 left-1.5 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent-green backdrop-blur">
-          Слои
+          {t("history.projects.layers")}
         </span>
       ) : null}
       {p.uploadFailed ? (
         <span
           className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-md border border-[color:var(--status-premium)]/40 bg-[color:var(--status-premium)]/20 text-[color:var(--status-premium)] backdrop-blur"
-          title="Загрузка на хранилище не удалась — файл потерян, нужно сгенерировать заново"
+          title={t("history.projects.uploadFailed")}
         >
           <AlertTriangle className="h-3.5 w-3.5" />
         </span>
@@ -554,6 +553,7 @@ export function Preview({ p, rounded }: { p: Project; rounded: string }) {
 }
 
 function ProjectGridCard({ p, selected, onSelect, actions }: { p: Project; selected: boolean; onSelect: () => void; actions: CardActions }) {
+  const t = useT();
   const [editing, setEditing] = useState(false);
   return (
     <div className={`group overflow-hidden rounded-xl border bg-card transition ${selected ? "border-accent-green ring-1 ring-accent-green" : "border-border hover:border-white/25"}`}>
@@ -563,7 +563,7 @@ function ProjectGridCard({ p, selected, onSelect, actions }: { p: Project; selec
           <span
             role="checkbox"
             aria-checked={selected}
-            aria-label="Выделить"
+            aria-label={t("history.projects.select")}
             tabIndex={0}
             onClick={(e) => { e.stopPropagation(); onSelect(); }}
             onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); onSelect(); } }}
@@ -580,7 +580,7 @@ function ProjectGridCard({ p, selected, onSelect, actions }: { p: Project; selec
           <p className="ds-micro text-muted-foreground">{formatRelative(p.updatedAt)}</p>
         </div>
         {SHOW_FAVORITES ? (
-          <button type="button" onClick={() => actions.toggleFav(p)} aria-label={p.favorite ? "Убрать из избранного" : "В избранное"} className="-mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:text-foreground">
+          <button type="button" onClick={() => actions.toggleFav(p)} aria-label={p.favorite ? t("history.projects.unfav") : t("history.projects.fav")} className="-mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:text-foreground">
             <Heart className={`h-4 w-4 ${p.favorite ? "fill-accent-green text-accent-green" : ""}`} />
           </button>
         ) : null}
@@ -591,13 +591,14 @@ function ProjectGridCard({ p, selected, onSelect, actions }: { p: Project; selec
 }
 
 function ProjectListRow({ p, selected, onSelect, actions }: { p: Project; selected: boolean; onSelect: () => void; actions: CardActions }) {
+  const t = useT();
   const [editing, setEditing] = useState(false);
   return (
     <div className={`flex items-center gap-2.5 rounded-xl border bg-card p-2 pr-1.5 transition sm:gap-3 ${selected ? "border-accent-green ring-1 ring-accent-green" : "border-border hover:border-white/25"}`}>
       <span
         role="checkbox"
         aria-checked={selected}
-        aria-label="Выделить"
+        aria-label={t("history.projects.select")}
         tabIndex={0}
         onClick={onSelect}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(); } }}
@@ -619,7 +620,7 @@ function ProjectListRow({ p, selected, onSelect, actions }: { p: Project; select
         </span>
       </button>
       {SHOW_FAVORITES ? (
-        <button type="button" onClick={() => actions.toggleFav(p)} aria-label={p.favorite ? "Убрать из избранного" : "В избранное"} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:text-foreground max-sm:h-11 max-sm:w-11">
+        <button type="button" onClick={() => actions.toggleFav(p)} aria-label={p.favorite ? t("history.projects.unfav") : t("history.projects.fav")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:text-foreground max-sm:h-11 max-sm:w-11">
           <Heart className={`h-4 w-4 ${p.favorite ? "fill-accent-green text-accent-green" : ""}`} />
         </button>
       ) : null}
@@ -653,21 +654,22 @@ function EditableName({ p, editing, setEditing, onRename }: { p: Project; editin
 
 function RowMenu({ p, onRename, actions }: { p: Project; onRename: () => void; actions: CardActions }) {
   const confirm = useConfirm();
+  const t = useT();
   const inTrash = p.deleted;
   const items: RowAction[] = inTrash
     ? [
-        { label: "Восстановить", icon: <RotateCcw className="h-4 w-4" />, onClick: () => actions.restore(p) },
+        { label: t("history.projects.restore"), icon: <RotateCcw className="h-4 w-4" />, onClick: () => actions.restore(p) },
         {
-          label: "Удалить навсегда",
+          label: t("history.projects.deleteForever"),
           icon: <Trash2 className="h-4 w-4" />,
           danger: true,
           onClick: async () => {
             if (
               await confirm({
-                title: "Удалить проект навсегда?",
-                body: "Действие необратимо.",
+                title: t("history.confirm.oneTitle"),
+                body: t("history.confirm.irreversible"),
                 destructive: true,
-                confirmLabel: "Удалить",
+                confirmLabel: t("history.confirm.delete"),
               })
             )
               actions.hardDelete(p);
@@ -675,27 +677,28 @@ function RowMenu({ p, onRename, actions }: { p: Project; onRename: () => void; a
         },
       ]
     : [
-        { label: "Открыть", icon: <ArrowLeft className="h-4 w-4 rotate-180" />, onClick: () => actions.openProject(p) },
+        { label: t("history.projects.open"), icon: <ArrowLeft className="h-4 w-4 rotate-180" />, onClick: () => actions.openProject(p) },
         // Read-only card detail exists only for banners today; it is also the
         // sole entry point into the otherwise-orphaned /history/[cardId] page.
         ...(p.real && p.type === "banner"
-          ? [{ label: "Открыть карточку", icon: <LayoutGrid className="h-4 w-4" />, onClick: () => actions.openCard(p) }]
+          ? [{ label: t("history.projects.openCard"), icon: <LayoutGrid className="h-4 w-4" />, onClick: () => actions.openCard(p) }]
           : []),
-        { label: "Дублировать", icon: <Copy className="h-4 w-4" />, onClick: () => actions.duplicate(p) },
-        { label: "Переименовать", icon: <Pencil className="h-4 w-4" />, onClick: onRename },
-        { label: "Скачать", icon: <Download className="h-4 w-4" />, onClick: () => actions.download(p) },
-        { label: "Удалить", icon: <Trash2 className="h-4 w-4" />, danger: true, onClick: () => actions.trash(p) },
+        { label: t("history.projects.duplicate"), icon: <Copy className="h-4 w-4" />, onClick: () => actions.duplicate(p) },
+        { label: t("history.projects.rename"), icon: <Pencil className="h-4 w-4" />, onClick: onRename },
+        { label: t("history.projects.download"), icon: <Download className="h-4 w-4" />, onClick: () => actions.download(p) },
+        { label: t("history.projects.delete"), icon: <Trash2 className="h-4 w-4" />, danger: true, onClick: () => actions.trash(p) },
       ];
 
   return <RowActionMenu items={items} title={p.name} />;
 }
 
 function ProjectsEmpty({ bucket, filtered }: { bucket: "active" | "trash"; filtered: boolean }) {
+  const t = useT();
   if (bucket === "trash") {
     return (
       <div className="mt-6 flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border py-16 text-center">
         <Trash2 className="h-9 w-9 text-muted-foreground/40" strokeWidth={1.5} />
-        <p className="text-sm text-muted-foreground">Корзина пуста</p>
+        <p className="text-sm text-muted-foreground">{t("history.projects.trashEmpty")}</p>
       </div>
     );
   }
@@ -704,8 +707,8 @@ function ProjectsEmpty({ bucket, filtered }: { bucket: "active" | "trash"; filte
       <div className="mt-6 flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border py-16 text-center">
         <Search className="h-9 w-9 text-muted-foreground/40" strokeWidth={1.5} />
         <div className="space-y-1">
-          <p className="text-sm font-medium">Ничего не найдено</p>
-          <p className="ds-caption">Измените поиск или фильтры</p>
+          <p className="text-sm font-medium">{t("history.projects.notFound")}</p>
+          <p className="ds-caption">{t("history.projects.notFoundHint")}</p>
         </div>
       </div>
     );
@@ -716,14 +719,14 @@ function ProjectsEmpty({ bucket, filtered }: { bucket: "active" | "trash"; filte
         <LayoutGrid className="h-7 w-7" />
       </span>
       <div className="space-y-1">
-        <p className="ds-h4">Здесь появятся ваши проекты</p>
-        <p className="ds-caption">Всё, что вы создадите в любом из разделов, сохранится тут.</p>
+        <p className="ds-h4">{t("history.projects.emptyTitle")}</p>
+        <p className="ds-caption">{t("history.projects.emptyBody")}</p>
       </div>
       <Link
         href="/"
         className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-accent-green px-4 py-2.5 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] sm:w-auto"
       >
-        <Plus className="h-4 w-4" /> Создать первый проект
+        <Plus className="h-4 w-4" /> {t("history.projects.createFirst")}
       </Link>
     </div>
   );
@@ -738,10 +741,10 @@ type CreditTxRow = {
   meta: Record<string, unknown> | null;
 };
 
-const REASON_LABEL: Record<string, string> = {
-  admin_grant: "Пополнение баланса",
-  admin_adjust: "Корректировка баланса",
-  refund: "Возврат",
+const REASON_KEY: Record<string, string> = {
+  admin_grant: "history.credits.reasonGrant",
+  admin_adjust: "history.credits.reasonAdjust",
+  refund: "history.credits.reasonRefund",
 };
 
 /** DB row → the CreditTx shape the list/summary UI already renders.
@@ -754,9 +757,9 @@ function mapCreditRow(r: CreditTxRow): CreditTx {
   const meta = r.meta ?? {};
   const isMaster = meta.is_master === true;
   const cardId = typeof meta.card_id === "string" ? meta.card_id : undefined;
-  let label = REASON_LABEL[r.reason] ?? "Списание";
+  let label = translate(REASON_KEY[r.reason] ?? "history.credits.spend");
   if (r.reason === "generation") {
-    label = isMaster ? "Генерация баннера" : "Ресайз баннера";
+    label = translate(isMaster ? "history.credits.genBanner" : "history.credits.resizeBanner");
   }
   return {
     id: String(r.id),
@@ -771,6 +774,7 @@ function mapCreditRow(r: CreditTxRow): CreditTx {
 
 function CreditsTab() {
   const router = useRouter();
+  const tr = useT();
   const { user } = useAuth();
   const [balance, setBalance] = useState<number>(0);
   const [filter, setFilter] = useState<"all" | "spend" | "topup">("all");
@@ -817,24 +821,24 @@ function CreditsTab() {
       <div className="rounded-2xl border border-border bg-card p-4 sm:p-5">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="ds-caption">Текущий остаток</p>
+            <p className="ds-caption">{tr("history.credits.balance")}</p>
             <p
               className={`mt-1 text-3xl font-semibold tabular-nums ${Number(balance) <= 20 ? "text-[color:var(--status-premium)]" : "text-accent-green"}`}
             >
-              {balance} <span className="text-base font-normal text-muted-foreground">кредитов</span>
+              {balance} <span className="text-base font-normal text-muted-foreground">{tr("history.credits.unit")}</span>
             </p>
           </div>
           <Link
             href="/billing?tab=credits"
             className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-accent-green px-4 py-2 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] sm:w-auto"
           >
-            <Plus className="h-4 w-4" /> Пополнить
+            <Plus className="h-4 w-4" /> {tr("history.credits.topup")}
           </Link>
         </div>
         <div className="mt-4">
           <div className="flex items-center justify-between text-sm">
-            <span className="text-muted-foreground">Потрачено за 30 дней</span>
-            <span className="font-medium tabular-nums">{spent30} кредитов</span>
+            <span className="text-muted-foreground">{tr("history.credits.spent30")}</span>
+            <span className="font-medium tabular-nums">{tr("history.credits.spentN", { n: spent30 })}</span>
           </div>
           <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-white/10">
             <div className="h-full rounded-full bg-accent-green" style={{ width: `${pct}%` }} />
@@ -845,9 +849,9 @@ function CreditsTab() {
       <div className="mt-5 flex items-center gap-1.5">
         {(
           [
-            ["all", "Все"],
-            ["spend", "Списания"],
-            ["topup", "Пополнения"],
+            ["all", tr("history.credits.all")],
+            ["spend", tr("history.credits.spends")],
+            ["topup", tr("history.credits.topups")],
           ] as ["all" | "spend" | "topup", string][]
         ).map(([id, label]) => (
           <button
@@ -863,11 +867,11 @@ function CreditsTab() {
 
       {loading ? (
         <div className="mt-6 rounded-2xl border border-dashed border-border py-16 text-center ds-caption">
-          Загрузка…
+          {tr("history.loading")}
         </div>
       ) : rows.length === 0 ? (
         <div className="mt-6 rounded-2xl border border-dashed border-border py-16 text-center ds-caption">
-          Здесь появится история использования кредитов
+          {tr("history.credits.empty")}
         </div>
       ) : (
         <div className="mt-4 flex flex-col divide-y divide-border overflow-hidden rounded-2xl border border-border">
@@ -885,6 +889,7 @@ function CreditsTab() {
 }
 
 function CreditRow({ t, onProject }: { t: CreditTx; onProject?: () => void }) {
+  const tr = useT();
   const isTopup = t.kind === "topup";
   const SecIcon = t.section ? projectTypeInfo(t.section).icon : null;
   return (
@@ -900,7 +905,7 @@ function CreditRow({ t, onProject }: { t: CreditTx; onProject?: () => void }) {
             <>
               {" · "}
               <button type="button" onClick={onProject} className="text-accent-green underline-offset-2 hover:underline">
-                открыть проект
+                {tr("history.credits.openProject")}
               </button>
             </>
           ) : null}
@@ -915,19 +920,20 @@ function CreditRow({ t, onProject }: { t: CreditTx; onProject?: () => void }) {
 }
 
 export function TypePills({ type, onType, wrap }: { type: ProjectType | "all"; onType: (v: ProjectType | "all") => void; wrap?: boolean }) {
+  const t = useT();
   const base = "min-h-9 rounded-lg px-3 text-sm font-medium transition";
   return (
     <div className={`flex items-center gap-1.5 ${wrap ? "flex-wrap" : ""}`}>
       <button type="button" onClick={() => onType("all")} className={`${base} ${type === "all" ? "bg-accent-green text-on-accent" : "border border-border text-muted-foreground hover:bg-white/5 hover:text-foreground"}`}>
-        Все
+        {t("history.projects.all")}
       </button>
-      {TYPES.map((t) => {
-        const Icon = projectTypeInfo(t).icon;
-        const active = type === t;
+      {TYPES.map((ty) => {
+        const Icon = projectTypeInfo(ty).icon;
+        const active = type === ty;
         return (
-          <button key={t} type="button" onClick={() => onType(t)} className={`${base} inline-flex items-center gap-1.5 ${active ? "bg-accent-green text-on-accent" : "border border-border text-muted-foreground hover:bg-white/5 hover:text-foreground"}`}>
+          <button key={ty} type="button" onClick={() => onType(ty)} className={`${base} inline-flex items-center gap-1.5 ${active ? "bg-accent-green text-on-accent" : "border border-border text-muted-foreground hover:bg-white/5 hover:text-foreground"}`}>
             <Icon className="h-3.5 w-3.5" />
-            {TYPE_PLURAL[t]}
+            {t(`history.typePlural.${ty}`)}
           </button>
         );
       })}
@@ -936,17 +942,18 @@ export function TypePills({ type, onType, wrap }: { type: ProjectType | "all"; o
 }
 
 function SortSelect({ sort, onSort, full }: { sort: SortKey; onSort: (v: SortKey) => void; full?: boolean }) {
+  const t = useT();
   return (
     <div className={`relative ${full ? "w-full" : ""}`}>
       <select
         value={sort}
         onChange={(e) => onSort(e.target.value as SortKey)}
-        aria-label="Сортировка"
+        aria-label={t("history.projects.sort")}
         className={`h-11 appearance-none rounded-lg border border-border bg-elevated pl-3 pr-9 text-sm outline-none transition focus:border-accent-green ${full ? "w-full" : ""}`}
       >
-        <option value="new">Сначала новые</option>
-        <option value="old">Сначала старые</option>
-        <option value="name">По названию</option>
+        <option value="new">{t("history.projects.sortNew")}</option>
+        <option value="old">{t("history.projects.sortOld")}</option>
+        <option value="name">{t("history.projects.sortName")}</option>
       </select>
       <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
     </div>
@@ -954,6 +961,7 @@ function SortSelect({ sort, onSort, full }: { sort: SortKey; onSort: (v: SortKey
 }
 
 function ViewToggle({ view, onView }: { view: ViewMode; onView: (v: ViewMode) => void }) {
+  const t = useT();
   return (
     <div className="inline-flex rounded-lg border border-border p-0.5">
       {(
@@ -966,7 +974,7 @@ function ViewToggle({ view, onView }: { view: ViewMode; onView: (v: ViewMode) =>
           key={id}
           type="button"
           onClick={() => onView(id)}
-          aria-label={id === "grid" ? "Сетка" : "Список"}
+          aria-label={id === "grid" ? t("history.projects.grid") : t("history.projects.list")}
           aria-pressed={view === id}
           className={`flex h-9 w-9 items-center justify-center rounded-md transition ${view === id ? "bg-white/10 text-foreground" : "text-muted-foreground hover:text-foreground"}`}
         >
@@ -978,6 +986,7 @@ function ViewToggle({ view, onView }: { view: ViewMode; onView: (v: ViewMode) =>
 }
 
 function FavToggle({ on, onToggle, full }: { on: boolean; onToggle: () => void; full?: boolean }) {
+  const t = useT();
   return (
     <button
       type="button"
@@ -985,18 +994,19 @@ function FavToggle({ on, onToggle, full }: { on: boolean; onToggle: () => void; 
       aria-pressed={on}
       className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-3 text-sm font-medium transition ${on ? "border-accent-green/50 bg-accent-green/10 text-accent-green" : "border-border text-muted-foreground hover:bg-white/5 hover:text-foreground"} ${full ? "w-full" : ""}`}
     >
-      <Star className={`h-4 w-4 ${on ? "fill-accent-green" : ""}`} /> Избранное
+      <Star className={`h-4 w-4 ${on ? "fill-accent-green" : ""}`} /> {t("history.projects.favorites")}
     </button>
   );
 }
 
 function BucketToggle({ bucket, onBucket, full }: { bucket: "active" | "trash"; onBucket: (v: "active" | "trash") => void; full?: boolean }) {
+  const t = useT();
   return (
     <div className={`inline-flex rounded-lg border border-border p-0.5 ${full ? "w-full" : ""}`}>
       {(
         [
-          ["active", "Активные"],
-          ["trash", "Корзина"],
+          ["active", t("history.projects.active")],
+          ["trash", t("history.projects.trash")],
         ] as ["active" | "trash", string][]
       ).map(([id, label]) => (
         <button
@@ -1036,17 +1046,26 @@ function useIsMobile() {
   return mobile;
 }
 
+/** projectCaption() in the UI language: landing captions keep the mechanic name. */
+function captionOf(kind: ProjectMeta["kind"]): string {
+  if (kind === "playable") return translate("history.typeOne.playable");
+  if (kind === "campaign") return translate("history.typeOne.campaign");
+  if (kind === "landing-scene") return translate("history.caption.landingScene");
+  const mech = projectCaption(kind).split(" · ")[1] ?? "";
+  return `${translate("history.typeOne.landing")} · ${mechanicName(kind, mech)}`;
+}
+
 function mapSavedProjects(list: ProjectMeta[]): Project[] {
   return list.map((p) => ({
     id: p.id,
     type: (p.kind === "playable" ? "playable" : p.kind === "campaign" ? "campaign" : "landing") as ProjectType,
-    name: p.name || projectCaption(p.kind),
+    name: p.name || captionOf(p.kind),
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
     favorite: false,
     deleted: p.deleted,
     thumb: projectThumb(p.kind, p.scene),
-    meta: projectCaption(p.kind),
+    meta: captionOf(p.kind),
     real: true,
     source: "project" as const,
   }));
@@ -1056,14 +1075,14 @@ function mapEmailDrafts(list: DraftMeta[]): Project[] {
   return list.map((d) => ({
     id: d.id,
     type: "email" as ProjectType,
-    name: d.name || d.subject || "Письмо без названия",
+    name: d.name || d.subject || translate("history.untitledEmail"),
     createdAt: d.updatedAt,
     updatedAt: d.updatedAt,
     favorite: false,
     deleted: false,
     thumb: null,
     gradient: "linear-gradient(135deg,#0b1220,#1d4ed8,#22c55e)",
-    meta: d.subject ? `Письмо · ${d.subject}` : "Письмо",
+    meta: d.subject ? translate("history.caption.emailSubject", { subject: d.subject }) : translate("history.typeOne.email"),
     real: true,
     source: "email" as const,
   }));
@@ -1078,7 +1097,7 @@ function mapRealCards(items: unknown[]): Project[] {
     return {
       id: String(c.id ?? ""),
       type: "banner" as ProjectType,
-      name: (c.name as string) || "Проект без названия",
+      name: (c.name as string) || translate("history.untitledProject"),
       createdAt: (c.created_at as string) || new Date().toISOString(),
       updatedAt: (c.last_activity_at as string) || (c.updated_at as string) || new Date().toISOString(),
       favorite: Boolean(c.is_favorite),
@@ -1096,13 +1115,13 @@ function mapRealCards(items: unknown[]): Project[] {
 export function formatRelative(iso: string): string {
   const d = new Date(iso).getTime();
   const diff = (Date.now() - d) / 1000;
-  if (diff < 60) return "только что";
-  if (diff < 3600) return `${Math.floor(diff / 60)} мин назад`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} ч назад`;
-  if (diff < 7 * 86400) return `${Math.floor(diff / 86400)} дн назад`;
-  return new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+  if (diff < 60) return translate("history.time.justNow");
+  if (diff < 3600) return translate("history.time.minAgo", { n: Math.floor(diff / 60) });
+  if (diff < 86400) return translate("history.time.hAgo", { n: Math.floor(diff / 3600) });
+  if (diff < 7 * 86400) return translate("history.time.dAgo", { n: Math.floor(diff / 86400) });
+  return new Date(iso).toLocaleDateString(getUiLocale(), { day: "numeric", month: "short" });
 }
 
 function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleString(getUiLocale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }

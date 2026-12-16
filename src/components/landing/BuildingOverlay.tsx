@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Check, Loader2 } from "lucide-react";
 
 import type { AssetStepState } from "@/lib/useAssetRun";
+import { useT } from "@/lib/i18n";
 
 /**
  * Что показывать на месте превью, пока лендинг собирается из баннера.
@@ -13,17 +14,10 @@ import type { AssetStepState } from "@/lib/useAssetRun";
  * её за результат. Перекрываем её на время сборки и говорим, что происходит:
  * шаги видны списком, а строка сверху меняется, чтобы не выглядело зависшим.
  */
-const LINES: string[] = [
-  "Разбираем баннер на составляющие…",
-  "Переводим картинку в слова, а слова — в промпты…",
-  "Подбираем фон под настроение баннера…",
-  "Уговариваем персонажа встать поудобнее…",
-  "Держим фирменные цвета в рамках приличия…",
-  "Раскладываем элементы по местам…",
-  "Проверяем, что ничего не уехало за край…",
-];
+const LINES: string[] = ["l1", "l2", "l3", "l4", "l5", "l6", "l7"];
 
 export function BuildingOverlay({ steps }: { steps: AssetStepState[] }) {
+  const t = useT();
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const id = window.setInterval(() => setSeconds((s) => s + 1), 1000);
@@ -40,10 +34,10 @@ export function BuildingOverlay({ steps }: { steps: AssetStepState[] }) {
       <div className="flex max-w-xs flex-col items-center gap-3 px-6 text-center">
         <Loader2 className="h-7 w-7 animate-spin text-accent-green" />
         <p className="text-sm font-medium text-foreground">
-          {order[Math.floor(seconds / 5) % order.length]}
+          {t(`landing.build.${order[Math.floor(seconds / 5) % order.length]}`)}
         </p>
         <p className="ds-caption">
-          Готово {done} из {steps.length} · {seconds} с
+          {t("landing.build.progress", { done, total: steps.length, s: seconds })}
         </p>
 
         <ul className="mt-1 flex w-full flex-col gap-1">
@@ -63,7 +57,7 @@ export function BuildingOverlay({ steps }: { steps: AssetStepState[] }) {
           ))}
         </ul>
 
-        <p className="ds-caption">Превью откроется, когда всё будет на месте.</p>
+        <p className="ds-caption">{t("landing.build.note")}</p>
       </div>
     </div>
   );

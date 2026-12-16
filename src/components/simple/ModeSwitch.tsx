@@ -1,15 +1,18 @@
 "use client";
 
 // Переключатель «Простой / Продвинутый» — одинаковый во всех инструментах.
+import { useT } from "@/lib/i18n";
+
 import type { ToolMode } from "./useToolMode";
 
 export function ModeSwitch({ mode, onChange, className = "" }: { mode: ToolMode; onChange: (m: ToolMode) => void; className?: string }) {
+  const t = useT();
   return (
-    <div className={`flex overflow-hidden rounded-lg border border-border text-sm ${className}`} role="tablist" aria-label="Режим">
+    <div className={`flex overflow-hidden rounded-lg border border-border text-sm ${className}`} role="tablist" aria-label={t("simple.mode.aria")}>
       {(
         [
-          { id: "simple", label: "Простой" },
-          { id: "advanced", label: "Продвинутый" },
+          { id: "simple", label: t("simple.mode.simple") },
+          { id: "advanced", label: t("simple.mode.advanced") },
         ] as const
       ).map((m) => (
         <button

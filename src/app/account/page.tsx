@@ -29,6 +29,7 @@ import { useSmartBack } from "@/lib/use-back";
 import { GuestWall } from "@/components/AuthGate";
 import { UserAvatar } from "@/components/UserAvatar";
 import { useAppRole } from "@/lib/roles";
+import { useLocale, useT } from "@/lib/i18n";
 
 type Profile = {
   id: string;
@@ -65,9 +66,9 @@ const DEV_ME: MeResponse = {
 
 const AVATAR_URL = "";
 
-function displayName(p: Profile): string {
+function displayName(p: Profile, fallback: string): string {
   return (
-    p.nickname || [p.first_name, p.last_name].filter(Boolean).join(" ") || p.email || "Пользователь"
+    p.nickname || [p.first_name, p.last_name].filter(Boolean).join(" ") || p.email || fallback
   );
 }
 
@@ -95,15 +96,16 @@ function AvatarRing({ src, size = "h-16 w-16" }: { src: string; size?: string })
 // filters (bordered track, active segment on a subtle fill). Splits the account
 // into Кредиты / Подписка / Аккаунт; the name stays above as the section header.
 function AccountTabs({ active, onChange }: { active: AccountTab; onChange: (t: AccountTab) => void }) {
+  const t = useT();
   const tabs: [AccountTab, string][] = [
-    ["credits", "Кредиты"],
-    ["subscription", "Подписка"],
-    ["account", "Аккаунт"],
+    ["credits", t("pages.account.tabs.credits")],
+    ["subscription", t("pages.account.tabs.subscription")],
+    ["account", t("pages.account.tabs.account")],
   ];
   return (
     <div
       role="tablist"
-      aria-label="Разделы аккаунта"
+      aria-label={t("pages.account.tabs.aria")}
       className="flex w-full rounded-lg border border-border p-0.5"
     >
       {tabs.map(([id, label]) => (
@@ -128,10 +130,11 @@ function AccountTabs({ active, onChange }: { active: AccountTab; onChange: (t: A
 
 export default function AccountPage() {
   const router = useRouter();
+  const t = useT();
   const goBack = useSmartBack("/banner");
   useEffect(() => {
-    document.title = "Аккаунт — GenGO";
-  }, []);
+    document.title = t("pages.account.docTitle");
+  }, [t]);
   const { isAuthenticated, loading: authLoading } = useAuth();
   const { isGuest } = useAppRole();
   const [me, setMe] = useState<MeResponse | null>(null);
@@ -172,7 +175,7 @@ export default function AccountPage() {
       } catch (e) {
         if (cancelled) return;
         if (DEV_BYPASS) setMe(DEV_ME);
-        else setError(e instanceof ApiError ? e.message : "Не удалось загрузить профиль");
+        else setError(e instanceof ApiError ? e.message : t("pages.account.loadFail"));
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -180,7 +183,7 @@ export default function AccountPage() {
     return () => {
       cancelled = true;
     };
-  }, [authLoading, isAuthenticated, router]);
+  }, [authLoading, isAuthenticated, router, t]);
 
   if (isGuest) {
     return (
@@ -189,8 +192,8 @@ export default function AccountPage() {
         <AppHeader />
         <div className="relative z-10">
           <GuestWall
-            title="Личный кабинет доступен после регистрации"
-            description="Профиль, кредиты и история появятся здесь после создания аккаунта."
+            title={t("pages.account.guestTitle")}
+            description={t("pages.account.guestDesc")}
           />
         </div>
       </div>
@@ -204,7 +207,7 @@ export default function AccountPage() {
         <div className="relative z-10 flex min-h-[60vh] items-center justify-center">
           <div className="flex flex-col items-center gap-3 text-muted-foreground">
             <Loader2 className="h-6 w-6 animate-spin text-accent-green" />
-            <p className="text-sm">Загрузка профиля…</p>
+            <p className="text-sm">{t("pages.account.loading")}</p>
           </div>
         </div>
       </div>
@@ -220,9 +223,9 @@ export default function AccountPage() {
             <span className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-[color:var(--status-error)]/15 text-[color:var(--status-error)]">
               <AlertTriangle className="h-5 w-5" />
             </span>
-            <p className="text-sm font-semibold text-foreground">Не удалось загрузить профиль</p>
+            <p className="text-sm font-semibold text-foreground">{t("pages.account.loadFail")}</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              {error || "Профиль не найден. Попробуйте обновить страницу."}
+              {error || t("pages.account.notFound")}
             </p>
             <button
               type="button"
@@ -230,7 +233,7 @@ export default function AccountPage() {
               className="ds-btn ds-btn-primary mx-auto mt-4 min-h-11 w-full gap-2 px-4 sm:w-auto"
             >
               <RefreshCw className="h-4 w-4" />
-              Обновить
+              {t("pages.account.reload")}
             </button>
             {/сесси|войдите/i.test(error) ? (
               <button
@@ -238,7 +241,7 @@ export default function AccountPage() {
                 onClick={() => router.push("/login")}
                 className="mt-2 block w-full text-sm text-muted-foreground underline transition hover:text-foreground"
               >
-                Войти снова
+                {t("pages.account.loginAgain")}
               </button>
             ) : null}
           </div>
@@ -268,7 +271,7 @@ export default function AccountPage() {
                   before it clips — full 32px from sm up. */}
               <div className="flex items-center gap-2">
                 <h1 className="ds-h1 min-w-0 flex-1 truncate text-xl sm:flex-none sm:text-[2rem]">
-                  {displayName(me.profile)}
+                  {displayName(me.profile, t("pages.account.userFallback"))}
                 </h1>
                 {/* Clearly-visible secondary button (was a low-contrast violet
                     outline that testers missed): the same bordered + bg-white/5
@@ -279,12 +282,12 @@ export default function AccountPage() {
                 <button
                   type="button"
                   onClick={() => setEditOpen(true)}
-                  aria-label="Редактировать профиль"
-                  title="Редактировать профиль"
+                  aria-label={t("pages.account.editProfile")}
+                  title={t("pages.account.editProfile")}
                   className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-white/5 text-sm font-medium text-foreground transition hover:border-white/25 hover:bg-white/10 max-sm:h-11 max-sm:w-11 sm:min-h-9 sm:px-3"
                 >
                   <Pencil className="h-4 w-4" />
-                  <span className="max-sm:hidden">Редактировать</span>
+                  <span className="max-sm:hidden">{t("pages.account.edit")}</span>
                 </button>
               </div>
               <p className="truncate text-sm text-muted-foreground">{me.profile.email}</p>
@@ -292,7 +295,7 @@ export default function AccountPage() {
           </div>
           {me.is_super_admin ? (
             <Link href="/admin" className="ds-btn ds-btn-outline-lime min-h-9 shrink-0 px-3">
-              Админка
+              {t("pages.account.admin")}
             </Link>
           ) : null}
         </header>
@@ -362,6 +365,7 @@ function EditProfileModal({
   onSaved: (p: Profile) => void;
   onAvatarChange: (dataUrl: string) => void;
 }) {
+  const t = useT();
   const [form, setForm] = useState({
     first_name: profile.first_name || "",
     last_name: profile.last_name || "",
@@ -402,7 +406,7 @@ function EditProfileModal({
       onSaved(res.profile);
       onOpenChange(false);
     } catch (e) {
-      setMsg({ kind: "err", text: e instanceof ApiError ? e.message : "Не удалось сохранить" });
+      setMsg({ kind: "err", text: e instanceof ApiError ? e.message : t("pages.account.saveFail") });
     } finally {
       setBusy(false);
     }
@@ -415,11 +419,11 @@ function EditProfileModal({
         className="ds-card flex max-h-[85vh] w-full max-w-md flex-col gap-0 overflow-hidden p-0"
       >
         <div className="flex shrink-0 items-center justify-between border-b border-border px-5 py-4">
-          <DialogTitle className="text-lg font-semibold">Редактировать профиль</DialogTitle>
+          <DialogTitle className="text-lg font-semibold">{t("pages.account.editProfile")}</DialogTitle>
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            aria-label="Закрыть"
+            aria-label={t("pages.account.close")}
             className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-muted-foreground transition hover:bg-white/15 hover:text-foreground"
           >
             <X className="h-4 w-4" />
@@ -435,7 +439,7 @@ function EditProfileModal({
               className="ds-btn ds-btn-outline-lime min-h-11 gap-2 px-4"
             >
               <Upload className="h-4 w-4" />
-              Загрузить
+              {t("pages.account.upload")}
             </button>
             <input
               ref={fileRef}
@@ -454,14 +458,14 @@ function EditProfileModal({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className={labelCls}>Имя</label>
+              <label className={labelCls}>{t("pages.account.form.firstName")}</label>
               <Input
                 value={form.first_name}
                 onChange={(e) => setForm({ ...form, first_name: e.target.value })}
               />
             </div>
             <div>
-              <label className={labelCls}>Фамилия</label>
+              <label className={labelCls}>{t("pages.account.form.lastName")}</label>
               <Input
                 value={form.last_name}
                 onChange={(e) => setForm({ ...form, last_name: e.target.value })}
@@ -470,16 +474,16 @@ function EditProfileModal({
           </div>
 
           <div>
-            <label className={labelCls}>Ник</label>
+            <label className={labelCls}>{t("pages.account.form.nickname")}</label>
             <Input
               value={form.nickname}
               onChange={(e) => setForm({ ...form, nickname: e.target.value })}
-              placeholder="Имя пользователя"
+              placeholder={t("pages.account.form.nicknamePh")}
             />
           </div>
 
           <div>
-            <label className={labelCls}>Телефон</label>
+            <label className={labelCls}>{t("pages.account.form.phone")}</label>
             <Input
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
@@ -487,11 +491,11 @@ function EditProfileModal({
           </div>
 
           <div>
-            <label className={labelCls}>Контакт (Telegram, Slack, ...)</label>
+            <label className={labelCls}>{t("pages.account.form.contact")}</label>
             <Input
               value={form.contact}
               onChange={(e) => setForm({ ...form, contact: e.target.value })}
-              placeholder="@username или ссылка"
+              placeholder={t("pages.account.form.contactPh")}
             />
           </div>
 
@@ -512,7 +516,7 @@ function EditProfileModal({
             onClick={() => onOpenChange(false)}
             className="ds-btn ds-btn-ghost min-h-11 px-5"
           >
-            Отмена
+            {t("pages.account.cancel")}
           </button>
           <button
             type="button"
@@ -520,7 +524,7 @@ function EditProfileModal({
             onClick={submit}
             className="ds-btn ds-btn-primary min-h-11 px-5"
           >
-            {busy ? "Сохраняем…" : "Сохранить"}
+            {busy ? t("pages.account.saving") : t("pages.account.save")}
           </button>
         </div>
       </DialogContent>
@@ -532,6 +536,7 @@ function EditProfileModal({
 // state in the data model yet, so everyone shows as "Бесплатный план".
 // "Улучшить план" leads to the billing page.
 function SubscriptionCard() {
+  const t = useT();
   // Premium upsell = violet emphasis surface (system: violet carries emphasis):
   // a violet resting glow + a lime→violet hairline ring, with a solid-violet
   // PRIMARY CTA so violet reads as a co-equal primary alongside the lime one.
@@ -539,20 +544,20 @@ function SubscriptionCard() {
     <div className="ds-card ds-card-glow-violet p-5 sm:p-6">
       <div className="flex items-center gap-2 text-muted-foreground">
         <Tag className="h-4 w-4 text-brand-violet" />
-        <span className="ds-overline">Подписка</span>
+        <span className="ds-overline">{t("pages.account.sub.title")}</span>
       </div>
       <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          <p className="ds-h3">Бесплатный план</p>
+          <p className="ds-h3">{t("pages.account.sub.free")}</p>
           <p className="mt-1 text-sm text-muted-foreground">
-            Откройте все возможности с подпиской
+            {t("pages.account.sub.desc")}
           </p>
         </div>
         <Link
           href="/billing?tab=plans"
           className="ds-btn ds-btn-violet min-h-11 w-full shrink-0 px-5 sm:w-auto"
         >
-          Улучшить план
+          {t("pages.account.sub.upgrade")}
         </Link>
       </div>
     </div>
@@ -565,11 +570,12 @@ function SubscriptionCard() {
 const SUPPORT_HREF = "mailto:support@gen-go.ai";
 
 function AccountInfoCard({ email }: { email: string }) {
+  const t = useT();
   return (
     <div className="ds-card p-5 sm:p-6">
-      <h2 className="ds-h4">Данные аккаунта</h2>
+      <h2 className="ds-h4">{t("pages.account.info.title")}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Изменение email выполняется через администратора.
+        {t("pages.account.info.desc")}
       </p>
       <div className="mt-5 space-y-1.5">
         <p className="ds-label">Email</p>
@@ -578,13 +584,13 @@ function AccountInfoCard({ email }: { email: string }) {
         </div>
       </div>
       <p className="mt-4 text-sm text-muted-foreground">
-        Чтобы изменить email, обратитесь в поддержку — мы внесём правки вручную.
+        {t("pages.account.info.hint")}
       </p>
       <a
         href={SUPPORT_HREF}
         className="ds-btn ds-btn-outline-lime mt-5 min-h-11 w-full px-4 sm:w-auto"
       >
-        Связаться с поддержкой
+        {t("pages.account.info.support")}
       </a>
     </div>
   );
@@ -594,6 +600,7 @@ function AccountInfoCard({ email }: { email: string }) {
 // Next page: POSTs to /api/auth/change-password, then refreshes the Supabase
 // session so subsequent calls use a fresh token.
 function PasswordCard() {
+  const t = useT();
   const [current, setCurrent] = useState("");
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
@@ -602,9 +609,9 @@ function PasswordCard() {
 
   return (
     <div className="ds-card p-5 sm:p-6">
-      <h2 className="ds-h4">Безопасность</h2>
+      <h2 className="ds-h4">{t("pages.account.pw.title")}</h2>
       <p className="mt-1 text-sm text-muted-foreground">
-        Смена пароля. Если входите через Google — добавит пароль к аккаунту.
+        {t("pages.account.pw.desc")}
       </p>
       <form
         className="mt-5 space-y-4"
@@ -612,11 +619,11 @@ function PasswordCard() {
           e.preventDefault();
           setMsg(null);
           if (pw.length < 8) {
-            setMsg({ kind: "err", text: "Минимум 8 символов" });
+            setMsg({ kind: "err", text: t("pages.account.pw.min") });
             return;
           }
           if (pw !== pw2) {
-            setMsg({ kind: "err", text: "Пароли не совпадают" });
+            setMsg({ kind: "err", text: t("pages.account.pw.mismatch") });
             return;
           }
           setBusy(true);
@@ -626,7 +633,7 @@ function PasswordCard() {
               json: { current_password: current, new_password: pw },
             });
             await getBrowserClient().auth.refreshSession();
-            setMsg({ kind: "ok", text: "Пароль обновлён" });
+            setMsg({ kind: "ok", text: t("pages.account.pw.updated") });
             setCurrent("");
             setPw("");
             setPw2("");
@@ -639,14 +646,14 @@ function PasswordCard() {
             setMsg({
               kind: "err",
               text: /wrong_current_password/.test(raw)
-                ? "Неверный текущий пароль"
+                ? t("pages.account.pw.wrongCurrent")
                 : /current_password is required/.test(raw)
-                  ? "Введите текущий пароль"
+                  ? t("pages.account.pw.needCurrent")
                   : /rate_limited/.test(raw)
-                    ? "Слишком много попыток — подождите 15 минут"
+                    ? t("pages.account.pw.rateLimited")
                     : /[а-яА-Я]/.test(raw)
                       ? raw
-                      : "Не удалось сменить пароль. Попробуйте ещё раз или обратитесь в поддержку.",
+                      : t("pages.account.pw.fail"),
             });
           } finally {
             setBusy(false);
@@ -654,7 +661,7 @@ function PasswordCard() {
         }}
       >
         <div className="space-y-1.5">
-          <Label htmlFor="current-pw">Текущий пароль</Label>
+          <Label htmlFor="current-pw">{t("pages.account.pw.current")}</Label>
           <Input
             id="current-pw"
             type="password"
@@ -663,12 +670,12 @@ function PasswordCard() {
             onChange={(e) => setCurrent(e.target.value)}
           />
           <p className="ds-caption">
-            Если входите только через Google и пароля ещё нет — оставьте пустым.
+            {t("pages.account.pw.currentHint")}
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5">
-            <Label htmlFor="new-pw">Новый пароль</Label>
+            <Label htmlFor="new-pw">{t("pages.account.pw.new")}</Label>
             <Input
               id="new-pw"
               type="password"
@@ -679,7 +686,7 @@ function PasswordCard() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="new-pw2">Повторите</Label>
+            <Label htmlFor="new-pw2">{t("pages.account.pw.repeat")}</Label>
             <Input
               id="new-pw2"
               type="password"
@@ -704,7 +711,7 @@ function PasswordCard() {
           disabled={busy}
           className="ds-btn ds-btn-outline-violet min-h-11 w-full px-4 sm:w-auto"
         >
-          {busy ? "Сохраняем…" : "Сменить пароль"}
+          {busy ? t("pages.account.saving") : t("pages.account.pw.submit")}
         </button>
       </form>
     </div>
@@ -714,6 +721,7 @@ function PasswordCard() {
 const LOW_CREDIT_THRESHOLD = 20;
 
 function CreditsCard({ balance }: { balance: number | string }) {
+  const t = useT();
   const n = typeof balance === "number" ? balance : Number(balance) || 0;
   const label = n.toFixed(2).replace(/\.00$/, "");
   // No "/ N" and no progress bar: there is no plan quota in the model, so a
@@ -725,16 +733,16 @@ function CreditsCard({ balance }: { balance: number | string }) {
     <div className="ds-card ds-card-glow-lime ds-card-interactive flex min-h-[200px] flex-col p-5 sm:p-6">
       <div className="flex items-center gap-2 text-muted-foreground">
         <Coins className="h-4 w-4 text-brand-lime" />
-        <span className="ds-overline">Кредиты</span>
+        <span className="ds-overline">{t("pages.account.credits.title")}</span>
       </div>
       <div className="mt-auto flex flex-col items-stretch gap-3 pt-6 sm:flex-row sm:items-end sm:justify-between">
         <div className="min-w-0">
-          <p className="ds-caption">Текущий баланс</p>
+          <p className="ds-caption">{t("pages.account.credits.balance")}</p>
           <p className="mt-1 ds-stat">
             <span className={low ? "text-[color:var(--status-premium)]" : "ds-text-grad-lime"}>
               {label}
             </span>
-            <span className="ml-1.5 text-base font-normal text-muted-foreground">кр.</span>
+            <span className="ml-1.5 text-base font-normal text-muted-foreground">{t("pages.account.credits.unit")}</span>
           </p>
         </div>
         <Link
@@ -742,14 +750,14 @@ function CreditsCard({ balance }: { balance: number | string }) {
           className="ds-btn ds-btn-primary min-h-11 w-full shrink-0 gap-1.5 px-4 sm:w-auto"
         >
           <Plus className="h-4 w-4" />
-          Пополнить
+          {t("pages.account.credits.topUp")}
         </Link>
       </div>
       {low ? (
         <p className="mt-3 text-sm text-[color:var(--status-premium)]">
           {empty
-            ? "Кредиты закончились — пополните, чтобы продолжить генерацию."
-            : "Кредиты заканчиваются — пополните баланс заранее."}
+            ? t("pages.account.credits.empty")
+            : t("pages.account.credits.low")}
         </p>
       ) : null}
     </div>
@@ -757,6 +765,8 @@ function CreditsCard({ balance }: { balance: number | string }) {
 }
 
 function UsageHistoryCard() {
+  const t = useT();
+  const { locale } = useLocale();
   // Placeholder distribution until a real usage-history endpoint exists. The old
   // version hard-coded a single tall bar (i === 19), which read as a broken
   // chart — one column across the whole month. This builds a believable 30-day
@@ -776,7 +786,7 @@ function UsageHistoryCard() {
   });
   const peak = bars.reduce((m, v, i) => (v > bars[m] ? i : m), 0);
 
-  const fmt = (d: Date) => d.toLocaleDateString("ru-RU", { day: "numeric", month: "short" });
+  const fmt = (d: Date) => d.toLocaleDateString(locale === "en" ? "en-US" : locale === "uk" ? "uk-UA" : "ru-RU", { day: "numeric", month: "short" });
   const today = new Date();
   const mid = new Date(today);
   mid.setDate(today.getDate() - 15);
@@ -787,7 +797,7 @@ function UsageHistoryCard() {
     <div className="ds-card ds-card-glow-violet ds-card-interactive flex min-h-[200px] flex-col p-5 sm:p-6">
       <div className="flex items-center gap-2 text-muted-foreground">
         <TrendingUp className="h-4 w-4 text-brand-violet" />
-        <span className="ds-overline">История использования</span>
+        <span className="ds-overline">{t("pages.account.usage.title")}</span>
       </div>
       <div className="mt-auto pt-6">
         <div className="flex h-20 items-end gap-1">

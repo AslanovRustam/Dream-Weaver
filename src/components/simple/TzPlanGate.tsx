@@ -8,6 +8,7 @@ import { useState, type ReactNode } from "react";
 import { HelpCircle, Pencil, Play } from "lucide-react";
 
 import { answersText, type TzUnderstood } from "@/lib/tz/client";
+import { useT } from "@/lib/i18n";
 
 export function TzPlanGate({
   u,
@@ -31,6 +32,7 @@ export function TzPlanGate({
   /** Что именно будет сделано — решения инструмента. */
   children?: ReactNode;
 }) {
+  const t = useT();
   const qs = u.job.questions;
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [custom, setCustom] = useState<Record<string, boolean>>({});
@@ -38,7 +40,7 @@ export function TzPlanGate({
 
   return (
     <div className="flex flex-col gap-4 rounded-xl border border-accent-green/50 bg-accent-green/5 p-4 text-sm">
-      <h3 className="ds-h4">{qs.length ? "Уточню пару моментов перед запуском" : "План перед запуском"}</h3>
+      <h3 className="ds-h4">{qs.length ? t("simple.plan.askTitle") : t("simple.plan.title")}</h3>
 
       {qs.map((q) => (
         <div key={q.id} className="flex flex-col gap-2">
@@ -71,7 +73,7 @@ export function TzPlanGate({
                 }}
                 className={`rounded-lg border px-2.5 py-1 text-xs transition ${custom[q.id] ? "border-accent-green bg-accent-green/15" : "border-border hover:border-foreground/40"}`}
               >
-                Свой ответ
+                {t("simple.plan.custom")}
               </button>
             ) : null}
           </div>
@@ -80,7 +82,7 @@ export function TzPlanGate({
               autoFocus
               value={answers[q.id] ?? ""}
               onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))}
-              placeholder="Ваш ответ"
+              placeholder={t("simple.plan.yourAnswer")}
               className="ml-5 rounded-lg border border-border bg-background px-3 py-1.5 text-sm"
             />
           ) : null}
@@ -97,8 +99,8 @@ export function TzPlanGate({
           className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-accent-green px-5 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Play className="h-4 w-4" />
-          {qs.length ? "Учесть ответы и запустить" : "Запускаем"}
-          {cost !== null ? ` · ${cost} кр.` : ""}
+          {qs.length ? t("simple.plan.runWithAnswers") : t("simple.plan.run")}
+          {cost !== null ? ` · ${t("simple.cr", { n: cost })}` : ""}
         </button>
         <button
           type="button"
@@ -106,11 +108,11 @@ export function TzPlanGate({
           onClick={onEdit}
           className="flex min-h-11 items-center gap-1.5 rounded-lg border border-border px-4 text-sm transition hover:border-foreground/40 disabled:opacity-50"
         >
-          <Pencil className="h-4 w-4" /> Поправить ТЗ
+          <Pencil className="h-4 w-4" /> {t("simple.plan.editTz")}
         </button>
       </div>
       {costNote ? <p className="-mt-2 text-xs text-muted-foreground">{costNote}</p> : null}
-      {unanswered > 0 ? <p className="-mt-2 text-xs text-muted-foreground">Ответьте на вопросы — от них зависят тексты.</p> : null}
+      {unanswered > 0 ? <p className="-mt-2 text-xs text-muted-foreground">{t("simple.plan.answerHint")}</p> : null}
     </div>
   );
 }

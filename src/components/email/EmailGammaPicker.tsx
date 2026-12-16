@@ -3,6 +3,7 @@
 import { Pipette } from "lucide-react";
 
 import { buildPalette, isHex } from "@/lib/emailPalette";
+import { useT } from "@/lib/i18n";
 
 // Нативная пипетка рисует образец цвета внутри своей рамки, и получается
 // квадрат в квадрате. Убираем внутренние отступы и рамку образца — цвет
@@ -32,12 +33,13 @@ export function EmailGammaPicker({
   base: string;
   onChange: (accent: string, base: string) => void;
 }) {
+  const t = useT();
   const p = buildPalette(accent, base);
 
   return (
     <div className="rounded-xl border border-border bg-background/40 p-3">
       <div className="mb-2 flex items-center gap-1.5">
-        <label className="ds-h4">Цветовая гамма</label>
+        <label className="ds-h4">{t("email.gamma.title")}</label>
         <Pipette className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
       </div>
 
@@ -47,20 +49,20 @@ export function EmailGammaPicker({
             type="color"
             value={isHex(accent) ? accent : p.accent}
             onChange={(e) => onChange(e.target.value, base)}
-            aria-label="Акцентный цвет письма"
+            aria-label={t("email.gamma.accentAria")}
             className={SWATCH_CLS}
           />
-          <span className="ds-caption">Акцент</span>
+          <span className="ds-caption">{t("email.gamma.accent")}</span>
         </label>
         <label className="flex items-center gap-2">
           <input
             type="color"
             value={isHex(base) ? base : p.page}
             onChange={(e) => onChange(accent, e.target.value)}
-            aria-label="Базовый цвет письма"
+            aria-label={t("email.gamma.baseAria")}
             className={SWATCH_CLS}
           />
-          <span className="ds-caption">Фон</span>
+          <span className="ds-caption">{t("email.gamma.bg")}</span>
         </label>
       </div>
 
@@ -68,12 +70,12 @@ export function EmailGammaPicker({
           цвета, которыми это напечатается в письме. */}
       <div className="mt-3 rounded-lg p-3" style={{ backgroundColor: p.panel }} aria-hidden="true">
         <p className="text-[13px] font-bold leading-snug" style={{ color: p.text }}>
-          Заголовок письма
+          {t("email.gamma.sampleTitle")}
         </p>
         <p className="mt-1 text-[12px] leading-snug" style={{ color: p.muted }}>
-          Обычный текст письма и{" "}
+          {t("email.gamma.sampleText")}{" "}
           <span className="font-bold" style={{ color: p.accentText }}>
-            выделение акцентом
+            {t("email.gamma.sampleAccent")}
           </span>
           .
         </p>
@@ -81,13 +83,12 @@ export function EmailGammaPicker({
           className="mt-2 inline-block rounded-full px-3 py-1.5 text-[11px] font-bold leading-none"
           style={{ backgroundColor: p.accent, color: p.onAccent }}
         >
-          КНОПКА
+          {t("email.gamma.sampleBtn")}
         </span>
       </div>
 
       <p className="mt-2 ds-caption">
-        Фон задаёт всё письмо: полотно, подвал, разделители и цвет текста. Акцент идёт на кнопки,
-        номера шагов и выделения жирным.
+        {t("email.gamma.note")}
       </p>
     </div>
   );

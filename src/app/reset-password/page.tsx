@@ -13,10 +13,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
 import { getBrowserClient } from "@/lib/supabase/browser";
+import { useT } from "@/lib/i18n";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
-  useEffect(() => { document.title = "Новый пароль — GenGO"; }, []);
+  const t = useT();
+  useEffect(() => { document.title = t("pages.reset.docTitle"); }, [t]);
   const { session, loading } = useAuth();
   const [pw, setPw] = useState("");
   const [pw2, setPw2] = useState("");
@@ -26,8 +28,8 @@ export default function ResetPasswordPage() {
 
   useEffect(() => {
     if (!loading && !session) {
-      const t = setTimeout(() => router.push("/login"), 1500);
-      return () => clearTimeout(t);
+      const timer = setTimeout(() => router.push("/login"), 1500);
+      return () => clearTimeout(timer);
     }
   }, [loading, session, router]);
 
@@ -36,22 +38,22 @@ export default function ResetPasswordPage() {
       <div className="ds-aurora" aria-hidden />
       <div className="w-full max-w-sm space-y-5">
         <div className="text-center">
-          <h1 className="text-2xl font-semibold tracking-tight">Новый пароль</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Введите новый пароль для аккаунта.</p>
+          <h1 className="text-2xl font-semibold tracking-tight">{t("pages.reset.title")}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{t("pages.reset.subtitle")}</p>
         </div>
 
         {!loading && !session ? (
           <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-            Ссылка недействительна или истекла. Сейчас перенаправим на вход.
+            {t("pages.reset.invalidLink")}
           </div>
         ) : null}
 
         {ok ? (
           <div className="rounded-md border border-[color:var(--success)]/40 bg-[color:var(--success-tint)] p-3 text-sm text-[color:var(--success)]">
-            Пароль обновлён. Можно пользоваться.
+            {t("pages.reset.updated")}
             <div className="mt-2">
               <Button size="sm" onClick={() => router.push("/")}>
-                В приложение
+                {t("pages.reset.toApp")}
               </Button>
             </div>
           </div>
@@ -62,27 +64,25 @@ export default function ResetPasswordPage() {
               e.preventDefault();
               setErr("");
               if (pw.length < 8) {
-                setErr("Минимум 8 символов");
+                setErr(t("pages.reset.min8"));
                 return;
               }
               if (pw !== pw2) {
-                setErr("Пароли не совпадают");
+                setErr(t("pages.reset.mismatch"));
                 return;
               }
               setBusy(true);
               const { error } = await getBrowserClient().auth.updateUser({ password: pw });
               setBusy(false);
               if (error) {
-                setErr(
-                  "Не удалось обновить пароль. Возможно, ссылка устарела — запросите новую на странице входа («Забыли пароль?»).",
-                );
+                setErr(t("pages.reset.updateFail"));
                 return;
               }
               setOk(true);
             }}
           >
             <div className="space-y-1.5">
-              <Label htmlFor="pw">Новый пароль</Label>
+              <Label htmlFor="pw">{t("pages.reset.newPw")}</Label>
               <Input
                 id="pw"
                 type="password"
@@ -94,7 +94,7 @@ export default function ResetPasswordPage() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="pw2">Повторите пароль</Label>
+              <Label htmlFor="pw2">{t("pages.reset.repeatPw")}</Label>
               <Input
                 id="pw2"
                 type="password"
@@ -107,7 +107,7 @@ export default function ResetPasswordPage() {
             </div>
             {err ? <p className="text-xs text-destructive">{err}</p> : null}
             <Button type="submit" className="w-full" disabled={busy || !session}>
-              {busy ? "Сохраняем…" : "Сохранить"}
+              {busy ? t("pages.reset.saving") : t("pages.reset.save")}
             </Button>
           </form>
         )}

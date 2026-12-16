@@ -10,6 +10,7 @@ import { idbGet, idbSet } from "@/lib/idbStore";
 import type { TzImage, TzLinkInfo, TzSource } from "./ingest";
 import type { TzProduct } from "./plans/types";
 import type { TemplateInfo, TzJob, TzQuestion, TzRequirement } from "./understand";
+import { getUiLocale } from "@/lib/i18n";
 
 export type { TzImage, TzLinkInfo, TzSource, TzProduct, TzJob, TzRequirement, TemplateInfo, TzQuestion };
 
@@ -48,7 +49,7 @@ export async function understandTz(
   templates: TemplateInfo[] = [],
   onEvent?: (message: string) => void,
 ): Promise<TzUnderstood> {
-  const payload = { product, text: input.text, files: input.files, images: input.images, templates };
+  const payload = { product, text: input.text, files: input.files, images: input.images, templates, uiLang: getUiLocale() };
   if (!onEvent) return apiJson<TzUnderstood>("/api/tz/understand", { method: "POST", body: JSON.stringify(payload) });
   const res = await apiFetch("/api/tz/understand", { method: "POST", body: JSON.stringify({ ...payload, stream: true }) });
   if (!res.ok || !res.body) {
@@ -83,7 +84,7 @@ export type TzCheck = { results: { id: string; ok: boolean; note: string }[]; fa
 export function checkByTz(image: string, requirements: TzRequirement[], job?: TzJob | null): Promise<TzCheck> {
   return apiJson<TzCheck>("/api/tz/check", {
     method: "POST",
-    body: JSON.stringify({ image, requirements: requirements.filter((r) => r.kind !== "format"), facts: job ? tzFacts(job) : "" }),
+    body: JSON.stringify({ image, requirements: requirements.filter((r) => r.kind !== "format"), facts: job ? tzFacts(job) : "", uiLang: getUiLocale() }),
   });
 }
 
@@ -91,7 +92,7 @@ export function checkByTz(image: string, requirements: TzRequirement[], job?: Tz
 export function checkResizeByTz(image: string, size: { w: number; h: number }, requirements: TzRequirement[], job?: TzJob | null): Promise<TzCheck & { cutOff?: boolean }> {
   return apiJson<TzCheck & { cutOff?: boolean }>("/api/tz/check", {
     method: "POST",
-    body: JSON.stringify({ image, requirements, facts: job ? tzFacts(job) : "", size: { w: size.w, h: size.h } }),
+    body: JSON.stringify({ image, requirements, facts: job ? tzFacts(job) : "", size: { w: size.w, h: size.h }, uiLang: getUiLocale() }),
   });
 }
 

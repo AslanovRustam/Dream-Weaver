@@ -1,4 +1,15 @@
 import type { Messages } from "./ru.types";
+import { campaign } from "./parts/campaign";
+import { simple } from "./parts/simple";
+import { banner } from "./parts/banner";
+import { gif } from "./parts/gif";
+import { video } from "./parts/video";
+import { landing } from "./parts/landing";
+import { playable } from "./parts/playable";
+import { email } from "./parts/email";
+import { history } from "./parts/history";
+import { pages } from "./parts/pages";
+import { shared } from "./parts/shared";
 
 // Ukrainian — same rules as English: partial is fine, typos are not.
 export const uk: Messages = {
@@ -188,7 +199,7 @@ export const uk: Messages = {
       igaming: "iGaming — основний сценарій, а не привід для бану",
       formats: "Розміри під джерела трафіку",
       check: "Перевірка перед модерацією",
-      langs: "RU · UK · EN",
+      langs: "RU · UA · EN",
     },
     mosaic: { landing: "Лендинг · Колесо", playable: "Плейбл · Aviator", banner: "Банер" },
     check: {
@@ -311,4 +322,15 @@ export const uk: Messages = {
       },
     },
   },
+  campaign: campaign.uk,
+  simple: simple.uk,
+  banner: banner.uk,
+  gif: gif.uk,
+  video: video.uk,
+  landing: landing.uk,
+  playable: playable.uk,
+  email: email.uk,
+  history: history.uk,
+  pages: pages.uk,
+  shared: shared.uk,
 };

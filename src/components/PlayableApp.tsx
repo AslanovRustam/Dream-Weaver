@@ -15,11 +15,13 @@ import { SceneStudio, type StudioMode } from "@/components/playable/SceneStudio"
 import { useToolMode } from "@/components/simple/useToolMode";
 import { DEFAULT_PLAYABLE_PICK, PLAYABLE_CATALOG_BY_ID, PLAYABLE_PICK_KEY } from "@/lib/playableCatalog";
 import { LANDING_SCENE_PICK_KEY } from "@/lib/projects";
+import { useT } from "@/lib/i18n";
 
 /** «scene-wheel» или просто «wheel» (так шлёт лендинг-хаб) → id каталога. */
 const catalogId = (v: string) => (PLAYABLE_CATALOG_BY_ID.has(v) ? v : PLAYABLE_CATALOG_BY_ID.has(`scene-${v}`) ? `scene-${v}` : "");
 
 export function PlayableApp({ mode = "playable" }: { mode?: StudioMode }) {
+  const t = useT();
   const pickKey = mode === "landing" ? LANDING_SCENE_PICK_KEY : PLAYABLE_PICK_KEY;
   const [pick, setPickState] = useState(DEFAULT_PLAYABLE_PICK);
   const [mobileTab, setMobileTab] = useState<"templates" | "editor">("templates");
@@ -63,7 +65,7 @@ export function PlayableApp({ mode = "playable" }: { mode?: StudioMode }) {
     <div className="bg-background text-foreground">
       <ToolCoachmark section={mode === "landing" ? "landing" : "playable"} />
       <div className="flex flex-col p-0 lg:h-[calc(100vh-4rem-1px)] lg:flex-row lg:gap-6 lg:overflow-hidden lg:p-3">
-        <h1 className="sr-only">{mode === "landing" ? "Лендинг на премиум-сцене" : "Плейбл-реклама"}</h1>
+        <h1 className="sr-only">{mode === "landing" ? t("playable.app.h1Landing") : t("playable.app.h1Playable")}</h1>
         {simple ? null : (
           <div className={`lg:contents ${mobileTab !== "templates" ? "max-lg:hidden" : ""}`}>
             <PlayableTemplateSidebar

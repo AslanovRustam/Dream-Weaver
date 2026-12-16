@@ -11,6 +11,7 @@ import {
   Square,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { useT, useTx } from "@/lib/i18n";
 
 // Declarative per-template custom fields — a flexible dropdown/checkbox system.
 // A preset lists the fields it wants; the UI renders them generically and the
@@ -34,6 +35,19 @@ import { PRESETS_BATCH_3 } from "@/lib/presetsBatch3";
 import { BATCH_4_GAMBLING_IDS, BATCH_4_SPORT_IDS, PRESETS_BATCH_4 } from "@/lib/presetsBatch4";
 
 export type { Preset, TemplateField };
+
+/** Название и описание шаблона на языке интерфейса (banner.presetNames / banner.presetDescs по id).
+ *  Данные пресетов не трогаем — они уходят в промпты; без перевода — исходный текст. */
+export function usePresetText() {
+  const tx = useTx();
+  return useMemo(
+    () => ({
+      name: (p: Preset) => tx(`banner.presetNames.${p.id}`, p.name),
+      desc: (p: Preset) => tx(`banner.presetDescs.${p.id}`, p.description),
+    }),
+    [tx],
+  );
+}
 
 /** Compile the user's field selections into a single CUSTOMISATION instruction
  *  string appended to the generation prompt. Empty when nothing meaningful. */
@@ -1186,6 +1200,8 @@ function PresetTile({
   onSelect: () => void;
   layout: PresetLayout;
 }) {
+  const t = useT();
+  const pt = usePresetText();
 
   return (
     <Tooltip>
@@ -1210,11 +1226,11 @@ function PresetTile({
             }
           />
           <p className={`text-xs font-medium ${layout === "grid1" ? "" : "truncate"}`}>
-            {preset.name}
+            {pt.name(preset)}
           </p>
           {preset.isNew && !selected && (
             <span className="absolute left-1.5 top-1.5 rounded-full bg-accent-green px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-wide text-on-accent">
-              Новое
+              {t("banner.presets.new")}
             </span>
           )}
           {selected && (
@@ -1225,8 +1241,8 @@ function PresetTile({
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-[220px] text-left">
-        <p className="font-medium">{preset.name}</p>
-        <p className="mt-0.5 text-muted-foreground">{preset.description}</p>
+        <p className="font-medium">{pt.name(preset)}</p>
+        <p className="mt-0.5 text-muted-foreground">{pt.desc(preset)}</p>
       </TooltipContent>
     </Tooltip>
   );
@@ -1243,6 +1259,7 @@ function RailTile({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const pt = usePresetText();
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -1272,8 +1289,8 @@ function RailTile({
         </button>
       </TooltipTrigger>
       <TooltipContent side="right" className="max-w-[220px] text-left">
-        <p className="font-medium">{preset.name}</p>
-        <p className="mt-0.5 text-muted-foreground">{preset.description}</p>
+        <p className="font-medium">{pt.name(preset)}</p>
+        <p className="mt-0.5 text-muted-foreground">{pt.desc(preset)}</p>
       </TooltipContent>
     </Tooltip>
   );
@@ -1285,6 +1302,7 @@ function RailTile({
 export const BANNER_TEMPLATES_ROUTE = "/banner/templates";
 
 export function PresetSidebar({ value, onChange }: Props) {
+  const t = useT();
   // Каталог общий: из «Слоёв» он должен вернуть в «Слои», а не в баннер-генератор.
   const pathname = usePathname();
   const templatesHref = pathname?.startsWith("/banner-layers") ? "/banner-layers/templates" : BANNER_TEMPLATES_ROUTE;
@@ -1363,8 +1381,8 @@ export function PresetSidebar({ value, onChange }: Props) {
           <button
             type="button"
             onClick={toggleCollapsed}
-            aria-label="Развернуть шаблоны"
-            title="Развернуть шаблоны"
+            aria-label={t("banner.presets.expand")}
+            title={t("banner.presets.expand")}
             className="mb-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
           >
             <PanelLeftOpen className="h-5 w-5" />
@@ -1373,13 +1391,13 @@ export function PresetSidebar({ value, onChange }: Props) {
             <TooltipTrigger asChild>
               <Link
                 href={templatesHref}
-                aria-label="К шаблонам"
+                aria-label={t("banner.presets.toCatalog")}
                 className="mb-3 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
               >
                 <LayoutGrid className="h-5 w-5" />
               </Link>
             </TooltipTrigger>
-            <TooltipContent side="right">К шаблонам</TooltipContent>
+            <TooltipContent side="right">{t("banner.presets.toCatalog")}</TooltipContent>
           </Tooltip>
           {selectedPreset ? (
             <div className="mb-2 shrink-0 border-b border-border pb-3">
@@ -1398,12 +1416,12 @@ export function PresetSidebar({ value, onChange }: Props) {
         className={`flex min-h-0 flex-1 flex-col ${collapsed ? "lg:hidden" : ""}`}
       >
       <div className="flex items-center gap-2 border-b border-border px-4 py-2.5">
-        <h2 className="flex-1 ds-h4">Шаблоны</h2>
+        <h2 className="flex-1 ds-h4">{t("banner.app.tabTemplates")}</h2>
         <button
           type="button"
           onClick={toggleCollapsed}
-          aria-label="Свернуть шаблоны"
-          title="Свернуть шаблоны"
+          aria-label={t("banner.presets.collapse")}
+          title={t("banner.presets.collapse")}
           className="hidden h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/5 hover:text-foreground lg:flex"
         >
           <PanelLeftClose className="h-4 w-4" />
@@ -1417,16 +1435,16 @@ export function PresetSidebar({ value, onChange }: Props) {
           className="flex h-12 w-full items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm text-foreground transition hover:border-accent-green/40 hover:bg-white/5"
         >
           <ArrowLeft size={16} className="shrink-0 text-accent-green" />
-          <span className="min-w-0 flex-1 truncate">К шаблонам</span>
+          <span className="min-w-0 flex-1 truncate">{t("banner.presets.toCatalog")}</span>
         </Link>
       </div>
       <div className="flex items-center gap-1.5 px-4 pb-1.5 pt-2">
-        <span className="ds-caption shrink-0">Вид</span>
+        <span className="ds-caption shrink-0">{t("banner.presets.view")}</span>
         <div className="ml-auto flex rounded-lg border border-border p-0.5">
           {(
             [
-              ["grid2", "2 в ряд", Grid2x2],
-              ["grid1", "1 в ряд", Square],
+              ["grid2", t("banner.presets.grid2"), Grid2x2],
+              ["grid1", t("banner.presets.grid1"), Square],
             ] as const
           ).map(([id, label, Icon]) => (
             <button

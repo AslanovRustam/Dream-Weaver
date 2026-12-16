@@ -18,6 +18,7 @@ import { lookupBrand } from "@/lib/brandLookup";
 import { looksLikeUrl, nameFromHost } from "@/lib/brandExtract";
 import { prepareLogo } from "@/lib/imageCompress";
 import { paletteFromImage, type ImagePalette } from "@/lib/imagePalette";
+import { translate } from "@/lib/i18n";
 
 export type CampaignTicks = Record<CampaignPart, boolean>;
 
@@ -85,7 +86,7 @@ export function briefFromJob(job: TzJob, ticks: CampaignTicks, showPlayable: boo
   const plan = normalizeCampaignPlan(job.plan ?? {});
   const want = job.language.trim().toLowerCase();
   const lang = EU_LANGS.some((l) => l.id === want) ? want : "en";
-  const langNote = lang === want ? "" : `Языка «${job.language}» в кампании нет — тексты на английском.`;
+  const langNote = lang === want ? "" : translate("campaign.simple.langNote", { lang: job.language });
   const base = defaultBrief(plan.kind, lang);
   const def = briefDefaults(plan.kind, lang);
 

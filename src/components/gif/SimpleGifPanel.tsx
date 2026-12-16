@@ -13,7 +13,8 @@ import { CheckOutcome } from "@/components/simple/CheckOutcome";
 import { NextTools } from "@/components/simple/NextTools";
 import { ComplianceCheck } from "@/components/compliance/ComplianceCheck";
 import { TzEditBox } from "@/components/simple/TzEditBox";
-import { TzInputBox, type TzExample } from "@/components/simple/TzInputBox";
+import { TzInputBox, tzExample, type TzExample } from "@/components/simple/TzInputBox";
+import { translate, useT } from "@/lib/i18n";
 import { JobRow, TzJobCard } from "@/components/simple/TzJobCard";
 import { TzPlanGate } from "@/components/simple/TzPlanGate";
 import { WeightField } from "@/components/gif/WeightField";
@@ -86,33 +87,10 @@ export type GifAutoState = {
   built?: { done: number; ok: number; failed: number };
 };
 
-const MOTION_LABEL: Record<GifTzPlan["motion"], string> = {
-  auto: "по сети и формату",
-  scene: "сцена — надписи влетают, оффер бьётся, кнопка выскакивает",
-  light: "лёгкое — двигаются кнопка, блик и искры",
-  slides: "по кадрам — заголовок, оффер, бренд по очереди",
-  flat: "только блик и искры поверх баннера",
-};
+const MOTION_LABEL = (m: GifTzPlan["motion"]) => translate(`simple.gif.motion.${m}`);
 
 /** Примеры GIF-задач под полем ТЗ. */
-export const GIF_TZ_EXAMPLES: TzExample[] = [
-  {
-    label: "GIF для Google Ads",
-    text: "Анимированные GIF для КМС Google Ads: онлайн-казино, 150% на первый депозит + 100 фриспинов. Размеры 300×250, 728×90, 160×600, 320×50. Тексты на русском, кнопка «Играть», 18+. Стиль — ночной неон и золото.",
-  },
-  {
-    label: "Оживить готовый баннер",
-    text: "Прикладываю готовый баннер — сделайте из него GIF под ExoClick, 300×250 и 300×100, до 150 КБ. В самом баннере ничего не менять: только лёгкая анимация — блик и пульсирующая кнопка.",
-  },
-  {
-    label: "Беттинг по кадрам",
-    text: "GIF для TrafficStars: фрибет 1000 ₽ на матч «Спартак» — «Зенит», 12 мая. Кадры по очереди: матч → фрибет → кнопка «Сделать ставку». Размеры 300×250 и 320×50. Русский язык, 18+.",
-  },
-  {
-    label: "Слот, без лимита веса",
-    text: "GIF для сайта партнёра, вес не ограничен: новый слот с драконами и золотом, 200 фриспинов без депозита. Английский язык, кнопка «Play now». Максимум движения. Размеры 1080×1080 и 1200×628.",
-  },
-];
+export const GIF_TZ_EXAMPLES: TzExample[] = ["google", "animate", "frames", "slot"].map((id) => tzExample(`simple.examples.gif.${id}`));
 
 /** Под какой вес собираю и откуда это известно. */
 function weightLine(net: GifNetwork, auto: GifAutoState): string {
@@ -121,65 +99,69 @@ function weightLine(net: GifNetwork, auto: GifAutoState): string {
   const real = (kb: number) => kbLabel(Math.round(withLimit(net, kb).maxBytes / 1024));
   const cap = (kb: number, where: string) =>
     cappedKb(net, kb)
-      ? `до ${real(kb)} — ${where} до ${kbLabel(kb)}, но ${net.label} больше не принимает`
-      : `до ${real(kb)} — ${where}`;
-  if (field) return cap(field, "из поля");
+      ? translate("simple.gif.weight.capped", { real: real(kb), where, kb: kbLabel(kb), net: net.label })
+      : translate("simple.gif.weight.upTo", { real: real(kb), where });
+  if (field) return cap(field, translate("simple.gif.weight.fromField"));
   const own = Object.entries(w?.bySize ?? {}).filter(([k]) => !auto.sizes || auto.sizes.includes(k));
   const base = w?.maxKb
-    ? cap(w.maxKb, "из ТЗ")
+    ? cap(w.maxKb, translate("simple.common.fromTz"))
     : net.maxBytes === Infinity
-      ? "без лимита"
-      : `до ${kbLabel(net.maxBytes / 1024)} — ${net.id === "google" ? "требование сети" : "ориентир сетей, в ТЗ не указан"}`;
+      ? translate("simple.gif.weight.noLimit")
+      : translate("simple.gif.weight.upTo", {
+          real: kbLabel(net.maxBytes / 1024),
+          where: net.id === "google" ? translate("simple.gif.weight.netRule") : translate("simple.gif.weight.netGuide"),
+        });
   if (!own.length) return base;
-  const list = own.map(([k, kb]) => `${k.replace("x", "×")} до ${real(kb)}`).join(", ");
+  const list = own.map(([k, kb]) => translate("simple.gif.weight.sizeUpTo", { size: k.replace("x", "×"), real: real(kb) })).join(", ");
   const rest = !auto.sizes || auto.sizes.some((k) => !w?.bySize[k]);
-  return rest ? `из ТЗ: ${list}; остальные — ${base}` : `из ТЗ: ${list}`;
+  return rest ? translate("simple.gif.weight.fromTzRest", { list, base }) : translate("simple.gif.weight.fromTzList", { list });
 }
 
 /** Решения GIF строками JobRow — для карточки «Как я понял ТЗ» и для плана перед запуском. */
 function Decisions({ auto }: { auto: GifAutoState }) {
+  const t = useT();
   const { u, plan } = auto;
   if (!u || !plan) return null;
   const net = GIF_NETWORK_BY_ID.get(plan.network);
   return (
     <>
-      <JobRow label="Баннер">
+      <JobRow label={t("simple.common.row.banner")}>
         {auto.from === "attached"
-          ? "готовый из ТЗ — анимирую его, не перерисовывая"
-          : `новый${auto.templateName ? ` по шаблону «${auto.templateName}»` : ""}${u.job.banners[0]?.presetWhy ? ` — ${u.job.banners[0].presetWhy}` : ""}`}
+          ? t("simple.gif.bannerAttached")
+          : `${auto.templateName ? t("simple.gif.bannerNewTpl", { tpl: auto.templateName }) : t("simple.gif.bannerNew")}${u.job.banners[0]?.presetWhy ? ` — ${u.job.banners[0].presetWhy}` : ""}`}
       </JobRow>
-      <JobRow label="Сеть">
+      <JobRow label={t("simple.gif.row.network")}>
         {net?.label ?? plan.network}
         {plan.networkWhy ? ` — ${plan.networkWhy}` : ""}
       </JobRow>
-      {net ? <JobRow label="Вес">{weightLine(net, auto)}</JobRow> : null}
+      {net ? <JobRow label={t("simple.gif.row.weight")}>{weightLine(net, auto)}</JobRow> : null}
       {auto.sizes?.length ? (
-        <JobRow label="Размеры">
+        <JobRow label={t("simple.common.row.sizes")}>
           {auto.sizes.map((k) => k.replace("x", "×")).join(", ")}
           {auto.skipped?.length ? (
             <span className="text-muted-foreground">
               {" "}
-              · {net?.label} не принимает: {auto.skipped.map((k) => k.replace("x", "×")).join(", ")}
+              · {t("simple.gif.notAccepted", { net: net?.label ?? "" })}: {auto.skipped.map((k) => k.replace("x", "×")).join(", ")}
             </span>
           ) : null}
         </JobRow>
       ) : null}
-      <JobRow label="Движение">
-        {MOTION_LABEL[plan.motion]}
+      <JobRow label={t("simple.gif.row.motion")}>
+        {MOTION_LABEL(plan.motion)}
         {plan.motionWhy ? ` — ${plan.motionWhy}` : ""}
       </JobRow>
-      <JobRow label="Повторы">
+      <JobRow label={t("simple.gif.row.loops")}>
         {plan.loops
-          ? `${plan.loops} раз${net?.maxSeconds ? ` (не дольше ${net.maxSeconds} с)` : ""}`
+          ? `${t("simple.gif.loopsN", { n: plan.loops })}${net?.maxSeconds ? ` ${t("simple.gif.loopsMax", { s: net.maxSeconds })}` : ""}`
           : net?.maxSeconds
-            ? `сколько влезет в ${net.maxSeconds} с`
-            : "бесконечно"}
+            ? t("simple.gif.loopsFit", { s: net.maxSeconds })
+            : t("simple.gif.loopsInfinite")}
       </JobRow>
       {auto.built ? (
-        <JobRow label="Итог">
-          GIF готово {auto.built.done}
-          {auto.built.ok < auto.built.done ? `, по требованиям сети проходят ${auto.built.ok}` : ", все проходят требования сети"}
-          {auto.built.failed ? `, не собралось ${auto.built.failed}` : ""}
+        <JobRow label={t("simple.gif.row.result")}>
+          {t("simple.gif.builtDone", { n: auto.built.done })}
+          {auto.built.ok < auto.built.done ? t("simple.gif.builtOk", { n: auto.built.ok }) : t("simple.gif.builtAllOk")}
+          {auto.built.failed ? t("simple.gif.builtFailed", { n: auto.built.failed }) : ""}
         </JobRow>
       ) : null}
     </>
@@ -226,21 +208,22 @@ export function SimpleGifPanel({
   onRetryCheck: () => void;
   onTweak: (text: string) => void;
 }) {
+  const t = useT();
   const u = auto?.u;
   const net = auto?.plan ? GIF_NETWORK_BY_ID.get(auto.plan.network) : undefined;
   const fieldKb = parseKb(weightText);
   const phase = auto?.phase;
   const steps = [
-    { id: "reading", label: "Читаю ТЗ, файлы и ссылки" },
+    { id: "reading", label: t("simple.common.reading") },
     ...(auto?.from === "attached"
-      ? [{ id: "checking", label: "Беру баннер из ТЗ и проверяю по требованиям" }]
+      ? [{ id: "checking", label: t("simple.gif.step.attached") }]
       : [
-          { id: "planning", label: "Выбираю шаблон и пишу описание баннера" },
-          { id: "generating", label: "Генерирую баннер" },
-          { id: "checking", label: phase === "fixing" ? "Исправляю то, что не прошло проверку" : "Проверяю баннер по требованиям ТЗ" },
-          ...(phase === "verdict" || auto?.accepted ? [{ id: "verdict", label: "Жду решения: баннер не во всём по ТЗ" }] : []),
+          { id: "planning", label: t("simple.common.planningBanner") },
+          { id: "generating", label: t("simple.common.generatingBanner") },
+          { id: "checking", label: phase === "fixing" ? t("simple.common.fixing") : t("simple.common.checkingBanner") },
+          ...(phase === "verdict" || auto?.accepted ? [{ id: "verdict", label: t("simple.gif.step.verdict") }] : []),
         ]),
-    { id: "gif", label: "Собираю слои и GIF под сеть" },
+    { id: "gif", label: t("simple.gif.step.gif") },
   ];
   const current =
     !auto || phase === "done"
@@ -261,14 +244,12 @@ export function SimpleGifPanel({
         examples={GIF_TZ_EXAMPLES}
         busy={busy}
         estimate={estimate}
-        placeholder={
-          "Напишите задачу своими словами или вставьте ТЗ целиком: оффер, гео, тексты, сеть (Google Ads, ExoClick…), размеры GIF, ссылки.\nМожно приложить готовый баннер — анимируем его; нет баннера — сделаем новый. Файл ТЗ (.docx, .pdf) и картинки — перетащить сюда."
-        }
-        options={[{ id: "useAttached", label: "Если в ТЗ приложен готовый баннер — анимировать его", default: true }]}
+        placeholder={t("simple.gif.placeholder")}
+        options={[{ id: "useAttached", label: t("simple.gif.optAttached"), default: true }]}
         extra={
           // В плане и в готовом результате поле — там же, рядом с решением.
           phase === "review" || phase === "done" ? null : (
-            <WeightField value={weightText} onChange={onWeight} placeholder="из ТЗ" disabled={busy} />
+            <WeightField value={weightText} onChange={onWeight} placeholder={t("simple.common.fromTz")} disabled={busy} />
           )
         }
         onRun={onRun}
@@ -282,7 +263,7 @@ export function SimpleGifPanel({
           error={phase === "error" ? auto.error : undefined}
           log={auto.log}
           onRetry={onRetry}
-          retryLabel={auto.interrupted ? "Продолжить с того же места" : "Запустить снова"}
+          retryLabel={auto.interrupted ? t("simple.common.continueSame") : t("simple.common.runAgain")}
         />
       ) : null}
 
@@ -292,7 +273,7 @@ export function SimpleGifPanel({
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
             <Decisions auto={auto} />
           </dl>
-          <WeightField value={weightText} onChange={onWeight} placeholder="из ТЗ" net={net} disabled={busy} />
+          <WeightField value={weightText} onChange={onWeight} placeholder={t("simple.common.fromTz")} net={net} disabled={busy} />
         </TzPlanGate>
       ) : auto && u ? (
         <TzJobCard u={u} check={auto.check} rows={<Decisions auto={auto} />}>
@@ -302,11 +283,11 @@ export function SimpleGifPanel({
               <img src={auto.image} alt="" className="h-16 w-16 rounded-lg object-cover" />
               <span className="text-xs text-muted-foreground">
                 {auto.from === "attached"
-                  ? "Баннер из ТЗ — сохранён в Историю, слои GIF сохранятся в его карточку."
-                  : "Новый баннер — уже в Истории, слои GIF сохранятся в его карточку."}
-                {auto.retried ? " Баннер перегенерирован один раз: первая версия не прошла проверку по ТЗ." : ""}
+                  ? t("simple.gif.savedAttached")
+                  : t("simple.gif.savedNew")}
+                {auto.retried ? ` ${t("simple.gif.retried")}` : ""}
                 {auto.from === "attached" && auto.check?.results.some((r) => !r.ok)
-                  ? " Готовый баннер не перерисовываю — что не прошло проверку, отмечено ниже."
+                  ? ` ${t("simple.gif.noRedraw")}`
                   : ""}
               </span>
             </div>
@@ -329,7 +310,7 @@ export function SimpleGifPanel({
       {auto && u && phase === "done" ? (
         <div className="flex flex-col gap-4 rounded-xl border border-border p-3">
           <div className="flex flex-col gap-2">
-            <WeightField value={weightText} onChange={onWeight} placeholder="из ТЗ" net={net} disabled={busy} />
+            <WeightField value={weightText} onChange={onWeight} placeholder={t("simple.common.fromTz")} net={net} disabled={busy} />
             {hasResults && fieldKb !== (auto.run?.fieldKb ?? null) ? (
               <button
                 type="button"
@@ -338,7 +319,7 @@ export function SimpleGifPanel({
                 className="flex items-center justify-center gap-2 rounded-lg border border-accent-green/50 px-3 py-2 text-sm transition hover:bg-accent-green/10 disabled:opacity-50"
               >
                 <ImagePlay className="h-4 w-4" />
-                {fieldKb ? `Пересобрать до ${kbLabel(fieldKb)} — бесплатно` : "Пересобрать под вес из ТЗ — бесплатно"}
+                {fieldKb ? t("simple.gif.rebuildKb", { kb: kbLabel(fieldKb) }) : t("simple.gif.rebuildTz")}
               </button>
             ) : null}
           </div>
@@ -349,12 +330,12 @@ export function SimpleGifPanel({
               onClick={onRebuild}
               className="flex items-center justify-center gap-2 rounded-lg border border-accent-green/50 px-3 py-2 text-sm transition hover:bg-accent-green/10 disabled:opacity-50"
             >
-              <ImagePlay className="h-4 w-4" /> Показать GIF снова — слои уже в Истории
+              <ImagePlay className="h-4 w-4" /> {t("simple.gif.showAgain")}
             </button>
           ) : null}
           <div>
             <div className="mb-1.5 text-xs text-muted-foreground">
-              {generated ? "Поправить баннер словами — перегенерирую, проверю и соберу GIF заново" : "Поправить GIF словами"}
+              {generated ? t("simple.gif.editBannerHint") : t("simple.gif.editGifHint")}
             </div>
             <TzEditBox
               onEdit={onTweak}
@@ -362,10 +343,10 @@ export function SimpleGifPanel({
               costLabel={tweakCost}
               placeholder={
                 generated
-                  ? "Что поправить? Например: фон темнее, крупнее оффер, персонаж — мужчина"
-                  : "Баннер клиента не перерисовываю — правьте анимацию, сеть и размеры: «по кадрам», «добавь 728×90», «под ExoClick»"
+                  ? t("simple.gif.editBannerPlaceholder")
+                  : t("simple.gif.editGifPlaceholder")
               }
-              examples={generated ? ["Фон темнее", "Крупнее оффер", "Другой персонаж"] : ["По кадрам", "Только блик", "Добавь 728×90"]}
+              examples={generated ? [t("simple.tzEdit.ex1"), t("simple.tzEdit.ex2"), t("simple.tzEdit.ex3")] : [t("simple.gif.ex1"), t("simple.gif.ex2"), t("simple.gif.ex3")]}
             />
           </div>
           {auto.source?.image ? <ComplianceCheck image={auto.source.image} geoHint={u.job.geo} facts={tzFacts(u.job)} /> : null}

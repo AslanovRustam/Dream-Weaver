@@ -24,6 +24,7 @@ import {
   type LandingLines,
   type LandingStyle,
 } from "@/lib/landingKit";
+import { useT } from "@/lib/i18n";
 
 const INPUT = "h-10 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green";
 const AREA = "w-full resize-y rounded-lg border border-border bg-elevated px-3 py-2 text-sm outline-none focus:border-accent-green";
@@ -70,6 +71,7 @@ export function LandingExtrasPanel({
   /** Тема лендинга — в промпт картинок блоков. */
   theme?: string;
 }) {
+  const t = useT();
   const { isGuest, openGate } = useAuthGate();
   // Последнее значение — для результатов генерации, которые приходят позже.
   const latest = useRef(x);
@@ -100,14 +102,14 @@ export function LandingExtrasPanel({
     try {
       setBonusImage(i, await prepareSprite(await readFile(file), 360));
     } catch {
-      toast.error("Не удалось прочитать картинку");
+      toast.error(t("landing.extras.readFail"));
     }
   };
 
   const changeLang = (lang: LandingLang) => {
     if (lang === x.lang) return;
     onChange(relocalizeExtras(x, lang, kind));
-    toast("Тексты блоков, юр. текст и окна переведены. Свои правки в текстах — заново.");
+    toast(t("landing.extras.relocalized"));
   };
 
   const idBad = (v: string, re: RegExp) => !!v.trim() && !re.test(v.trim());
@@ -116,11 +118,11 @@ export function LandingExtrasPanel({
   const orderRow =
     (x.look.sceneHero ?? "promo") === "promo" ? (
       <div className="mb-3 mt-2">
-        <p className="mb-1.5 ds-caption">На телефоне первым</p>
+        <p className="mb-1.5 ds-caption">{t("landing.extras.mobileFirst")}</p>
         <div className="grid grid-cols-2 gap-2">
           {([
-            ["offer", "Оффер", "Заголовок, бонус и персонаж сверху, игра под ними"],
-            ["game", "Игра", "Игра сразу под шапкой, заголовок и оффер — под ней"],
+            ["offer", t("landing.extras.orderOffer"), t("landing.extras.orderOfferHint")],
+            ["game", t("landing.extras.orderGame"), t("landing.extras.orderGameHint")],
           ] as const).map(([id, label, hint]) => {
             const on = (x.look.mobileOrder ?? "offer") === id;
             return (
@@ -132,11 +134,11 @@ export function LandingExtrasPanel({
         </div>
         {x.look.lockup ? (
           <>
-            <p className="mb-1.5 mt-3 ds-caption">Заголовок и оффер</p>
+            <p className="mb-1.5 mt-3 ds-caption">{t("landing.extras.headOffer")}</p>
             <div className="grid grid-cols-2 gap-2">
               {([
-                [false, "Из баннера", "Надписи баннера как есть — тем же шрифтом и цветом"],
-                [true, "Текстом", "Заголовок и оффер из полей, шрифтом страницы"],
+                [false, t("landing.extras.fromBanner"), t("landing.extras.fromBannerHint")],
+                [true, t("landing.extras.asText"), t("landing.extras.asTextHint")],
               ] as const).map(([off, label, hint]) => {
                 const on = !!x.look.lockupOff === off;
                 return (
@@ -154,11 +156,11 @@ export function LandingExtrasPanel({
   return (
     <>
       {hideFirstScreen ? (
-        <CollapsibleSection title="Первый экран" hint="Текст и оффер с игрой в рамке или игра на весь экран">
+        <CollapsibleSection title={t("landing.extras.firstScreen")} hint={t("landing.extras.firstScreenHint1")}>
           <div className="grid grid-cols-2 gap-2">
             {([
-              ["promo", "Текст и игра", "Шапка, заголовок и оффер крупно, игра в рамке рядом (на телефоне — под ними)"],
-              ["full", "Игра на весь экран", "Сцена занимает весь первый экран, блоки — ниже"],
+              ["promo", t("landing.extras.textGame"), t("landing.extras.textGameHint1")],
+              ["full", t("landing.extras.fullGame"), t("landing.extras.fullGameHint1")],
             ] as const).map(([id, label, hint]) => {
               const on = (x.look.sceneHero ?? "promo") === id;
               return (
@@ -171,11 +173,11 @@ export function LandingExtrasPanel({
           {orderRow}
         </CollapsibleSection>
       ) : (
-      <CollapsibleSection title="Первый экран" hint="Анимация появления, парящие объекты, линии">
+      <CollapsibleSection title={t("landing.extras.firstScreen")} hint={t("landing.extras.firstScreenHint2")}>
         <div className="mb-3 grid grid-cols-2 gap-2">
           {([
-            ["promo", "Текст и игра", "Шапка, заголовок и оффер крупно, игра под ними (на десктопе — рядом), персонаж у заголовка"],
-            ["full", "Игра на весь экран", "Как раньше: механика на весь первый экран, персонажи по краям"],
+            ["promo", t("landing.extras.textGame"), t("landing.extras.textGameHint2")],
+            ["full", t("landing.extras.fullGame"), t("landing.extras.fullGameHint2")],
           ] as const).map(([id, label, hint]) => {
             const on = (x.look.sceneHero ?? "promo") === id;
             return (
@@ -194,8 +196,8 @@ export function LandingExtrasPanel({
             className="mt-0.5 h-4 w-4 accent-[var(--accent-green)]"
           />
           <span>
-            Анимация появления
-            <span className="block ds-caption">Буквы заголовка поднимаются, механика въезжает, кнопка раскрывается — около секунды при открытии.</span>
+            {t("landing.extras.intro")}
+            <span className="block ds-caption">{t("landing.extras.introHint")}</span>
           </span>
         </label>
         <label className="mt-3 flex items-start gap-2 text-sm">
@@ -206,9 +208,9 @@ export function LandingExtrasPanel({
             className="mt-0.5 h-4 w-4 accent-[var(--accent-green)]"
           />
           <span>
-            Парящие объекты
+            {t("landing.extras.floaters")}
             <span className="block ds-caption">
-              {kind === "sport" ? "Мячи, кубок, медали" : "Фишки, карты, монеты, кости"} по краям — в три слоя глубины, сдвигаются за мышью и при прокрутке.
+              {t("landing.extras.floatersHint", { items: t(kind === "sport" ? "landing.extras.floatersSport" : "landing.extras.floatersCasino") })}
             </span>
           </span>
         </label>
@@ -223,7 +225,7 @@ export function LandingExtrasPanel({
                 <button
                   type="button"
                   onClick={() => patch("look", { floatImgs: undefined })}
-                  aria-label="Вернуть встроенные объекты"
+                  aria-label={t("landing.extras.restoreFloaters")}
                   className="ml-auto flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-white/5"
                 >
                   <Trash2 className="h-4 w-4" />
@@ -231,7 +233,7 @@ export function LandingExtrasPanel({
               </div>
             ) : null}
             <p className="mb-1.5 flex items-center gap-1.5 ds-caption">
-              <Sparkles className="h-3.5 w-3.5 text-accent-green" /> Объекты от ИИ — 6 штук одной генерацией
+              <Sparkles className="h-3.5 w-3.5 text-accent-green" /> {t("landing.extras.aiFloaters")}
             </p>
             <AssetRunPanel
               steps={floatRun.steps}
@@ -246,7 +248,7 @@ export function LandingExtrasPanel({
             />
           </div>
         ) : null}
-        <label className="mb-1.5 mt-3 block ds-caption">Линии поверх фона</label>
+        <label className="mb-1.5 mt-3 block ds-caption">{t("landing.extras.linesTitle")}</label>
         <div className="grid grid-cols-2 gap-2">
           {LINE_OPTIONS.map((o) => (
             <button
@@ -256,15 +258,15 @@ export function LandingExtrasPanel({
               aria-pressed={x.look.lines === o.id}
               className={`rounded-lg border px-2 py-2 text-sm transition ${x.look.lines === o.id ? CHIP_ON : CHIP_OFF}`}
             >
-              {o.id === "auto" ? (kind === "sport" ? "Авто — дуги" : "Авто — лучи") : o.label}
+              {o.id === "auto" ? t(kind === "sport" ? "landing.extras.autoArcs" : "landing.extras.autoRays") : t(`landing.extras.lines.${o.id}`)}
             </button>
           ))}
         </div>
       </CollapsibleSection>
       )}
 
-      <CollapsibleSection title="Язык, 18+ и трекинг" hint="Тексты окон, юр. строка, пиксели">
-        <label className="mb-1.5 block ds-caption">Язык лендинга — тексты окон, кнопок и блоков</label>
+      <CollapsibleSection title={t("landing.extras.langSection")} hint={t("landing.extras.langSectionHint")}>
+        <label className="mb-1.5 block ds-caption">{t("landing.extras.langLabel")}</label>
         <div className="grid grid-cols-2 gap-2">
           {LANDING_LANGS.map((l) => (
             <button
@@ -278,19 +280,19 @@ export function LandingExtrasPanel({
             </button>
           ))}
         </div>
-        <label className="mb-1.5 mt-3 block ds-caption">Юридический текст — внизу первого экрана и в подвале</label>
+        <label className="mb-1.5 mt-3 block ds-caption">{t("landing.extras.legal")}</label>
         <textarea rows={2} maxLength={300} value={x.legal} onChange={(e) => onChange({ ...x, legal: e.target.value })} className={AREA} />
-        <p className="mt-1 ds-caption">Без 18+ и строки об ответственной игре сети и Meta гемблинг-страницы режут.</p>
+        <p className="mt-1 ds-caption">{t("landing.extras.legalHint")}</p>
 
         <label className="mb-1.5 mt-3 block ds-caption">Meta Pixel ID</label>
         <input value={x.tracking.metaPixel} onChange={(e) => patch("tracking", { metaPixel: e.target.value })} className={INPUT} placeholder="1234567890" />
-        {idBad(x.tracking.metaPixel, /^\d{6,20}$/) ? <p className="mt-1 ds-caption text-amber-400">Только цифры — иначе пиксель не подключится</p> : null}
+        {idBad(x.tracking.metaPixel, /^\d{6,20}$/) ? <p className="mt-1 ds-caption text-amber-400">{t("landing.extras.digitsOnly")}</p> : null}
         <label className="mb-1.5 mt-2 block ds-caption">TikTok Pixel ID</label>
         <input value={x.tracking.tiktokPixel} onChange={(e) => patch("tracking", { tiktokPixel: e.target.value })} className={INPUT} placeholder="C1A2B3C4D5E6F7" />
-        {idBad(x.tracking.tiktokPixel, /^[A-Za-z0-9]{10,30}$/) ? <p className="mt-1 ds-caption text-amber-400">Латиница и цифры, 10–30 символов</p> : null}
+        {idBad(x.tracking.tiktokPixel, /^[A-Za-z0-9]{10,30}$/) ? <p className="mt-1 ds-caption text-amber-400">{t("landing.extras.latinDigits")}</p> : null}
         <label className="mb-1.5 mt-2 block ds-caption">Google Tag Manager</label>
         <input value={x.tracking.gtm} onChange={(e) => patch("tracking", { gtm: e.target.value })} className={INPUT} placeholder="GTM-XXXXXX" />
-        {idBad(x.tracking.gtm, /^GTM-[A-Za-z0-9]{4,12}$/) ? <p className="mt-1 ds-caption text-amber-400">Формат GTM-XXXXXX</p> : null}
+        {idBad(x.tracking.gtm, /^GTM-[A-Za-z0-9]{4,12}$/) ? <p className="mt-1 ds-caption text-amber-400">{t("landing.extras.gtmFormat")}</p> : null}
         <label className="mt-3 flex items-start gap-2 text-sm">
           <input
             type="checkbox"
@@ -299,15 +301,15 @@ export function LandingExtrasPanel({
             className="mt-0.5 h-4 w-4 accent-[var(--accent-green)]"
           />
           <span>
-            Передавать параметры ссылки в кнопку
-            <span className="block ds-caption">subid, click_id, utm… из адреса лендинга докидываются в ссылку оффера — для Keitaro, Binom и т. п.</span>
+            {t("landing.extras.passParams")}
+            <span className="block ds-caption">{t("landing.extras.passParamsHint")}</span>
           </span>
         </label>
-        <p className="mt-2 ds-caption">На клик кнопки шлём события: Meta — Lead, TikTok — ClickButton, GTM — cta_click.</p>
+        <p className="mt-2 ds-caption">{t("landing.extras.events")}</p>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Блоки под механикой" hint="Тексты блоков: бонусы, джекпот, промокод, турнир, VIP, FAQ…" defaultOpen={false}>
-        <label className="mb-1.5 block ds-caption">Стиль блоков</label>
+      <CollapsibleSection title={t("landing.extras.blocksSection")} hint={t("landing.extras.blocksSectionHint")} defaultOpen={false}>
+        <label className="mb-1.5 block ds-caption">{t("landing.extras.blocksStyle")}</label>
         <div className="mb-3 grid grid-cols-2 gap-2">
           {STYLE_OPTIONS.map((o) => (
             <button
@@ -315,14 +317,14 @@ export function LandingExtrasPanel({
               type="button"
               onClick={() => patch("look", { style: o.id })}
               aria-pressed={x.look.style === o.id}
-              title={o.hint}
+              title={t(`landing.extras.style.${o.id}Hint`)}
               className={`rounded-lg border px-2 py-2 text-sm transition ${x.look.style === o.id ? CHIP_ON : CHIP_OFF}`}
             >
-              {o.label}
+              {t(`landing.extras.style.${o.id}`)}
             </button>
           ))}
         </div>
-        <Block label="Таймер сгорания бонуса" on={x.timer.on} onToggle={(on) => patch("timer", { on })}>
+        <Block label={t("landing.extras.timer")} on={x.timer.on} onToggle={(on) => patch("timer", { on })}>
           <div className="grid grid-cols-[1fr_88px] gap-2">
             <input value={x.timer.text} maxLength={60} onChange={(e) => patch("timer", { text: e.target.value })} className={INPUT} />
             <input
@@ -332,12 +334,12 @@ export function LandingExtrasPanel({
               value={x.timer.minutes}
               onChange={(e) => patch("timer", { minutes: Math.max(1, Math.min(180, Number(e.target.value) || 15)) })}
               className={INPUT}
-              aria-label="Минут"
+              aria-label={t("landing.extras.minutes")}
             />
           </div>
         </Block>
 
-        <Block label="Бонусы — карточки" on={x.bonuses.on} onToggle={(on) => patch("bonuses", { on })}>
+        <Block label={t("landing.extras.bonusCards")} on={x.bonuses.on} onToggle={(on) => patch("bonuses", { on })}>
           <input value={x.bonuses.title} maxLength={60} onChange={(e) => patch("bonuses", { title: e.target.value })} className={INPUT} />
           <div className="mt-2 flex flex-col gap-2">
             {x.bonuses.items.map((b, i) => (
@@ -367,7 +369,7 @@ export function LandingExtrasPanel({
                 <div className="flex flex-col gap-1">
                   <UploadButton onFile={(f) => void uploadBonus(i, f)} />
                   {b.image ? (
-                    <button type="button" onClick={() => setBonusImage(i, undefined)} aria-label="Убрать картинку" className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-white/5">
+                    <button type="button" onClick={() => setBonusImage(i, undefined)} aria-label={t("landing.extras.removeImage")} className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-white/5">
                       <Trash2 className="h-4 w-4" />
                     </button>
                   ) : null}
@@ -377,7 +379,7 @@ export function LandingExtrasPanel({
           </div>
           <div className="mt-2">
             <p className="mb-1.5 flex items-center gap-1.5 ds-caption">
-              <Sparkles className="h-3.5 w-3.5 text-accent-green" /> Иллюстрации карточек от ИИ — все одной генерацией
+              <Sparkles className="h-3.5 w-3.5 text-accent-green" /> {t("landing.extras.aiBonus")}
             </p>
             <AssetRunPanel
               steps={assetRun.steps}
@@ -387,7 +389,7 @@ export function LandingExtrasPanel({
               onStart={() => {
                 if (isGuest) return openGate();
                 const s = steps();
-                if (!s.length) return toast.error("Заполните заголовки карточек");
+                if (!s.length) return toast.error(t("landing.extras.fillCardTitles"));
                 void assetRun.start(s);
               }}
               onCancel={assetRun.cancel}
@@ -396,7 +398,7 @@ export function LandingExtrasPanel({
         </Block>
 
         <Block
-          label={kind === "sport" ? "Топ-матчи — 3D-карусель" : "Популярные игры — 3D-карусель"}
+          label={t(kind === "sport" ? "landing.extras.topMatches3d" : "landing.extras.games3d")}
           on={x.games.on}
           onToggle={(on) => patch("games", { on })}
         >
@@ -415,24 +417,24 @@ export function LandingExtrasPanel({
                 <input
                   value={g.title}
                   maxLength={32}
-                  aria-label={`Название ${i + 1}`}
+                  aria-label={t("landing.extras.nameN", { n: i + 1 })}
                   onChange={(e) => patch("games", { items: x.games.items.map((it, j) => (j === i ? { ...it, title: e.target.value } : it)) })}
                   className={`${INPUT} h-9 flex-[3]`}
                 />
                 <input
                   value={g.sub}
                   maxLength={24}
-                  aria-label={`Подпись ${i + 1}`}
+                  aria-label={t("landing.extras.captionN", { n: i + 1 })}
                   onChange={(e) => patch("games", { items: x.games.items.map((it, j) => (j === i ? { ...it, sub: e.target.value } : it)) })}
                   className={`${INPUT} h-9 flex-[2]`}
                 />
               </div>
             ))}
           </div>
-          <p className="mt-1.5 ds-caption">Клик по обложке ведёт на оффер. Пустое название — обложки нет.</p>
+          <p className="mt-1.5 ds-caption">{t("landing.extras.coverHint")}</p>
           <div className="mt-2">
             <p className="mb-1.5 flex items-center gap-1.5 ds-caption">
-              <Sparkles className="h-3.5 w-3.5 text-accent-green" /> {kind === "sport" ? "Иконки от ИИ — все 8 одной генерацией" : "Обложки от ИИ — все 8 одной генерацией"}
+              <Sparkles className="h-3.5 w-3.5 text-accent-green" /> {t(kind === "sport" ? "landing.extras.aiMatchIcons" : "landing.extras.aiCovers")}
             </p>
             <AssetRunPanel
               steps={gamesRun.steps}
@@ -441,7 +443,7 @@ export function LandingExtrasPanel({
               credits={SLOT_SYMBOLS_PRICE_CREDITS}
               onStart={() => {
                 if (isGuest) return openGate();
-                if (!x.games.items.some((g) => g.title.trim())) return toast.error("Заполните названия");
+                if (!x.games.items.some((g) => g.title.trim())) return toast.error(t("landing.extras.fillNames"));
                 void gamesRun.start([gamesStep()]);
               }}
               onCancel={gamesRun.cancel}
@@ -452,23 +454,23 @@ export function LandingExtrasPanel({
                 onClick={() => patch("games", { items: x.games.items.map(({ title, sub }) => ({ title, sub })) })}
                 className="mt-2 text-xs text-muted-foreground underline-offset-2 hover:underline"
               >
-                Убрать картинки — вернуть встроенные
+                {t("landing.extras.restoreImages")}
               </button>
             ) : null}
           </div>
         </Block>
 
-        <Block label="Доверие — цифры, лицензия, платёжки" on={x.trust.on} onToggle={(on) => patch("trust", { on })}>
+        <Block label={t("landing.extras.trust")} on={x.trust.on} onToggle={(on) => patch("trust", { on })}>
           <div className="grid grid-cols-3 gap-2">
-            <input value={x.trust.rating} maxLength={8} onChange={(e) => patch("trust", { rating: e.target.value })} className={INPUT} aria-label="Рейтинг" />
-            <input value={x.trust.players} maxLength={16} onChange={(e) => patch("trust", { players: e.target.value })} className={INPUT} aria-label="Игроков" />
-            <input value={x.trust.payout} maxLength={20} onChange={(e) => patch("trust", { payout: e.target.value })} className={INPUT} aria-label="Вывод" />
+            <input value={x.trust.rating} maxLength={8} onChange={(e) => patch("trust", { rating: e.target.value })} className={INPUT} aria-label={t("landing.extras.rating")} />
+            <input value={x.trust.players} maxLength={16} onChange={(e) => patch("trust", { players: e.target.value })} className={INPUT} aria-label={t("landing.extras.players")} />
+            <input value={x.trust.payout} maxLength={20} onChange={(e) => patch("trust", { payout: e.target.value })} className={INPUT} aria-label={t("landing.extras.payout")} />
           </div>
-          <input value={x.trust.license} maxLength={60} onChange={(e) => patch("trust", { license: e.target.value })} className={`${INPUT} mt-2`} placeholder="Лицензия" />
-          <input value={x.trust.payments} maxLength={160} onChange={(e) => patch("trust", { payments: e.target.value })} className={`${INPUT} mt-2`} placeholder="Платёжки через запятую" />
+          <input value={x.trust.license} maxLength={60} onChange={(e) => patch("trust", { license: e.target.value })} className={`${INPUT} mt-2`} placeholder={t("landing.extras.license")} />
+          <input value={x.trust.payments} maxLength={160} onChange={(e) => patch("trust", { payments: e.target.value })} className={`${INPUT} mt-2`} placeholder={t("landing.extras.payments")} />
         </Block>
 
-        <Block label="Как забрать бонус — 3 шага" on={x.steps.on} onToggle={(on) => patch("steps", { on })}>
+        <Block label={t("landing.extras.steps")} on={x.steps.on} onToggle={(on) => patch("steps", { on })}>
           <input value={x.steps.title} maxLength={60} onChange={(e) => patch("steps", { title: e.target.value })} className={INPUT} />
           {x.steps.items.map((t, i) => (
             <input
@@ -481,23 +483,23 @@ export function LandingExtrasPanel({
           ))}
         </Block>
 
-        <Block label="Лента выигрышей" on={x.winners.on} onToggle={(on) => patch("winners", { on })}>
-          <label className="mb-1 block ds-caption">Валюта в ленте</label>
+        <Block label={t("landing.extras.winners")} on={x.winners.on} onToggle={(on) => patch("winners", { on })}>
+          <label className="mb-1 block ds-caption">{t("landing.extras.feedCurrency")}</label>
           <input value={x.winners.currency} maxLength={6} onChange={(e) => patch("winners", { currency: e.target.value })} className={`${INPUT} w-28`} />
         </Block>
 
-        <Block label="Отзывы игроков" on={x.reviews.on} onToggle={(on) => patch("reviews", { on })}>
+        <Block label={t("landing.extras.reviews")} on={x.reviews.on} onToggle={(on) => patch("reviews", { on })}>
           <input value={x.reviews.title} maxLength={60} onChange={(e) => patch("reviews", { title: e.target.value })} className={INPUT} />
           {x.reviews.items.map((r, i) => (
             <div key={i} className="mt-2 grid grid-cols-2 gap-2">
-              <input value={r.name} maxLength={24} onChange={(e) => patch("reviews", { items: x.reviews.items.map((it, j) => (j === i ? { ...it, name: e.target.value } : it)) })} className={INPUT} aria-label="Имя" />
-              <input value={r.city} maxLength={24} onChange={(e) => patch("reviews", { items: x.reviews.items.map((it, j) => (j === i ? { ...it, city: e.target.value } : it)) })} className={INPUT} aria-label="Город" />
+              <input value={r.name} maxLength={24} onChange={(e) => patch("reviews", { items: x.reviews.items.map((it, j) => (j === i ? { ...it, name: e.target.value } : it)) })} className={INPUT} aria-label={t("landing.extras.name")} />
+              <input value={r.city} maxLength={24} onChange={(e) => patch("reviews", { items: x.reviews.items.map((it, j) => (j === i ? { ...it, city: e.target.value } : it)) })} className={INPUT} aria-label={t("landing.extras.city")} />
               <textarea rows={2} maxLength={160} value={r.text} onChange={(e) => patch("reviews", { items: x.reviews.items.map((it, j) => (j === i ? { ...it, text: e.target.value } : it)) })} className={`${AREA} col-span-2`} />
             </div>
           ))}
         </Block>
 
-        <Block label="Частые вопросы" on={x.faq.on} onToggle={(on) => patch("faq", { on })}>
+        <Block label={t("landing.extras.faq")} on={x.faq.on} onToggle={(on) => patch("faq", { on })}>
           <input value={x.faq.title} maxLength={60} onChange={(e) => patch("faq", { title: e.target.value })} className={INPUT} />
           {x.faq.items.map((f, i) => (
             <div key={i} className="mt-2 flex flex-col gap-1.5">
@@ -507,34 +509,34 @@ export function LandingExtrasPanel({
           ))}
         </Block>
 
-        <Block label={kind === "sport" ? "Призовой фонд — растущий счётчик" : "Джекпот — растущий счётчик"} on={x.jackpot.on} onToggle={(on) => patch("jackpot", { on })}>
+        <Block label={t(kind === "sport" ? "landing.extras.prizeCounter" : "landing.extras.jackpotCounter")} on={x.jackpot.on} onToggle={(on) => patch("jackpot", { on })}>
           <input value={x.jackpot.title} maxLength={60} onChange={(e) => patch("jackpot", { title: e.target.value })} className={INPUT} />
           <div className="mt-2 grid grid-cols-[1fr_88px] gap-2">
-            <input type="number" min={0} value={x.jackpot.amount} onChange={(e) => patch("jackpot", { amount: Math.max(0, Number(e.target.value) || 0) })} className={INPUT} aria-label="Сумма" />
-            <input value={x.jackpot.currency} maxLength={6} onChange={(e) => patch("jackpot", { currency: e.target.value })} className={INPUT} aria-label="Валюта" />
+            <input type="number" min={0} value={x.jackpot.amount} onChange={(e) => patch("jackpot", { amount: Math.max(0, Number(e.target.value) || 0) })} className={INPUT} aria-label={t("landing.extras.amount")} />
+            <input value={x.jackpot.currency} maxLength={6} onChange={(e) => patch("jackpot", { currency: e.target.value })} className={INPUT} aria-label={t("landing.extras.currency")} />
           </div>
         </Block>
 
         {kind === "sport" ? (
-          <Block label="Экспресс дня" on={x.express.on} onToggle={(on) => patch("express", { on })}>
+          <Block label={t("landing.extras.express")} on={x.express.on} onToggle={(on) => patch("express", { on })}>
             <input value={x.express.title} maxLength={60} onChange={(e) => patch("express", { title: e.target.value })} className={INPUT} />
             {x.express.items.map((r, i) => (
               <div key={i} className="mt-2 grid grid-cols-[1fr_1fr_64px] gap-2">
-                <input value={r.match} maxLength={48} onChange={(e) => patch("express", { items: x.express.items.map((it, j) => (j === i ? { ...it, match: e.target.value } : it)) })} className={INPUT} aria-label="Матч" />
-                <input value={r.pick} maxLength={32} onChange={(e) => patch("express", { items: x.express.items.map((it, j) => (j === i ? { ...it, pick: e.target.value } : it)) })} className={INPUT} aria-label="Исход" />
-                <input value={r.odd} maxLength={6} onChange={(e) => patch("express", { items: x.express.items.map((it, j) => (j === i ? { ...it, odd: e.target.value } : it)) })} className={INPUT} aria-label="Коэффициент" />
+                <input value={r.match} maxLength={48} onChange={(e) => patch("express", { items: x.express.items.map((it, j) => (j === i ? { ...it, match: e.target.value } : it)) })} className={INPUT} aria-label={t("landing.extras.match")} />
+                <input value={r.pick} maxLength={32} onChange={(e) => patch("express", { items: x.express.items.map((it, j) => (j === i ? { ...it, pick: e.target.value } : it)) })} className={INPUT} aria-label={t("landing.extras.pick")} />
+                <input value={r.odd} maxLength={6} onChange={(e) => patch("express", { items: x.express.items.map((it, j) => (j === i ? { ...it, odd: e.target.value } : it)) })} className={INPUT} aria-label={t("landing.extras.odd")} />
               </div>
             ))}
           </Block>
         ) : null}
 
-        <Block label="Промокод с кнопкой «Скопировать»" on={x.promo.on} onToggle={(on) => patch("promo", { on })}>
+        <Block label={t("landing.extras.promo")} on={x.promo.on} onToggle={(on) => patch("promo", { on })}>
           <input value={x.promo.title} maxLength={60} onChange={(e) => patch("promo", { title: e.target.value })} className={INPUT} />
-          <input value={x.promo.code} maxLength={24} onChange={(e) => patch("promo", { code: e.target.value.toUpperCase() })} className={`${INPUT} mt-2 font-mono`} aria-label="Промокод" />
+          <input value={x.promo.code} maxLength={24} onChange={(e) => patch("promo", { code: e.target.value.toUpperCase() })} className={`${INPUT} mt-2 font-mono`} aria-label={t("landing.extras.promoCode")} />
           <textarea rows={2} maxLength={140} value={x.promo.text} onChange={(e) => patch("promo", { text: e.target.value })} className={`${AREA} mt-2`} />
         </Block>
 
-        <Block label="Преимущества — 4 карточки" on={x.features.on} onToggle={(on) => patch("features", { on })}>
+        <Block label={t("landing.extras.features")} on={x.features.on} onToggle={(on) => patch("features", { on })}>
           <input value={x.features.title} maxLength={60} onChange={(e) => patch("features", { title: e.target.value })} className={INPUT} />
           {x.features.items.map((f, i) => (
             <div key={i} className="mt-2 grid grid-cols-2 gap-2">
@@ -544,13 +546,13 @@ export function LandingExtrasPanel({
           ))}
         </Block>
 
-        <Block label="Турнир — призовой фонд и таблица лидеров" on={x.tournament.on} onToggle={(on) => patch("tournament", { on })}>
+        <Block label={t("landing.extras.tournament")} on={x.tournament.on} onToggle={(on) => patch("tournament", { on })}>
           <input value={x.tournament.title} maxLength={60} onChange={(e) => patch("tournament", { title: e.target.value })} className={INPUT} />
-          <input value={x.tournament.prize} maxLength={24} onChange={(e) => patch("tournament", { prize: e.target.value })} className={`${INPUT} mt-2`} aria-label="Призовой фонд" />
+          <input value={x.tournament.prize} maxLength={24} onChange={(e) => patch("tournament", { prize: e.target.value })} className={`${INPUT} mt-2`} aria-label={t("landing.extras.prizePool")} />
           <textarea rows={2} maxLength={140} value={x.tournament.text} onChange={(e) => patch("tournament", { text: e.target.value })} className={`${AREA} mt-2`} />
         </Block>
 
-        <Block label="VIP-уровни" on={x.vip.on} onToggle={(on) => patch("vip", { on })}>
+        <Block label={t("landing.extras.vip")} on={x.vip.on} onToggle={(on) => patch("vip", { on })}>
           <input value={x.vip.title} maxLength={60} onChange={(e) => patch("vip", { title: e.target.value })} className={INPUT} />
           {x.vip.items.map((v, i) => (
             <div key={i} className="mt-2 grid grid-cols-[110px_1fr] gap-2">
@@ -560,16 +562,16 @@ export function LandingExtrasPanel({
           ))}
         </Block>
 
-        <Block label="Мобильное приложение — App Store и Google Play" on={x.app.on} onToggle={(on) => patch("app", { on })}>
+        <Block label={t("landing.extras.app")} on={x.app.on} onToggle={(on) => patch("app", { on })}>
           <input value={x.app.title} maxLength={60} onChange={(e) => patch("app", { title: e.target.value })} className={INPUT} />
           <textarea rows={2} maxLength={140} value={x.app.text} onChange={(e) => patch("app", { text: e.target.value })} className={`${AREA} mt-2`} />
-          <p className="mt-1.5 ds-caption">Значки ведут по ссылке кнопки оффера.</p>
+          <p className="mt-1.5 ds-caption">{t("landing.extras.appHint")}</p>
         </Block>
 
-        <Block label="Финальный призыв перед подвалом" on={x.final.on} onToggle={(on) => patch("final", { on })}>
+        <Block label={t("landing.extras.final")} on={x.final.on} onToggle={(on) => patch("final", { on })}>
           <input value={x.final.title} maxLength={60} onChange={(e) => patch("final", { title: e.target.value })} className={INPUT} />
           <textarea rows={2} maxLength={140} value={x.final.text} onChange={(e) => patch("final", { text: e.target.value })} className={`${AREA} mt-2`} />
-          <input value={x.final.button} maxLength={28} onChange={(e) => patch("final", { button: e.target.value })} className={`${INPUT} mt-2`} aria-label="Кнопка" />
+          <input value={x.final.button} maxLength={28} onChange={(e) => patch("final", { button: e.target.value })} className={`${INPUT} mt-2`} aria-label={t("landing.extras.button")} />
         </Block>
       </CollapsibleSection>
     </>
@@ -589,10 +591,11 @@ function Block({ label, on, onToggle, children }: { label: string; on: boolean; 
 }
 
 function UploadButton({ onFile }: { onFile: (f: File | undefined) => void }) {
+  const t = useT();
   const ref = useRef<HTMLInputElement>(null);
   return (
     <>
-      <button type="button" onClick={() => ref.current?.click()} aria-label="Загрузить картинку" className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-white/5">
+      <button type="button" onClick={() => ref.current?.click()} aria-label={t("landing.extras.uploadImage")} className="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-white/5">
         <Upload className="h-4 w-4" />
       </button>
       <input
@@ -611,6 +614,7 @@ function UploadButton({ onFile }: { onFile: (f: File | undefined) => void }) {
 
 /** Живое превью блоков под первым экраном (полная страница — «На весь экран»). */
 export function LandingExtrasPreview({ extras, accent, dark, kind }: { extras: LandingExtras; accent: string; dark: boolean; kind: LandingKind }) {
+  const t = useT();
   const [html, setHtml] = useState("");
   useEffect(() => {
     const id = window.setTimeout(() => setHtml(buildExtrasPreviewHtml(extras, accent, dark, kind)), 300);
@@ -618,10 +622,10 @@ export function LandingExtrasPreview({ extras, accent, dark, kind }: { extras: L
   }, [extras, accent, dark, kind]);
   return (
     <div className="mt-4">
-      <p className="mb-2 ds-caption">Под первым экраном — блоки и подвал. Вся страница целиком — в «На весь экран».</p>
+      <p className="mb-2 ds-caption">{t("landing.extras.previewHint")}</p>
       <iframe
         srcDoc={html}
-        title="Блоки под механикой"
+        title={t("landing.extras.blocksSection")}
         sandbox="allow-scripts"
         className="block h-[460px] w-full rounded-2xl border border-border bg-black"
       />

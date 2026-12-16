@@ -7,6 +7,7 @@
 // `onCancel` (optional) always renders the same "Отменить" button; `footer` an
 // optional muted note under it.
 import { Check, Loader2 } from "lucide-react";
+import { useT } from "@/lib/i18n";
 
 export type ProgressStage = { id: string; label: string };
 
@@ -29,6 +30,7 @@ export function GenerationProgress({
   onCancel?: () => void;
   footer?: string;
 }) {
+  const t = useT();
   const hasBar = typeof progress === "number";
   const pct = hasBar ? Math.round((progress as number) * 100) : 0;
   return (
@@ -50,7 +52,7 @@ export function GenerationProgress({
             <div className="mt-1.5 flex items-center justify-between ds-caption">
               <span className="tabular-nums text-foreground">{pct}%</span>
               {typeof etaSec === "number" ? (
-                <span className="tabular-nums">≈ {etaSec} сек осталось</span>
+                <span className="tabular-nums">{t("pages.common.progress.eta", { n: etaSec })}</span>
               ) : null}
             </div>
           </>
@@ -100,7 +102,7 @@ export function GenerationProgress({
             onClick={onCancel}
             className="mx-auto mt-5 block rounded-lg border border-border px-4 py-2 text-sm text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
           >
-            Отменить
+            {t("pages.common.cancel")}
           </button>
         ) : null}
         {footer ? <p className="mt-2 text-center ds-caption">{footer}</p> : null}

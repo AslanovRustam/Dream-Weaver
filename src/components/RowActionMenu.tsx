@@ -17,6 +17,7 @@ import {
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { useState } from "react";
+import { useT } from "@/lib/i18n";
 
 export type RowAction = {
   label: string;
@@ -32,12 +33,14 @@ const TRIGGER_CLS =
 export function RowActionMenu({
   items,
   title,
-  ariaLabel = "Действия",
+  ariaLabel,
 }: {
   items: RowAction[];
   title?: string;
   ariaLabel?: string;
 }) {
+  const t = useT();
+  ariaLabel = ariaLabel ?? t("pages.common.actions");
   const isMobile = useIsMobile();
   const [sheetOpen, setSheetOpen] = useState(false);
 

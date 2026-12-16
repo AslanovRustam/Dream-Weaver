@@ -84,6 +84,7 @@ import { useConfirm } from "@/components/ui/confirm";
 import { useAuthGate } from "@/components/AuthGate";
 import { useEditorHistory, type Snapshot } from "@/lib/editor-history";
 import { GifDialog } from "@/components/resize/GifDialog";
+import { translate, useT } from "@/lib/i18n";
 
 const RATIOS_GPT = ["1:1", "3:2", "2:3", "16:9", "9:16", "4:3", "3:4", "4:5", "5:4"];
 const RATIOS_NANO = [
@@ -131,7 +132,7 @@ const MODEL_IDS: Record<ModelKey, string> = {
 };
 
 const LANGUAGES: { value: string; label: string }[] = [
-  { value: "auto", label: "Авто (по бренду)" },
+  { value: "auto", label: "" }, // подпись — t("banner.app.langAuto") при рендере
   { value: "ru", label: "Русский" },
   { value: "uk", label: "Українська" },
   { value: "en", label: "English" },
@@ -341,7 +342,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
             // текст в другую часть кадра и оставляет пустым место, где он был. Оценка шумная —
             // уступаем только явному перевесу (≥ 2 балла).
             if (pick !== 0 && layers.opts.slots && r.scores[0] !== undefined && r.scores[pick] - r.scores[0] < 2) pick = 0;
-            note = `оценка композиции ${r.scores[pick]}/10`;
+            note = translate("banner.app.layoutScore", { n: r.scores[pick] });
           } catch {
             /* оценка недоступна — берём раскладку по местам оригинала */
           }
@@ -354,7 +355,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
           setLayeredView({
             forUrl: layeredMaster,
             status: "error",
-            error: e instanceof Error ? e.message : "Не удалось собрать по слоям",
+            error: e instanceof Error ? e.message : translate("banner.app.layersFail"),
           });
       }
     })();
@@ -463,6 +464,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
   }, [imageUrl, loadedCardId, prompt]);
 
   const confirm = useConfirm();
+  const t = useT();
 
   // Brand-kit prefill: a project created inside a workspace inherits that
   // client's brand kit (brand name + language) as defaults. Fills BLANKS only —
@@ -723,7 +725,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       .then(({ card }) => {
         if (!card.master?.image_url) {
           setStatus("error");
-          setErrorMsg("У карточки нет мастер-изображения");
+          setErrorMsg(translate("banner.app.noMaster"));
           return;
         }
         const snap = card.form_snapshot || {};
@@ -889,7 +891,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       })
       .catch((e) => {
         setStatus("error");
-        setErrorMsg(e instanceof ApiError ? e.message : "Не удалось загрузить карточку из истории");
+        setErrorMsg(e instanceof ApiError ? e.message : translate("banner.app.loadCardFail"));
       });
     // Empty deps: runs once on mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -944,8 +946,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
         // never actually saw it.
         toast.error(
           e instanceof ApiError
-            ? `Не удалось привязать ресайзы к новому шаблону: ${e.message}`
-            : "Не удалось привязать ресайзы к новому шаблону. Попробуйте сменить шаблон ещё раз.",
+            ? translate("banner.app.rebindFail", { msg: e.message })
+            : translate("banner.app.rebindFailRetry"),
         );
       });
   }, [preset, loadedCardId, loadedFromPreset]);
@@ -953,15 +955,15 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     if (!file) return;
     const isSvg = file.type === "image/svg+xml" || /\.svg$/i.test(file.name);
     if (!isSvg && !file.type.startsWith("image/")) {
-      alert("Нужен файл изображения — PNG, JPG или SVG.");
+      alert(translate("banner.app.needImage"));
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
-      alert("Файл слишком большой (макс 8 МБ).");
+      alert(translate("banner.app.fileTooBig"));
       return;
     }
     const reader = new FileReader();
-    reader.onerror = () => alert("Не удалось прочитать файл. Попробуйте другой.");
+    reader.onerror = () => alert(translate("banner.app.readFail"));
     reader.onload = () => {
       const r = reader.result;
       if (typeof r !== "string") return;
@@ -985,7 +987,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
         ctx.drawImage(img, 0, 0, w, h);
         setter(canvas.toDataURL("image/jpeg", 0.85));
       };
-      img.onerror = () => alert("Не удалось обработать изображение. Попробуйте другой файл.");
+      img.onerror = () => alert(translate("banner.app.processFail"));
       img.src = r;
     };
     if (isSvg) {
@@ -1022,22 +1024,22 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
   const onLogoFile = (file: File | null) => {
     if (!file) return;
     if (!file.type.startsWith("image/") && !/\.svg$/i.test(file.name)) {
-      alert("Нужен файл изображения — PNG, JPG или SVG.");
+      alert(translate("banner.app.needImage"));
       return;
     }
     if (file.size > 8 * 1024 * 1024) {
-      alert("Файл слишком большой (макс 8 МБ).");
+      alert(translate("banner.app.fileTooBig"));
       return;
     }
     const reader = new FileReader();
-    reader.onerror = () => alert("Не удалось прочитать файл. Попробуйте другой.");
+    reader.onerror = () => alert(translate("banner.app.readFail"));
     reader.onload = () => {
       let src = String(reader.result);
       // Windows без записи о .svg отдаёт файл без типа — картинкой он так не откроется.
       if (/\.svg$/i.test(file.name)) src = src.replace(/^data:[^;,]*/, "data:image/svg+xml");
       prepareLogo(src)
         .then(setBrandLogo)
-        .catch(() => alert("Не удалось обработать изображение. Попробуйте другой файл."));
+        .catch(() => alert(translate("banner.app.processFail")));
     };
     reader.readAsDataURL(file);
   };
@@ -1164,7 +1166,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       });
       router.push("/landing/layers");
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Не удалось разобрать баннер на слои");
+      toast.error(e instanceof Error ? e.message : translate("banner.app.splitFail"));
     } finally {
       setLandingBusy(false);
     }
@@ -1231,13 +1233,11 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       !isSlotPreset && prompt.trim().length === 0;
     if (requiredEmpty) {
       toast.error(
-        `Заполните «${
-          isSlotPreset
-            ? "Название слота"
-            : isSportPreset
-              ? "Опишите матч / событие"
-              : "Описание"
-        }», чтобы сгенерировать`,
+        translate("banner.app.fillToGenerate", {
+          field: translate(
+            isSlotPreset ? "banner.app.fieldSlotName" : isSportPreset ? "banner.app.fieldMatch" : "banner.app.fieldDescription",
+          ),
+        }),
       );
       return null;
     }
@@ -1320,8 +1320,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       setStatus("idle");
       toast.error(
         affordable > 0
-          ? `Нужно ${estCredits} кредитов, на балансе ${balance}. Хватит на ${affordable} ${affordable === 1 ? "вариант" : "варианта"}.`
-          : `Нужно ${estCredits} кредитов, на балансе ${balance}.`,
+          ? translate("banner.app.notEnoughAfford", { need: estCredits, balance, n: affordable })
+          : translate("banner.app.notEnough", { need: estCredits, balance }),
       );
       return null;
     }
@@ -1385,7 +1385,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
   // ---- Простой режим: ТЗ → движок ТЗ → план → баннер → проверка → ресайзы ----
   // Режим у каждого инструмента свой; простой — по умолчанию (useToolMode).
   const autoTool = resizeMode === "layers" ? "bannerLayers" : "banner";
-  const autoToolLabel = resizeMode === "layers" ? "Баннеры" : "Баннер-генератор";
+  const autoToolLabel = translate(resizeMode === "layers" ? "banner.app.toolLayers" : "banner.app.toolBanner");
   const [toolMode, setToolMode, showToolMode] = useToolMode(autoTool);
   const simpleMode = toolMode === "simple";
   const masterCredits = estimateBannerCredits({ model: "gpt", quality });
@@ -1455,7 +1455,14 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     const per = two ? masterCredits * 2 : masterCredits;
     return {
       cost: n * (per + sizes * RESIZE_CREDITS_PER_FORMAT),
-      note: `${n > 1 ? `${n} баннера × ` : "Баннер "}${two ? `2 варианта × ${masterCredits}` : masterCredits} кр.${sizes ? ` + ${sizes} ресайз${sizes === 1 ? "" : sizes < 5 ? "а" : "ов"} × ${RESIZE_CREDITS_PER_FORMAT} кр.${n > 1 ? " у каждого" : ""}` : ""}. Если баннер не пройдёт проверку по ТЗ — одна перегенерация (${masterCredits} кр.).`,
+      note: translate("banner.auto.costNote", {
+        banners: n > 1 ? translate("banner.auto.costBanners", { n }) : translate("banner.auto.costBanner"),
+        per: two ? translate("banner.auto.costTwo", { c: masterCredits }) : masterCredits,
+        resizes: sizes
+          ? translate(n > 1 ? "banner.auto.costResizesEach" : "banner.auto.costResizes", { n: sizes, c: RESIZE_CREDITS_PER_FORMAT })
+          : "",
+        retry: masterCredits,
+      }),
     };
   };
 
@@ -1487,8 +1494,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       variant: which,
       ...(fresh ? { retried: false, candidates: [], chosen: undefined } : {}),
     });
-    logAuto(`${autoRef.current?.twoVariants ? `Вариант ${which === "A" ? "А" : "Б"}: ` : ""}шаблон «${tpl.name}»${(useAlt ? b.altWhy : b.presetWhy) ? ` — ${useAlt ? b.altWhy : b.presetWhy}` : ""}`);
-    logAuto("Пишу описание баннера");
+    logAuto(`${autoRef.current?.twoVariants ? `${translate(which === "A" ? "banner.auto.variantA" : "banner.auto.variantB")}: ` : ""}${translate("banner.auto.template", { name: tpl.name })}${(useAlt ? b.altWhy : b.presetWhy) ? ` — ${useAlt ? b.altWhy : b.presetWhy}` : ""}`);
+    logAuto(translate("banner.auto.writingBrief"));
     const brief = await apiJson<{ prompt: string; bannerText: string; buttonText: string; ideas: string[] }>("/api/tz/banner-brief", {
       method: "POST",
       body: JSON.stringify({ job, banner: b, template: { name: tpl.name, description: tpl.description, prompt: tpl.template } }),
@@ -1557,7 +1564,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     try {
       await afterUnderstood(prepared ?? (await understandForAuto(input)), false);
     } catch (e) {
-      patchAuto({ phase: "error", error: e instanceof Error ? e.message : "Не удалось разобрать ТЗ" });
+      patchAuto({ phase: "error", error: e instanceof Error ? e.message : translate("banner.auto.tzFail") });
     }
   };
 
@@ -1572,7 +1579,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
         await afterUnderstood(await understandForAuto(input), true);
       } else await planAutoBanner(a.job, 0, a.images ?? []);
     } catch (e) {
-      patchAuto({ phase: "error", error: e instanceof Error ? e.message : "Не удалось подготовить баннер" });
+      patchAuto({ phase: "error", error: e instanceof Error ? e.message : translate("banner.auto.prepareFail") });
     }
   };
 
@@ -1582,7 +1589,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     try {
       await planAutoBanner(a.job, index, a.images ?? []);
     } catch (e) {
-      patchAuto({ phase: "error", error: e instanceof Error ? e.message : "Не удалось подготовить баннер" });
+      patchAuto({ phase: "error", error: e instanceof Error ? e.message : translate("banner.auto.prepareFail") });
     }
   };
 
@@ -1593,7 +1600,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     if (a.twoVariants && a.chosen && a.chosen !== a.variant && a.job) {
       patchAuto({ phase, accepted: false });
       void planAutoBanner(a.job, a.bannerIndex, a.images ?? [], a.chosen, addition).catch((e) =>
-        patchAuto({ phase: "error", error: e instanceof Error ? e.message : "Не удалось перегенерировать" }),
+        patchAuto({ phase: "error", error: e instanceof Error ? e.message : translate("banner.auto.regenFail") }),
       );
       return;
     }
@@ -1621,7 +1628,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       const sizes = sizesFor(a.job);
       if (sizes.length) {
         patchAuto({ phase: "resizing" });
-        logAuto(`Ресайзы: ${sizes.map((s) => `${s.w}×${s.h}`).join(", ")}`);
+        logAuto(`${translate("banner.auto.resizes")}: ${sizes.map((s) => `${s.w}×${s.h}`).join(", ")}`);
         resetResizeChecks();
         setAutoBatch(sizes);
         return;
@@ -1660,7 +1667,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
   const checkResizes = async () => {
     const tiles = genRef.current.tiles.filter((t) => t.status === "done" && t.dataUrl);
     if (!autoRef.current?.job || !tiles.length) return;
-    logAuto(`Сверяю ресайзы с ТЗ: ${tiles.length}`);
+    logAuto(translate("banner.auto.checkingResizes", { n: tiles.length }));
     const bad: { t: BatchTile; issues: string[] }[] = [];
     const queue = [...tiles];
     await Promise.all(
@@ -1672,13 +1679,13 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       }),
     );
     if (!bad.length) {
-      logAuto("Ресайзы по ТЗ");
+      logAuto(translate("banner.auto.resizesOk"));
       return;
     }
     for (const { t, issues } of bad) logAuto(`${t.size.w}×${t.size.h}: ${issues.join("; ")}`);
     const fixable = bad.filter(({ t }) => resizeMode !== "layers" && !isLayered(t.size));
     for (const { t } of fixable) {
-      logAuto(`Переделываю ${t.size.w}×${t.size.h}`);
+      logAuto(translate("banner.auto.redoing", { size: `${t.size.w}×${t.size.h}` }));
       await genRef.current.regenerateTile(t.id);
     }
   };
@@ -1703,15 +1710,15 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     patchAuto({ results: [...a.results.filter((r) => r.index !== a.bannerIndex), { index: a.bannerIndex, image: img }] });
     const reqs = job.requirements.filter((r) => r.kind !== "format" && (!b.requirementIds.length || b.requirementIds.includes(r.id)));
     patchAuto({ phase: "checking", log: [] });
-    logAuto(`Сверяю с ТЗ: ${reqs.length} требований`);
+    logAuto(translate("banner.auto.checking", { n: reqs.length }));
     let check: TzCheck | null = null;
     try {
       check = await checkByTz(img, reqs, job);
       patchAuto({ check });
       const bad = check.results.filter((r) => !r.ok).length + (check.faceCovered ? 1 : 0) + extraOf(check).length;
-      logAuto(bad ? `Не прошло: ${bad}` : "Всё по ТЗ");
+      logAuto(bad ? translate("banner.auto.failedN", { n: bad }) : translate("banner.auto.allOk"));
     } catch {
-      logAuto("Проверка недоступна — баннер отдаю без неё");
+      logAuto(translate("banner.auto.checkUnavailable"));
     }
     const cur = autoRef.current!;
     if (cur.twoVariants && b.altPresetId && cur.variant && !cur.chosen) {
@@ -1729,7 +1736,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       const candidates = [...(cur.candidates ?? []).filter((c) => c.key !== cand.key), cand];
       patchAuto({ candidates });
       if (cur.variant === "A") {
-        logAuto("Вариант А готов — делаю вариант Б на другом шаблоне");
+        logAuto(translate("banner.auto.aReady"));
         await planAutoBanner(job, cur.bannerIndex, cur.images ?? [], "B");
         return;
       }
@@ -1742,7 +1749,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
         templateName: best.template,
         results: [...(autoRef.current?.results ?? []).filter((r) => r.index !== cur.bannerIndex), { index: cur.bannerIndex, image: best.image }],
       });
-      logAuto(`Выбран вариант ${best.key === "A" ? "А" : "Б"} («${best.template}») — лучше по ТЗ`);
+      logAuto(translate("banner.auto.chosen", { v: translate(best.key === "A" ? "banner.auto.letterA" : "banner.auto.letterB"), name: best.template }));
       // Лучший всё равно не по ТЗ — решает человек (автоисправление варианта А пересобрало бы шаблон).
       if (best.check && fixesFor(best.check, reqs).length) {
         patchAuto({ phase: "decide", retried: true });
@@ -1770,14 +1777,14 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     if (!autoGen || prompt !== autoGen || status === "loading" || gen.isBusy) return;
     setAutoGen(null);
     void (async () => {
-      logAuto("Рисую баннер — обычно 30–60 секунд");
+      logAuto(translate("banner.auto.drawing"));
       // После перезагрузки страницы бренд ТЗ ещё не собран.
       const cur = autoRef.current;
       if (cur?.job && !tzBrandRef.current) await setTzBrand(cur.job, cur.images ?? []);
       const img = await onGenerate();
       if (!autoRef.current?.job) return;
       if (!img) {
-        patchAuto({ phase: "error", error: "Генерация не удалась — попробуйте ещё раз" });
+        patchAuto({ phase: "error", error: translate("banner.auto.genFailed") });
         return;
       }
       await afterAutoMaster(img);
@@ -1847,7 +1854,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       // Вход в раздел — с чистого листа (баннер сбрасывается выше): поднимаем только прогон,
       // оборванный посреди работы, — его можно продолжить. Готовые прогоны — в Истории.
       if (!midRun && !snap.interrupted) return;
-      const restored: AutoState = midRun ? { ...snap, phase: "error", interrupted: true, error: "Прервано перезагрузкой страницы." } : snap;
+      const restored: AutoState = midRun ? { ...snap, phase: "error", interrupted: true, error: translate("banner.auto.interrupted") } : snap;
       autoRef.current = restored;
       setAuto(restored);
     })();
@@ -1890,7 +1897,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
 
   const backToStart = async () => {
     if (imageUrl !== null && !loadedCardId && !gen.isBusy) {
-      const ok = await confirm({ title: "Начать заново?", body: "Текущий баннер будет удалён.", destructive: true, confirmLabel: "Начать заново" });
+      const ok = await confirm({ title: translate("banner.app.restartQ"), body: translate("banner.app.willDelete"), destructive: true, confirmLabel: translate("banner.app.restart") });
       if (!ok) return;
     }
     reset();
@@ -1905,7 +1912,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
   // discarding it; otherwise the switch is free and silent.
   const changePreset = async (p: string) => {
     if (p !== preset && imageUrl !== null && !loadedCardId && !gen.isBusy) {
-      const ok = await confirm({ title: "Сменить шаблон?", body: "Текущий баннер будет удалён.", destructive: true, confirmLabel: "Сменить" });
+      const ok = await confirm({ title: translate("banner.app.changeTplQ"), body: translate("banner.app.willDelete"), destructive: true, confirmLabel: translate("banner.app.change") });
       if (!ok) return;
     }
     setPreset(p);
@@ -1943,7 +1950,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
               className="inline-flex min-h-11 w-fit items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
             >
               <ArrowLeft className="h-4 w-4" />
-              Назад
+              {t("banner.common.back")}
             </button>
           </div>
           <div className="flex-1 overflow-y-auto p-4">
@@ -1953,7 +1960,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                 <SimpleBannerInput
                   tool={autoTool}
                   busy={autoBusy || status === "loading" || gen.isBusy}
-                  estimate={`≈ ${masterCredits} кр. за баннер + ${RESIZE_CREDITS_PER_FORMAT} кр. за ресайз. Точную цену покажу после разбора ТЗ.`}
+                  estimate={t("banner.app.estimate", { m: masterCredits, r: RESIZE_CREDITS_PER_FORMAT })}
                   onRun={(i) => void runAuto(i)}
                 />
               ) : (
@@ -1973,8 +1980,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
               {(
                 <div>
                   <label className="mb-2 block ds-h4">
-                    {isSportPreset ? "Опишите матч / событие" : "Описание"}{" "}
-                    {isSlotPreset ? <span className="text-muted-foreground">(опционально)</span> : <span className="text-[color:var(--status-error)]">*</span>}
+                    {isSportPreset ? t("banner.app.fieldMatch") : t("banner.app.fieldDescription")}{" "}
+                    {isSlotPreset ? <span className="text-muted-foreground">{t("banner.app.optionalParen")}</span> : <span className="text-[color:var(--status-error)]">*</span>}
                   </label>
                   <textarea
                     data-tour="banner-prompt"
@@ -1984,12 +1991,12 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                     className="min-h-[96px] w-full resize-y rounded-lg border border-border bg-elevated px-3 py-2.5 text-sm outline-none focus:border-accent-green"
                     placeholder={
                       isSportPreset
-                        ? "Например: финал Лиги Чемпионов между PSG и Liverpool…"
+                        ? t("banner.app.phSport")
                         : isMartialPreset
-                          ? "Например: бонус на бой по ММА, титульный поединок, промо к турниру UFC…"
+                          ? t("banner.app.phMartial")
                           : isEventPreset
-                            ? "Например: турнир по покеру на новогодние праздники, призовой фонд $100k…"
-                            : "Новинка, акция, скидка, ключевые преимущества, спецпредложение…"
+                            ? t("banner.app.phEvent")
+                            : t("banner.app.phDefault")
                     }
                   />
                 </div>
@@ -1998,19 +2005,19 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
               {isSlotPreset && (
                 <div className="rounded-xl border border-border bg-background/40 p-3">
                   <p className="mb-2 ds-h4">
-                    Слот <span className="text-muted-foreground">(опционально)</span>
+                    {t("banner.app.slot")} <span className="text-muted-foreground">{t("banner.app.optionalParen")}</span>
                   </p>
                   <input
                     type="text"
                     value={slotName}
                     onChange={(e) => setSlotName(e.target.value)}
-                    placeholder="Название слота, если есть (например, Sweet Bonanza)"
+                    placeholder={t("banner.app.phSlotName")}
                     className="mb-3 w-full h-12 rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                   />
                   <div className="flex gap-3">
                     <div className="min-w-0 flex-1">
                       <SlotUpload
-                        label="Скриншот слота"
+                        label={t("banner.app.slotScreenshot")}
                         value={slotScreenshot}
                         onClear={() => setSlotScreenshot("")}
                         onPick={() => slotShotInputRef.current?.click()}
@@ -2021,7 +2028,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                     </div>
                     <div className="min-w-0 flex-1">
                       <SlotUpload
-                        label="Логотип слота"
+                        label={t("banner.app.slotLogo")}
                         value={slotLogo}
                         onClear={() => setSlotLogo("")}
                         onPick={() => slotLogoInputRef.current?.click()}
@@ -2032,18 +2039,18 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                     </div>
                   </div>
                   <p className="mt-2 ds-caption">
-                    Скриншот станет ключевым визуалом, логотип будет размещён по правилам шаблона.
+                    {t("banner.app.slotHint")}
                   </p>
                 </div>
               )}
 
               <div className="rounded-xl border border-border bg-background/40 p-3">
                 <p className="mb-2 ds-h4">
-                  Референс <span className="text-muted-foreground">(опционально)</span>
+                  {t("banner.app.reference")} <span className="text-muted-foreground">{t("banner.app.optionalParen")}</span>
                 </p>
                 <div className="max-w-[220px]">
                   <SlotUpload
-                    label="Слот / игра"
+                    label={t("banner.app.slotGame")}
                     value={referenceImage}
                     onClear={() => setReferenceImage("")}
                     onPick={() => referenceInputRef.current?.click()}
@@ -2053,7 +2060,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                   />
                 </div>
                 <p className="mt-2 ds-caption">
-                  Картинка слота или игры: персонажи, символы и цвета с неё станут главным визуалом. Оформление — по выбранному шаблону.
+                  {t("banner.app.referenceHint")}
                 </p>
               </div>
 
@@ -2070,7 +2077,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-accent-green/15 text-accent-green">
                   <SlidersHorizontal className="h-4 w-4" />
                 </span>
-                <span className="min-w-0 flex-1 ds-h4">Расширенные настройки</span>
+                <span className="min-w-0 flex-1 ds-h4">{t("banner.app.advanced")}</span>
                 <ChevronDown
                   className={`h-4 w-4 shrink-0 text-muted-foreground transition ${
                     advanced ? "rotate-180" : ""
@@ -2081,75 +2088,75 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
               {advanced && isEventLikePreset && (
                 <div>
                   <label className="mb-2 block ds-h4">
-                    Событие / повод <span className="text-muted-foreground">(опционально)</span>
+                    {t("banner.app.eventOccasion")} <span className="text-muted-foreground">{t("banner.app.optionalParen")}</span>
                   </label>
                   <input
                     type="text"
                     value={eventText}
                     onChange={(e) => setEventText(e.target.value)}
                     className="w-full h-12 rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
-                    placeholder="Новый год, Пасха, День независимости, Black Friday…"
+                    placeholder={t("banner.app.phOccasion")}
                   />
                 </div>
               )}
 
               {advanced && isSportPreset && (
                 <div className="space-y-3 rounded-xl border border-border bg-background/40 p-3">
-                  <p className="ds-h4">Параметры матча</p>
+                  <p className="ds-h4">{t("banner.app.matchParams")}</p>
                   <div className="flex flex-col gap-4">
                     <div>
-                      <label className="mb-2 block ds-label">Тип спорта</label>
+                      <label className="mb-2 block ds-label">{t("banner.app.sportType")}</label>
                       <select
                         value={sportType}
                         onChange={(e) => setSportType(e.target.value)}
                         className="w-full h-12 rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                       >
-                        <option value="">Авто (определить из брифа)</option>
-                        <option value="football">Футбол</option>
-                        <option value="basketball">Баскетбол</option>
-                        <option value="tennis">Теннис</option>
-                        <option value="boxing">Бокс</option>
-                        <option value="mma">ММА / UFC</option>
-                        <option value="hockey">Хоккей</option>
-                        <option value="baseball">Бейсбол</option>
-                        <option value="american_football">Американский футбол</option>
-                        <option value="esports">Киберспорт</option>
-                        <option value="f1">Формула 1</option>
-                        <option value="rugby">Регби</option>
-                        <option value="cricket">Крикет</option>
-                        <option value="badminton">Бадминтон</option>
-                        <option value="volleyball">Волейбол</option>
-                        <option value="other">Другое</option>
+                        <option value="">{t("banner.app.sportAuto")}</option>
+                        <option value="football">{t("banner.app.sport.football")}</option>
+                        <option value="basketball">{t("banner.app.sport.basketball")}</option>
+                        <option value="tennis">{t("banner.app.sport.tennis")}</option>
+                        <option value="boxing">{t("banner.app.sport.boxing")}</option>
+                        <option value="mma">{t("banner.app.sport.mma")}</option>
+                        <option value="hockey">{t("banner.app.sport.hockey")}</option>
+                        <option value="baseball">{t("banner.app.sport.baseball")}</option>
+                        <option value="american_football">{t("banner.app.sport.american_football")}</option>
+                        <option value="esports">{t("banner.app.sport.esports")}</option>
+                        <option value="f1">{t("banner.app.sport.f1")}</option>
+                        <option value="rugby">{t("banner.app.sport.rugby")}</option>
+                        <option value="cricket">{t("banner.app.sport.cricket")}</option>
+                        <option value="badminton">{t("banner.app.sport.badminton")}</option>
+                        <option value="volleyball">{t("banner.app.sport.volleyball")}</option>
+                        <option value="other">{t("banner.app.sport.other")}</option>
                       </select>
                     </div>
                     <div>
-                      <label className="mb-2 block ds-label">Тип матча</label>
+                      <label className="mb-2 block ds-label">{t("banner.app.matchType")}</label>
                       <select
                         value={matchType}
                         onChange={(e) => setMatchType(e.target.value)}
                         className="w-full h-12 rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                       >
-                        <option value="auto">Определить автоматически</option>
-                        <option value="national">Сборные / Национальные</option>
-                        <option value="clubs">Клубы</option>
-                        <option value="individual">Индивидуальные / Личные</option>
+                        <option value="auto">{t("banner.app.matchKind.auto")}</option>
+                        <option value="national">{t("banner.app.matchKind.national")}</option>
+                        <option value="clubs">{t("banner.app.matchKind.clubs")}</option>
+                        <option value="individual">{t("banner.app.matchKind.individual")}</option>
                       </select>
                     </div>
                   </div>
 
                   <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
                     <div>
-                      <label className="mb-2 block ds-label">Сторона A</label>
+                      <label className="mb-2 block ds-label">{t("banner.app.sideA")}</label>
                       <input
                         type="text"
                         value={sideAName}
                         onChange={(e) => setSideAName(e.target.value)}
-                        placeholder="Команда / игрок"
+                        placeholder={t("banner.app.phTeam")}
                         className="mb-2 w-full h-12 rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                       />
                       <div className="w-full">
                         <SlotUpload
-                          label="Лого / флаг A"
+                          label={t("banner.app.logoFlagA")}
                           value={sideALogo}
                           onClear={() => setSideALogo("")}
                           onPick={() => sideALogoInputRef.current?.click()}
@@ -2161,17 +2168,17 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                     </div>
                     <span className="text-base font-bold text-muted-foreground">VS</span>
                     <div>
-                      <label className="mb-2 block ds-label">Сторона B</label>
+                      <label className="mb-2 block ds-label">{t("banner.app.sideB")}</label>
                       <input
                         type="text"
                         value={sideBName}
                         onChange={(e) => setSideBName(e.target.value)}
-                        placeholder="Команда / игрок"
+                        placeholder={t("banner.app.phTeam")}
                         className="mb-2 w-full h-12 rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                       />
                       <div className="w-full">
                         <SlotUpload
-                          label="Лого / флаг B"
+                          label={t("banner.app.logoFlagB")}
                           value={sideBLogo}
                           onClear={() => setSideBLogo("")}
                           onPick={() => sideBLogoInputRef.current?.click()}
@@ -2185,7 +2192,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
 
                   <div className="flex flex-col gap-4">
                     <div>
-                      <label className="mb-2 block ds-label">Название события</label>
+                      <label className="mb-2 block ds-label">{t("banner.app.eventName")}</label>
                       <input
                         type="text"
                         value={eventName}
@@ -2195,7 +2202,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block ds-label">Дата и время</label>
+                      <label className="mb-2 block ds-label">{t("banner.app.dateTime")}</label>
                       <input
                         type="text"
                         value={matchDatetime}
@@ -2205,7 +2212,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                       />
                     </div>
                     <div>
-                      <label className="mb-2 block ds-label">Локация / стадион</label>
+                      <label className="mb-2 block ds-label">{t("banner.app.location")}</label>
                       <input
                         type="text"
                         value={location}
@@ -2217,22 +2224,22 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                   </div>
 
                   <OptionalField
-                    label="Бонус / коэффициент"
+                    label={t("banner.app.bonusOdds")}
                     enabled={bonusEnabled}
                     onToggle={setBonusEnabled}
                     value={bonusText}
                     onChange={setBonusText}
-                    placeholder="+200% на первую ставку, Odds Boost 5.0…"
+                    placeholder={t("banner.app.phBonus")}
                     maxLength={60}
-                    hint="Если включено и оставить пустым — возьмём бонус из описания; выдумывать его ИИ не будет."
+                    hint={t("banner.app.bonusHint")}
                   />
 
                   <div className="rounded-xl border border-border bg-background/40 p-3">
                     <div className="flex items-center justify-between gap-3">
                       <div>
-                        <p className="ds-h4">Игроки на баннере</p>
+                        <p className="ds-h4">{t("banner.app.players")}</p>
                         <p className="mt-1 ds-caption leading-relaxed">
-                          Выключено — только символика: эмблемы, флаги, трофеи
+                          {t("banner.app.playersOff")}
                         </p>
                       </div>
                       <ToggleSwitch enabled={playersEnabled} onToggle={setPlayersEnabled} />
@@ -2241,32 +2248,30 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                       <div className="mt-5 space-y-5">
                         <div className="flex flex-col gap-5">
                           <div>
-                            <label className="mb-2 block ds-label">Сторона A — игроки</label>
+                            <label className="mb-2 block ds-label">{t("banner.app.sideAPlayers")}</label>
                             <input
                               type="text"
                               value={sideAPlayers}
                               onChange={(e) => setSideAPlayers(e.target.value)}
-                              placeholder="Например: Мбаппе, Дембеле"
+                              placeholder={t("banner.app.phPlayersA")}
                               className="w-full h-12 rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                             />
                           </div>
                           <div>
-                            <label className="mb-2 block ds-label">Сторона B — игроки</label>
+                            <label className="mb-2 block ds-label">{t("banner.app.sideBPlayers")}</label>
                             <input
                               type="text"
                               value={sideBPlayers}
                               onChange={(e) => setSideBPlayers(e.target.value)}
-                              placeholder="Например: Салах"
+                              placeholder={t("banner.app.phPlayersB")}
                               className="w-full h-12 rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                             />
                           </div>
                         </div>
                         <div className="space-y-2 ds-caption leading-relaxed">
-                          <p>Оставьте поле пустым — нейросеть подберёт топового игрока сама.</p>
+                          <p>{t("banner.app.playersEmptyHint")}</p>
                           <p>
-                            💡 Нескольких игроков перечислите через запятую. В индивидуальных видах
-                            спорта (бокс, теннис, ММА) — обычно сам спортсмен, в командных — звезда
-                            команды.
+                            💡 {t("banner.app.playersListHint")}
                           </p>
                         </div>
                       </div>
@@ -2278,7 +2283,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
               {advanced && (
                 <>
               <div className="rounded-xl border border-border bg-background/40 p-3">
-                <p className="mb-2 ds-h4">Бренд</p>
+                <p className="mb-2 ds-h4">{t("banner.app.brand")}</p>
                 <BrandLookup
                   className="mb-3"
                   onFound={(found: BrandLookupFound) => {
@@ -2303,7 +2308,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                         <button
                           type="button"
                           onClick={() => setBrandLogo("")}
-                          aria-label="Удалить логотип"
+                          aria-label={t("banner.app.removeLogo")}
                           className="absolute -right-2 -top-2 rounded-full bg-foreground p-1 text-background hover:opacity-80 after:absolute after:-inset-2.5 after:content-['']"
                         >
                           <X size={12} />
@@ -2313,11 +2318,11 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                       <button
                         type="button"
                         onClick={() => logoInputRef.current?.click()}
-                        aria-label="Загрузить логотип (опционально)"
+                        aria-label={t("banner.app.uploadLogo")}
                         className="flex h-16 w-16 flex-col items-center justify-center gap-0.5 rounded-md border border-dashed border-border ds-caption hover:border-foreground/40 hover:text-foreground/80"
                       >
                         <Upload size={16} />
-                        Лого
+                        {t("banner.app.logo")}
                       </button>
                     )}
                     <input
@@ -2327,7 +2332,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                       className="hidden"
                       onChange={(e) => onLogoFile(e.target.files?.[0] ?? null)}
                     />
-                    <p className="mt-1 text-center ds-caption">опц.</p>
+                    <p className="mt-1 text-center ds-caption">{t("banner.app.optShort")}</p>
                   </div>
                   <div className="min-w-0 flex-1">
                     <input
@@ -2335,11 +2340,11 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                       value={brandName}
                       onChange={(e) => setBrandName(e.target.value)}
                       data-tour="banner-brand"
-                      placeholder="Название бренда / проекта"
+                      placeholder={t("banner.app.phBrand")}
                       className="h-12 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                     />
                     <p className="mt-2 ds-caption">
-                      Логотип и название — опционально, учтутся при генерации.
+                      {t("banner.app.brandHint")}
                     </p>
                   </div>
                 </div>
@@ -2349,9 +2354,9 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                   Sits with Бренд near the top; only enabled roles with a valid
                   hex influence the palette (disabled = no effect). */}
               <div className="rounded-xl border border-border bg-background/40 p-3">
-                <p className="mb-1 ds-h4">Цвета бренда</p>
+                <p className="mb-1 ds-h4">{t("banner.app.brandColors")}</p>
                 <p className="mb-3 ds-caption">
-                  Включите роль — её цвет войдёт в палитру баннера. Выключено — не влияет.
+                  {t("banner.app.brandColorsHint")}
                 </p>
                 <div className="flex flex-col gap-2.5">
                   {colorRoles.map((r, i) => {
@@ -2359,7 +2364,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                     return (
                       <div key={r.id} className="flex flex-col gap-2">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-medium">{r.label}</span>
+                          <span className="text-sm font-medium">{t(`banner.app.color.${r.id}`)}</span>
                           <ToggleSwitch
                             enabled={r.enabled}
                             onToggle={(v) => patchRole(i, { enabled: v })}
@@ -2371,7 +2376,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                               type="color"
                               value={valid ? r.hex : "#000000"}
                               onChange={(e) => patchRole(i, { hex: e.target.value })}
-                              aria-label={`${r.label} — выбрать на палитре`}
+                              aria-label={t("banner.app.pickColor", { role: t(`banner.app.color.${r.id}`) })}
                               className="h-11 w-12 shrink-0 cursor-pointer rounded-lg border border-border bg-elevated"
                             />
                             <input
@@ -2391,44 +2396,44 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
               </div>
 
               <div className="rounded-xl border border-border bg-background/40 p-3">
-                <p className="mb-2 ds-h4">Языки</p>
+                <p className="mb-2 ds-h4">{t("banner.app.languages")}</p>
                 <select
                   value={language}
                   onChange={(e) => setLanguage(e.target.value)}
                   className="h-12 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
-                  aria-label="Язык текстов на креативе"
+                  aria-label={t("banner.app.creativeLang")}
                 >
                   {LANGUAGES.map((l) => (
                     <option key={l.value} value={l.value}>
-                      {l.label}
+                      {l.value === "auto" ? t("banner.app.langAuto") : l.label}
                     </option>
                   ))}
                 </select>
                 <p className="mt-2 ds-caption">
-                  Язык текста на самом креативе — не связан с языком интерфейса.
+                  {t("banner.app.creativeLangHint")}
                 </p>
               </div>
 
               <div className="flex flex-col gap-4">
                 <OptionalField
-                  label="Текст на баннере"
+                  label={t("banner.app.bannerText")}
                   enabled={bannerTextEnabled}
                   onToggle={setBannerTextEnabled}
                   value={bannerText}
                   onChange={setBannerText}
-                  placeholder={isEventLikePreset ? "Пусто = ИИ сгенерирует" : "Летняя акция"}
+                  placeholder={isEventLikePreset ? t("banner.app.phAiWill") : t("banner.app.phBannerText")}
                   maxLength={50}
-                  hint="Если включено и оставить пустым — ИИ сам придумает текст баннера по теме."
+                  hint={t("banner.app.bannerTextHint")}
                 />
                 <OptionalField
-                  label="Текст на кнопке"
+                  label={t("banner.app.buttonText")}
                   enabled={buttonTextEnabled}
                   onToggle={setButtonTextEnabled}
                   value={buttonText}
                   onChange={setButtonText}
-                  placeholder={isEventLikePreset ? "Пусто = ИИ сгенерирует" : "Купить"}
+                  placeholder={isEventLikePreset ? t("banner.app.phAiWill") : t("banner.app.phButtonText")}
                   maxLength={24}
-                  hint="Если включено и оставить пустым — ИИ сам придумает текст кнопки."
+                  hint={t("banner.app.buttonTextHint")}
                 />
               </div>
                 </>
@@ -2436,14 +2441,14 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
 
               {advanced && (isEventLikePreset || isSportPreset) && (
                 <OptionalField
-                  label="Подзаголовок / преимущества"
+                  label={t("banner.app.subheadline")}
                   enabled={subheadlineEnabled}
                   onToggle={setSubheadlineEnabled}
                   value={subheadline}
                   onChange={setSubheadline}
-                  placeholder="Пусто = строка из описания"
+                  placeholder={t("banner.app.phSub")}
                   maxLength={120}
-                  hint="Если включено и оставить пустым — возьмём строку из описания; выдумывать преимущества ИИ не будет."
+                  hint={t("banner.app.subHint")}
                 />
               )}
 
@@ -2452,8 +2457,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                   <div className="rounded-xl border border-border bg-background/40 p-3">
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <p className="ds-h4">Рекламные тексты в промпте</p>
-                        <p className="mt-0.5 ds-caption">Заголовок, фичи, цифры из шаблона</p>
+                        <p className="ds-h4">{t("banner.app.adTexts")}</p>
+                        <p className="mt-0.5 ds-caption">{t("banner.app.adTextsHint")}</p>
                       </div>
                       <ToggleSwitch enabled={adTextsEnabled} onToggle={setAdTextsEnabled} />
                     </div>
@@ -2462,8 +2467,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                   <div className="rounded-xl border border-border bg-background/40 p-3">
                     <div className="flex items-center justify-between gap-2">
                       <div>
-                        <p className="ds-h4">Человек в кадре</p>
-                        <p className="mt-0.5 ds-caption">Модель как центральный субъект</p>
+                        <p className="ds-h4">{t("banner.app.person")}</p>
+                        <p className="mt-0.5 ds-caption">{t("banner.app.personHint")}</p>
                       </div>
                       <ToggleSwitch enabled={personEnabled} onToggle={setPersonEnabled} />
                     </div>
@@ -2480,7 +2485,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                                 : "border-border text-foreground/70 hover:bg-white/5"
                             }`}
                           >
-                            {g === "female" ? "Женщина" : "Мужчина"}
+                            {g === "female" ? t("banner.app.female") : t("banner.app.male")}
                           </button>
                         ))}
                       </div>
@@ -2522,20 +2527,16 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
               className="min-h-12 w-full rounded-lg bg-accent-green px-8 text-base font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {status === "loading"
-                ? "Генерация…"
-                : `${imageUrl ? "Сгенерировать заново" : "Сгенерировать"} · ${estCredits}`}
+                ? t("banner.app.generating")
+                : `${imageUrl ? t("banner.app.regenerate") : t("banner.app.generate")} · ${estCredits}`}
             </button>
             {!isSlotPreset && prompt.trim().length === 0 &&
             status !== "loading" &&
             !gen.isBusy ? (
               <p className="mt-2 text-center text-xs text-muted-foreground">
-                Заполните «
-                {isSlotPreset
-                  ? "Название слота"
-                  : isSportPreset
-                    ? "Опишите матч / событие"
-                    : "Описание"}
-                », чтобы сгенерировать
+                {t("banner.app.fillToGenerate", {
+                  field: t(isSlotPreset ? "banner.app.fieldSlotName" : isSportPreset ? "banner.app.fieldMatch" : "banner.app.fieldDescription"),
+                })}
               </p>
             ) : null}
           </div>
@@ -2558,7 +2559,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                 .map((t) => ({ size: `${t.size.w}×${t.size.h}`, issues: resizeChecks[t.id], checking: t.status === "running" || resizeCheckedSrc.current[t.id] !== t.dataUrl }))}
               onGateRun={(c) => void runAfterGate(c)}
               onGateEdit={() => {
-                patchAuto({ phase: "error", error: "Поправьте ТЗ слева и нажмите «Создать» ещё раз." });
+                patchAuto({ phase: "error", error: t("banner.auto.fixTz") });
                 setMobileTab("settings");
               }}
               onResume={resumeAuto}
@@ -2591,7 +2592,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
               className="-mx-2 inline-flex min-h-11 w-fit items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-white/5 hover:text-foreground lg:hidden"
             >
               <ArrowLeft className="h-4 w-4" />
-              Назад
+              {t("banner.common.back")}
             </button>
           ) : null}
 
@@ -2613,7 +2614,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
               className="flex w-fit items-center gap-1 text-xs text-muted-foreground transition hover:text-foreground max-lg:hidden"
             >
               <RefreshCw className="h-4 w-4" />
-              Начать заново
+              {t("banner.app.restart")}
             </button>
           ) : null}
 
@@ -2630,7 +2631,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                 1
               </span>
               <span className={hasBanner ? "text-muted-foreground" : "font-medium text-foreground"}>
-                Генерация баннера
+                {t("banner.app.stepGenerate")}
               </span>
             </div>
             <span className="h-px w-6 bg-border" />
@@ -2645,7 +2646,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                 2
               </span>
               <span className={hasBanner ? "font-medium text-foreground" : "text-muted-foreground"}>
-                Выбор ресайзов
+                {t("banner.app.stepResizes")}
               </span>
             </div>
           </div>
@@ -2674,20 +2675,16 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
             className="w-full rounded-lg bg-accent-green px-8 py-3 text-base font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50 max-lg:hidden lg:text-sm"
           >
             {status === "loading"
-              ? "Генерация…"
-              : `${imageUrl ? "Сгенерировать заново" : "Сгенерировать"} · ${estCredits}`}
+              ? t("banner.app.generating")
+              : `${imageUrl ? t("banner.app.regenerate") : t("banner.app.generate")} · ${estCredits}`}
           </button>
           {!isSlotPreset && prompt.trim().length === 0 &&
           status !== "loading" &&
           !gen.isBusy ? (
             <p className="-mt-1 text-center text-xs text-muted-foreground max-lg:hidden">
-              Заполните «
-              {isSlotPreset
-                ? "Название слота"
-                : isSportPreset
-                  ? "Опишите матч / событие"
-                  : "Описание"}
-              », чтобы сгенерировать
+              {t("banner.app.fillToGenerate", {
+                field: t(isSlotPreset ? "banner.app.fieldSlotName" : isSportPreset ? "banner.app.fieldMatch" : "banner.app.fieldDescription"),
+              })}
             </p>
           ) : null}
           </>
@@ -2696,8 +2693,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
           {loadedCardId && loadedCardName ? (
             <div className="flex items-center justify-between gap-2 rounded-md border border-accent-green/40 bg-accent-green/5 px-3 py-2 text-xs">
               <span className="min-w-0">
-                Загружено из истории: <span className="font-medium">{loadedCardName}</span>. Ресайзы
-                добавятся в эту карточку.
+                {t("banner.app.loadedFromHistory")} <span className="font-medium">{loadedCardName}</span>. {t("banner.app.resizesWillAdd")}
               </span>
               <button
                 type="button"
@@ -2708,8 +2704,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                   setLastPayload((prev) => (prev ? { ...prev, card_id: undefined } : prev));
                 }}
                 className="relative ml-2 shrink-0 text-muted-foreground transition after:absolute after:-inset-3 after:content-[''] hover:text-foreground"
-                aria-label="Отвязать"
-                title="Создать новую карточку при следующем ресайзе"
+                aria-label={t("banner.app.unlink")}
+                title={t("banner.app.unlinkHint")}
               >
                 ✕
               </button>
@@ -2760,7 +2756,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                       className="mt-2 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm text-muted-foreground transition hover:bg-white/5 hover:text-foreground max-sm:w-full"
                     >
                       <X className="h-4 w-4" />
-                      Отменить
+                      {t("banner.common.cancel")}
                     </button>
                   </div>
                 </div>
@@ -2795,21 +2791,21 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                         {lv.status === "running" ? (
                           <>
                             <Loader2 className="h-3.5 w-3.5 animate-spin text-accent-green" />
-                            Разбираем на слои и пересобираем…
+                            {t("banner.app.layering")}
                           </>
                         ) : lv.status === "error" ? (
-                          <span className="text-destructive">Слои: {lv.error}</span>
+                          <span className="text-destructive">{t("banner.app.layersLabel")}: {lv.error}</span>
                         ) : showOriginal ? (
-                          "Оригинал модели"
+                          t("banner.app.modelOriginal")
                         ) : (
-                          `Пересобрано по слоям${lv.note ? ` · ${lv.note}` : ""}`
+                          `${t("banner.app.rebuiltByLayers")}${lv.note ? ` · ${lv.note}` : ""}`
                         )}
                       </span>
                       {lv.status === "done" ? (
                         <div className="flex overflow-hidden rounded-md border border-border">
                           {[
-                            { on: false, label: "Слои" },
-                            { on: true, label: "Оригинал" },
+                            { on: false, label: t("banner.app.layersLabel") },
+                            { on: true, label: t("banner.app.original") },
                           ].map((o) => (
                             <button
                               key={o.label}
@@ -2826,7 +2822,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                   ) : null}
                   <div
                     className="group relative w-full overflow-hidden rounded-2xl border border-border bg-card"
-                    title="Кликните для увеличения"
+                    title={t("banner.app.clickToZoom")}
                   >
                     <button
                       type="button"
@@ -2838,7 +2834,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                     >
                       <img
                         src={imageUrl}
-                        alt="Сгенерированный баннер"
+                        alt={t("banner.app.generatedAlt")}
                         className="max-h-[360px] w-auto max-w-full cursor-zoom-in object-contain transition group-hover:opacity-90"
                       />
                     </button>
@@ -2847,10 +2843,10 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                         type="button"
                         onClick={() => {
                           downloadAsJpg(imageUrl, `banner-${Date.now()}.jpg`);
-                          toast.success("Баннер скачан");
+                          toast.success(t("banner.app.downloaded"));
                         }}
-                        aria-label="Скачать"
-                        title="Скачать"
+                        aria-label={t("banner.app.download")}
+                        title={t("banner.app.download")}
                         className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur transition hover:bg-black/70 max-sm:h-11 max-sm:w-11"
                       >
                         <Download className="h-4 w-4" />
@@ -2859,8 +2855,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                         <DropdownMenuTrigger asChild>
                           <button
                             type="button"
-                            aria-label="Ещё"
-                            title="Ещё"
+                            aria-label={t("banner.app.more")}
+                            title={t("banner.app.more")}
                             className="flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur transition hover:bg-black/70 max-sm:h-11 max-sm:w-11"
                           >
                             <MoreHorizontal className="h-4 w-4" />
@@ -2879,40 +2875,40 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                             className="gap-2.5 rounded-lg px-2.5 py-2 text-sm focus:bg-white/10 focus:text-foreground"
                           >
                             <ArrowUpRight className="h-4 w-4 text-muted-foreground" />
-                            Открыть
+                            {t("banner.app.open")}
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={async () => {
-                              if (!(await confirm({ title: "Перегенерировать?", body: "Текущий баннер будет заменён.", confirmLabel: "Перегенерировать" }))) return;
+                              if (!(await confirm({ title: t("banner.app.regenQ"), body: t("banner.app.willReplace"), confirmLabel: t("banner.app.regen") }))) return;
                               void onGenerate();
                             }}
                             className="gap-2.5 rounded-lg px-2.5 py-2 text-sm focus:bg-white/10 focus:text-foreground"
                           >
                             <RefreshCw className="h-4 w-4 text-muted-foreground" />
-                            Перегенерировать
+                            {t("banner.app.regen")}
                           </DropdownMenuItem>
                           <DropdownMenuSeparator className="bg-border" />
                           <DropdownMenuItem
                             onClick={() => {
                               downloadAsJpg(imageUrl, `banner-${Date.now()}.jpg`);
-                              toast.success("Баннер скачан");
+                              toast.success(t("banner.app.downloaded"));
                             }}
                             className="gap-2.5 rounded-lg px-2.5 py-2 text-sm focus:bg-white/10 focus:text-foreground"
                           >
                             <Download className="h-4 w-4 text-muted-foreground" />
-                            Скачать
+                            {t("banner.app.download")}
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             onClick={() => setGifOpen(true)}
                             className="gap-2.5 rounded-lg px-2.5 py-2 text-sm focus:bg-white/10 focus:text-foreground"
                           >
                             <Sparkles className="h-4 w-4 text-muted-foreground" />
-                            Сделать GIF
+                            {t("banner.app.makeGif")}
                           </DropdownMenuItem>
                           <DropdownMenuSeparator className="bg-border" />
                           <DropdownMenuItem
                             onClick={async () => {
-                              if (!(await confirm({ title: "Удалить баннер?", body: "Действие необратимо.", destructive: true, confirmLabel: "Удалить" }))) return;
+                              if (!(await confirm({ title: t("banner.app.deleteQ"), body: t("banner.app.irreversible"), destructive: true, confirmLabel: t("banner.app.delete") }))) return;
                               gen.clear();
                               setStatus("idle");
                               // Also drop the history link so the "Загружено из
@@ -2921,12 +2917,12 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                               setLoadedCardId(null);
                               setLoadedCardName(null);
                               setLoadedFromPreset(null);
-                              toast("Баннер удалён");
+                              toast(t("banner.app.deleted"));
                             }}
                             className="gap-2.5 rounded-lg px-2.5 py-2 text-sm text-[color:var(--status-error)] focus:bg-[color:var(--status-error)]/10 focus:text-[color:var(--status-error)]"
                           >
                             <Trash2 className="h-4 w-4" />
-                            Удалить
+                            {t("banner.app.delete")}
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -2960,7 +2956,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                               className="flex items-center justify-center gap-2 rounded-lg bg-white px-5 py-2.5 text-sm font-semibold text-on-accent shadow-sm transition hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-50 max-lg:min-h-12 max-lg:flex-1 max-lg:text-base max-lg:shadow-[0_-8px_24px_rgba(0,0,0,0.5)]"
                             >
                               <LayoutTemplate className="h-4 w-4 text-on-accent/70" />
-                              Сделать лендинг
+                              {t("banner.app.makeLanding")}
                               <span className="rounded-full bg-black/10 px-2 py-0.5 text-xs font-semibold text-on-accent">
                                 {LANDING_FROM_BANNER_PRICE_CREDITS}
                               </span>
@@ -2984,36 +2980,36 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                                     <LayoutTemplate className="h-4 w-4 text-accent-green" />
                                   )}
                                   <span className="flex flex-col">
-                                    Живой баннер
-                                    <span className="text-xs text-muted-foreground">из слоёв, без доплаты</span>
+                                    {t("banner.app.liveBanner")}
+                                    <span className="text-xs text-muted-foreground">{t("banner.app.liveBannerHint")}</span>
                                   </span>
                                 </DropdownMenuItem>
                                 <div className="mx-2 my-1 h-px bg-border" />
                               </>
                             ) : null}
                             <div className="px-2.5 pb-1 pt-1 ds-caption text-muted-foreground">
-                              {resizeMode === "layers" ? "Или игровой шаблон" : "Выберите шаблон"}
+                              {resizeMode === "layers" ? t("banner.app.orGameTemplate") : t("banner.app.pickTemplate")}
                             </div>
                             <DropdownMenuItem
                               onClick={() => makeLandingFromBanner("wheel")}
                               className="gap-2.5 rounded-lg px-2.5 py-2 text-sm focus:bg-white/10 focus:text-foreground"
                             >
                               <LayoutTemplate className="h-4 w-4 text-muted-foreground" />
-                              Колесо фортуны
+                              {t("banner.app.wheel")}
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={() => makeLandingFromBanner("slot")}
                               className="gap-2.5 rounded-lg px-2.5 py-2 text-sm focus:bg-white/10 focus:text-foreground"
                             >
                               <LayoutTemplate className="h-4 w-4 text-muted-foreground" />
-                              Слот-машина
+                              {t("banner.app.slotMachine")}
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={() => makeLandingFromBanner("crash")}
                               className="gap-2.5 rounded-lg px-2.5 py-2 text-sm focus:bg-white/10 focus:text-foreground"
                             >
                               <LayoutTemplate className="h-4 w-4 text-muted-foreground" />
-                              Crash-игра
+                              {t("banner.app.crash")}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -3033,11 +3029,11 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                 <div className="flex max-w-xs flex-col items-center gap-6 text-center">
                   <ImageIcon className="h-20 w-20 text-brand-violet/35" strokeWidth={1.5} />
                   <div className="space-y-1">
-                    <h2 className="ds-h4">Здесь появится ваш баннер</h2>
+                    <h2 className="ds-h4">{t("banner.app.emptyTitle")}</h2>
                     <p className="ds-caption">
                       {simpleMode
-                        ? "Опишите задачу слева или нажмите пример — шаблон, тексты и размеры я подберу сам."
-                        : "Заполните настройки, чтобы сгенерировать баннер."}
+                        ? t("banner.app.emptySimple")
+                        : t("banner.app.emptyAdvanced")}
                     </p>
                   </div>
                 </div>
@@ -3061,9 +3057,9 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
         <nav className="fixed inset-x-0 bottom-0 z-40 flex h-[4.25rem] items-stretch border-t border-border bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden">
           {(
             [
-              { id: "templates", label: "Шаблоны", Icon: LayoutGrid },
-              { id: "settings", label: "Настройки", Icon: SlidersHorizontal },
-              { id: "result", label: "Результат", Icon: Sparkles },
+              { id: "templates", label: t("banner.app.tabTemplates"), Icon: LayoutGrid },
+              { id: "settings", label: t("banner.app.tabSettings"), Icon: SlidersHorizontal },
+              { id: "result", label: t("banner.app.tabResult"), Icon: Sparkles },
             ] as const
           ).map(({ id, label, Icon }) => {
             const active = mobileTab === id;
@@ -3198,6 +3194,7 @@ function SlotUpload({
   onFile: (f: File | null) => void;
   aspect: "rect" | "square" | "fixed";
 }) {
+  const t = useT();
   const aspectClass =
     aspect === "rect" ? "aspect-video" : aspect === "fixed" ? "h-24" : "aspect-square";
   return (
@@ -3213,7 +3210,7 @@ function SlotUpload({
           <button
             type="button"
             onClick={onClear}
-            aria-label="Удалить"
+            aria-label={t("banner.app.delete")}
             className="absolute -right-2 -top-2 rounded-full bg-foreground p-1 text-background hover:opacity-80 after:absolute after:-inset-2.5 after:content-['']"
           >
             <X size={12} />
@@ -3226,7 +3223,7 @@ function SlotUpload({
           className={`${aspectClass} flex w-full flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border ds-caption hover:border-foreground/40 hover:text-foreground/80`}
         >
           <Upload size={16} />
-          Загрузить
+          {t("banner.app.upload")}
         </button>
       )}
       <input

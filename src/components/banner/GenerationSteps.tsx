@@ -2,6 +2,8 @@
 
 import { useMemo } from "react";
 
+import { useT } from "@/lib/i18n";
+
 /**
  * Что показывать, пока идёт генерация.
  *
@@ -11,18 +13,8 @@ import { useMemo } from "react";
  * и без ложной точности: это не настоящие этапы, и выдавать их за прогресс мы
  * не пытаемся, оттого и счётчик секунд рядом.
  */
-const STEPS: string[] = [
-  "Раскладываем композицию…",
-  "Ищем ракурс поэффектнее…",
-  "Ставим свет как в кино…",
-  "Отмеряем блеск: чтобы дорого, но не аляписто…",
-  "Следим, чтобы кнопка не уехала за край…",
-  "Уговариваем нейросеть писать без опечаток…",
-  "Добавляем искр — ровно столько, чтобы не пожар…",
-  "Отговариваем её дорисовать лишние надписи…",
-  "Проверяем, что логотип остался вашим…",
-  "Наводим резкость на главное…",
-];
+// Ключи banner.steps.fun.s0…s9 — тексты в словаре.
+const STEPS: string[] = ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"];
 
 export function GenerationSteps({
   seconds,
@@ -41,19 +33,20 @@ export function GenerationSteps({
   // Порядок свой на каждый запуск: одна и та же вереница фраз на третьей
   // генерации подряд начинает раздражать. Секунды уже тикают снаружи, своего
   // таймера заводить не нужно.
+  const t = useT();
   const order = useMemo(() => [...STEPS].sort(() => Math.random() - 0.5), []);
-  const line = order[Math.floor(seconds / 5) % order.length];
+  const line = t(`banner.steps.fun.${order[Math.floor(seconds / 5) % order.length]}`);
 
   // Этапы мастера по слоям — настоящие: второй идёт минуты, без них экран выглядит зависшим.
   if (phase)
     return (
       <>
         <p className="text-sm font-medium text-foreground">
-          {phase === "scene" ? line : "Раскладываем баннер на слои и собираем его…"}
+          {phase === "scene" ? line : t("banner.steps.layering")}
         </p>
         <p className="text-xs text-muted-foreground">
-          {phase === "scene" ? "Шаг 1 из 2: рисуем сцену" : "Шаг 2 из 2: обычно 2–4 минуты"}
-          {total > 1 ? ` · готово ${done} из ${total}` : ""} · {seconds} с
+          {phase === "scene" ? t("banner.steps.step1") : t("banner.steps.step2")}
+          {total > 1 ? ` · ${t("banner.steps.doneOfLower", { done, total })}` : ""} · {t("banner.steps.sec", { n: seconds })}
         </p>
       </>
     );
@@ -62,8 +55,8 @@ export function GenerationSteps({
     <>
       <p className="text-sm font-medium text-foreground">{line}</p>
       <p className="text-xs text-muted-foreground">
-        {total > 1 ? `Готово ${done} из ${total} · ` : ""}
-        {seconds >= 40 ? `дольше обычного… ${seconds} с` : `обычно 10–30 секунд · ${seconds} с`}
+        {total > 1 ? `${t("banner.steps.doneOf", { done, total })} · ` : ""}
+        {seconds >= 40 ? t("banner.steps.slow", { n: seconds }) : t("banner.steps.usual", { n: seconds })}
       </p>
     </>
   );

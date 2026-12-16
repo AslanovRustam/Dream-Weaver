@@ -21,6 +21,8 @@ import { SCENES } from "@/lib/scenes/presets";
 import type { TzCheck, TzRequirement, TzRunInput, TzUnderstood } from "@/lib/tz/client";
 import type { AssetStepState } from "@/lib/useAssetRun";
 import { briefHeadline, type CampaignBrief, type CampaignPart } from "@/lib/campaign";
+import { useT } from "@/lib/i18n";
+import { emailTemplateName, kindName, sceneName } from "@/lib/i18n/labels";
 import type { CampaignDecisions, JobImages, SimpleBannerSpec } from "./fromJob";
 
 export type CampaignAutoPhase = "reading" | "planning" | "review" | "copy" | "generating" | "checking" | "fixing" | "done" | "error";
@@ -47,38 +49,27 @@ export type CampaignAuto = {
   checks?: Record<number, BannerCheck>;
 };
 
-const EXAMPLES: TzExample[] = [
-  {
-    label: "Хэллоуин в казино",
-    text: "Кампания к Хэллоуину для казино: лендинг с игрой, плейбл, письмо и баннеры 1200×628 и 1080×1920. Оффер: 150% на депозит + 100 фриспинов. Английский язык. Тыквы, туман, фиолетово-оранжевый неон. Кнопка «Claim bonus». 18+.",
-  },
-  {
-    label: "Plinko для Казахстана",
-    text: "Промо игры Plinko для Казахстана: имитация игры (плейбл) и лендинг, где шарик падает на множители. Оффер: до 500 000 ₸ на первый депозит. Тексты на русском. Ссылка https://example.com/go. Бренд — по сайту example.com.",
-  },
-  {
-    label: "Финал ЛЧ — ставки",
-    text: "Кампания ставок на финал Лиги чемпионов: лендинг с прогнозом на матч, письмо игрокам и баннер 16:9. Фрибет 1000 ₽ за первую ставку. Русский язык, ночной стадион, золото кубка. Кнопка «Сделать ставку».",
-  },
-  {
-    label: "Возврат игроков",
-    text: "Реактивация неактивных игроков казино: письмо и баннер 1:1. 50 фриспинов без депозита в слоте с египетской тематикой. Немецкий язык. Кнопка «Jetzt spielen». 18+, правила акции на сайте.",
-  },
-];
+const EXAMPLE_IDS = ["halloween", "plinko", "final", "winback"] as const;
+/** Примеры ТЗ — на языке интерфейса. */
+const examplesFor = (t: (k: string) => string): TzExample[] =>
+  EXAMPLE_IDS.map((id) => ({ label: t(`campaign.simple.examples.${id}.label`), text: t(`campaign.simple.examples.${id}.text`) }));
 
-const PART_LABEL: Record<CampaignPart, string> = { landing: "Лендинг", playable: "Плейбл", email: "Письмо", banner: "Баннеры" };
-const MECH_LABEL: Record<string, string> = { wheel: "колесо фортуны", slot: "слот", crash: "crash-игра", match: "прогноз на матч" };
-const OFF_LABEL = { tick: "не делаем — снята галочка", brief: "не делаем — по ТЗ не нужно", section: "не делаем — раздел закрыт" };
-const sceneLabel = (id: string) => SCENES.find((s) => s.id === id)?.label ?? id;
+const sceneLabel = (id: string) => sceneName(id, SCENES.find((s) => s.id === id)?.label ?? id);
 
 /** Строки «часть — решение — почему» (план перед запуском и карточка). */
 function PartRows({ d, brief, u }: { d: CampaignDecisions; brief: CampaignBrief; u: TzUnderstood }) {
+  const t = useT();
   const specs = (brief.banners ?? []) as SimpleBannerSpec[];
   const what = (id: CampaignPart): string => {
-    if (id === "landing") return brief.landing === "scene" ? `игра «${sceneLabel(brief.scene)}»` : MECH_LABEL[brief.landing] ?? brief.landing;
-    if (id === "playable") return `«${sceneLabel(brief.scene)}»`;
-    if (id === "email") return EMAIL_TEMPLATES.find((t) => t.id === brief.emailTemplate)?.name ?? brief.emailTemplate ?? "";
-    return (specs.length ? specs : [{ name: "Баннер", aspect: "16:9" }]).map((s) => `${s.name} · ${s.aspect}`).join("; ");
+    if (id === "landing")
+      return brief.landing === "scene"
+        ? t("campaign.plan.game", { name: sceneLabel(brief.scene) })
+        : ["wheel", "slot", "crash", "match"].includes(brief.landing)
+          ? t(`campaign.simple.mech.${brief.landing}`)
+          : brief.landing;
+    if (id === "playable") return t("campaign.plan.quoted", { name: sceneLabel(brief.scene) });
+    if (id === "email") return brief.emailTemplate ? emailTemplateName(brief.emailTemplate, EMAIL_TEMPLATES.find((x) => x.id === brief.emailTemplate)?.name) : "";
+    return (specs.length ? specs : [{ name: t("campaign.lucky.banner"), aspect: "16:9" }]).map((s) => `${s.name} · ${s.aspect}`).join("; ");
   };
   const tplName = PRESETS.find((p) => p.id === specs[0]?.presetId)?.name;
   const tplWhy = u.job.banners[0]?.presetWhy;
@@ -86,26 +77,26 @@ function PartRows({ d, brief, u }: { d: CampaignDecisions; brief: CampaignBrief;
   return (
     <>
       {d.parts.map((p) => (
-        <JobRow key={p.id} label={PART_LABEL[p.id]}>
+        <JobRow key={p.id} label={t(`campaign.simple.partLabel.${p.id}`)}>
           {p.on ? (
             <>
               <b className="font-medium">{what(p.id)}</b>
               {p.why ? ` — ${p.why}` : ""}
               {p.id === "banner" && tplName ? (
                 <span className="block text-muted-foreground">
-                  Шаблон «{tplName}»{tplWhy ? ` — ${tplWhy}` : ""}
+                  {t("campaign.simple.template", { name: tplName })}{tplWhy ? ` — ${tplWhy}` : ""}
                 </span>
               ) : null}
             </>
           ) : (
             <span className="text-muted-foreground">
-              {p.off ? OFF_LABEL[p.off] : "не делаем"}
+              {p.off ? t(`campaign.simple.off.${p.off}`) : t("campaign.simple.skip")}
               {p.off === "brief" && p.why ? ` (${p.why})` : ""}
             </span>
           )}
         </JobRow>
       ))}
-      {on("email") && !on("banner") ? <JobRow label="Шапка письма">первый баннер без текстов — рисуем только как основу</JobRow> : null}
+      {on("email") && !on("banner") ? <JobRow label={t("campaign.simple.heroRow")}>{t("campaign.simple.heroRowText")}</JobRow> : null}
     </>
   );
 }
@@ -161,18 +152,21 @@ export function SimpleCampaignPanel({
   reqsFor: (i: number) => TzRequirement[];
   zipping: boolean;
 }) {
+  const t = useT();
   const d = auto?.d;
   const u = auto?.u;
   const wantBanner = !!d?.parts.find((p) => p.id === "banner")?.on;
   const steps = [
-    { id: "reading", label: "Читаю ТЗ, файлы, ссылки и картинки" },
-    { id: "planning", label: "Решаю, что и как делать: части, игра, письмо, баннеры, стиль" },
-    { id: "copy", label: "Пишу тексты для всех частей" },
+    { id: "reading", label: t("campaign.simple.steps.reading") },
+    { id: "planning", label: t("campaign.simple.steps.planning") },
+    { id: "copy", label: t("campaign.simple.steps.copy") },
     {
       id: "generating",
-      label: auto?.credits ? `Рисую графику в одной теме: ${auto.count} шт. · ${auto.credits} кр.` : "Рисую графику в одной теме",
+      label: auto?.credits
+        ? t("campaign.simple.steps.generatingCost", { count: auto.count ?? 0, credits: auto.credits })
+        : t("campaign.simple.steps.generating"),
     },
-    ...(wantBanner || !d ? [{ id: "checking", label: auto?.phase === "fixing" ? "Исправляю баннер, не прошедший проверку" : "Проверяю баннеры по ТЗ" }] : []),
+    ...(wantBanner || !d ? [{ id: "checking", label: auto?.phase === "fixing" ? t("campaign.simple.steps.fixing") : t("campaign.simple.steps.checking") }] : []),
   ];
   const review = auto?.phase === "review";
   const current =
@@ -181,8 +175,8 @@ export function SimpleCampaignPanel({
   const log =
     auto?.phase === "generating"
       ? [
-          ...run.steps.filter((s) => s.status === "done").slice(-2).map((s) => `Готово: ${s.label}`),
-          ...run.steps.filter((s) => s.status === "running").map((s) => `Рисую: ${s.label}`),
+          ...run.steps.filter((s) => s.status === "done").slice(-2).map((s) => t("campaign.simple.logDone", { label: s.label })),
+          ...run.steps.filter((s) => s.status === "running").map((s) => t("campaign.simple.logDrawing", { label: s.label })),
         ]
       : (auto?.log ?? []);
   const failed = run.steps.filter((s) => s.status === "error").length;
@@ -194,14 +188,14 @@ export function SimpleCampaignPanel({
     <div className="flex flex-col gap-5">
       <TzInputBox
         tool="campaign"
-        examples={EXAMPLES}
+        examples={examplesFor(t)}
         busy={busy}
         estimate={estimate}
         options={[
-          { id: "landing", label: "Лендинг с мини-игрой", default: true },
-          ...(showPlayable ? [{ id: "playable", label: "Плейбл", default: true }] : []),
-          { id: "email", label: "Письмо", default: true },
-          { id: "banner", label: "Баннеры (размеры — из ТЗ)", default: true },
+          { id: "landing", label: t("campaign.simple.options.landing"), default: true },
+          ...(showPlayable ? [{ id: "playable", label: t("campaign.simple.options.playable"), default: true }] : []),
+          { id: "email", label: t("campaign.simple.options.email"), default: true },
+          { id: "banner", label: t("campaign.simple.options.banner"), default: true },
         ]}
         onRun={onRun}
       />
@@ -217,7 +211,7 @@ export function SimpleCampaignPanel({
             error={auto.phase === "error" ? auto.error : undefined}
             log={log}
             onRetry={auto.phase === "error" ? onRetry : undefined}
-            retryLabel={auto.error === "Прервано перезагрузкой" ? "Продолжить" : "Запустить снова"}
+            retryLabel={auto.error === t("campaign.auto.reload") || auto.error === "Прервано перезагрузкой" ? t("campaign.simple.resume") : t("campaign.simple.rerun")}
           />
         )
       ) : null}
@@ -225,7 +219,7 @@ export function SimpleCampaignPanel({
       {review && u && d ? (
         <TzPlanGate u={u} cost={cost} costNote={costNote} busy={busy} onRun={onConfirm} onEdit={onEditTz}>
           <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5">
-            <JobRow label="Тема">
+            <JobRow label={t("campaign.simple.theme")}>
               {d.roll.themeName}
               {d.plan.visualWhy ? ` — ${d.plan.visualWhy}` : ""}
             </JobRow>
@@ -238,12 +232,12 @@ export function SimpleCampaignPanel({
         <div className="rounded-xl border border-border bg-background/40 p-3">
           <div className="mb-2 flex items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>
-              Графика: готово {doneSteps} из {run.steps.length}
-              {failed ? ` · не вышло ${failed} (кредиты за них не списаны)` : ""}
+              {t("campaign.simple.progress", { done: doneSteps, total: run.steps.length })}
+              {failed ? t("campaign.simple.progressFailed", { n: failed }) : ""}
             </span>
             {run.running ? (
               <button type="button" onClick={onCancel} className="inline-flex items-center gap-1 hover:text-foreground">
-                <X className="h-3.5 w-3.5" /> Отменить оставшиеся
+                <X className="h-3.5 w-3.5" /> {t("campaign.simple.cancelRest")}
               </button>
             ) : null}
           </div>
@@ -277,12 +271,12 @@ export function SimpleCampaignPanel({
             disabled={zipping}
             className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:opacity-60"
           >
-            <Download className="h-4 w-4" /> {zipping ? "Собираем…" : "Скачать всё — ZIP"}
+            <Download className="h-4 w-4" /> {zipping ? t("campaign.zip.busy") : t("campaign.zip.download")}
           </button>
           <p className="-mt-2 text-center ds-caption">
-            Превью каждой части — справа.{" "}
+            {t("campaign.simple.previewRight")}{" "}
             <Link href="/campaign/view" className="text-foreground/80 underline-offset-2 hover:text-foreground hover:underline">
-              Страница кампании — все материалы
+              {t("campaign.lucky.viewPage")}
             </Link>
           </p>
 
@@ -295,7 +289,7 @@ export function SimpleCampaignPanel({
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   {img ? <img src={img} alt="" className="h-10 w-auto rounded-md border border-border" /> : null}
-                  {specs[i] ? `${specs[i].name} · ${specs[i].aspect}` : `Баннер ${i + 1}`}
+                  {specs[i] ? `${specs[i].name} · ${specs[i].aspect}` : t("campaign.lucky.bannerN", { n: i + 1 })}
                 </div>
                 <CheckOutcome
                   check={c.check}
@@ -311,13 +305,13 @@ export function SimpleCampaignPanel({
           })}
 
           <div>
-            <div className="mb-1.5 text-xs text-muted-foreground">Поправить стиль всей кампании</div>
+            <div className="mb-1.5 text-xs text-muted-foreground">{t("campaign.simple.editStyle")}</div>
             <TzEditBox
               busy={busy}
               onEdit={onEditStyle}
-              costLabel={`≈ ${editCost} кр. — перерисуем всю графику кампании, тексты останутся`}
-              placeholder="Например: темнее и дороже, больше золота, без персонажей"
-              examples={["Темнее и дороже", "Больше золота", "Ярче и праздничнее"]}
+              costLabel={t("campaign.simple.editCost", { credits: editCost })}
+              placeholder={t("campaign.simple.editPlaceholder")}
+              examples={[t("campaign.simple.editExamples.darker"), t("campaign.simple.editExamples.gold"), t("campaign.simple.editExamples.brighter")]}
             />
           </div>
 
@@ -330,41 +324,47 @@ export function SimpleCampaignPanel({
           u={u}
           rows={
             <>
-              <JobRow label="Тип трафика">
-                {d.plan.kind === "sport" ? "Ставки на спорт" : "Казино"}
+              <JobRow label={t("campaign.simple.rows.kind")}>
+                {kindName(d.plan.kind === "sport" ? "sport" : "casino")}
                 {d.plan.kindWhy ? ` — ${d.plan.kindWhy}` : ""}
               </JobRow>
               {!review ? (
                 <>
-                  <JobRow label="Тема">
+                  <JobRow label={t("campaign.simple.theme")}>
                     {d.roll.themeName}
                     {d.plan.visualWhy ? ` — ${d.plan.visualWhy}` : ""}
                   </JobRow>
                   <PartRows d={d} brief={brief} u={u} />
                 </>
               ) : null}
-              {d.langNote ? <JobRow label="Язык">{d.langNote}</JobRow> : null}
-              <JobRow label="Заголовок">
+              {d.langNote ? <JobRow label={t("campaign.simple.rows.lang")}>{d.langNote}</JobRow> : null}
+              <JobRow label={t("campaign.simple.rows.headline")}>
                 {briefHeadline(brief)}
-                {d.plan.headlineFromBrief ? " (из ТЗ)" : ""}
+                {d.plan.headlineFromBrief ? t("campaign.simple.rows.fromTz") : ""}
               </JobRow>
-              <JobRow label="Кнопка">{brief.cta}</JobRow>
-              <JobRow label="Ссылка">{brief.link ? `${brief.link}${d.linkFrom === "site" ? " (сайт бренда — трекера в ТЗ нет)" : ""}` : "нет в ТЗ"}</JobRow>
+              <JobRow label={t("campaign.simple.rows.cta")}>{brief.cta}</JobRow>
+              <JobRow label={t("campaign.simple.rows.link")}>
+                {brief.link ? `${brief.link}${d.linkFrom === "site" ? t("campaign.simple.rows.linkSite") : ""}` : t("campaign.simple.rows.noLink")}
+              </JobRow>
               {auto?.img ? (
                 <>
-                  <JobRow label="Лого">{auto.img.logoFrom === "brief" ? "из ТЗ" : auto.img.logoFrom === "site" ? "с сайта бренда" : "нет — бренд текстом"}</JobRow>
-                  <JobRow label="Гамма">
-                    {auto.img.colorFrom === "brand"
-                      ? "фирменный цвет из ТЗ"
-                      : auto.img.colorFrom === "site"
-                        ? "фирменный цвет с сайта"
-                        : auto.img.colorFrom === "ref"
-                          ? "с референса"
-                          : auto.img.colorFrom === "style"
-                            ? "палитра стиля из ТЗ"
-                            : "по сгенерированному фону"}
+                  <JobRow label={t("campaign.simple.rows.logo")}>
+                    {t(auto.img.logoFrom === "brief" ? "campaign.simple.rows.logoTz" : auto.img.logoFrom === "site" ? "campaign.simple.rows.logoSite" : "campaign.simple.rows.logoNone")}
                   </JobRow>
-                  {auto.img.refFrom ? <JobRow label="Референс">{auto.img.refFrom === "main" ? "главный визуал — уходит в баннеры" : "персонаж — уходит в баннеры"}</JobRow> : null}
+                  <JobRow label={t("campaign.simple.rows.color")}>
+                    {t(
+                      auto.img.colorFrom === "brand"
+                        ? "campaign.simple.rows.colorBrand"
+                        : auto.img.colorFrom === "site"
+                          ? "campaign.simple.rows.colorSite"
+                          : auto.img.colorFrom === "ref"
+                            ? "campaign.simple.rows.colorRef"
+                            : auto.img.colorFrom === "style"
+                              ? "campaign.simple.rows.colorStyle"
+                              : "campaign.simple.rows.colorBg",
+                    )}
+                  </JobRow>
+                  {auto.img.refFrom ? <JobRow label={t("campaign.simple.rows.ref")}>{t(auto.img.refFrom === "main" ? "campaign.simple.rows.refMain" : "campaign.simple.rows.refChar")}</JobRow> : null}
                 </>
               ) : null}
             </>

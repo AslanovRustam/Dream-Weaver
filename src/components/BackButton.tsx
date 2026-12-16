@@ -9,6 +9,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { useT } from "@/lib/i18n";
 
 const BACK_BTN =
   "inline-flex min-h-11 w-fit items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-white/5 hover:text-foreground";
@@ -16,7 +17,7 @@ const BACK_BTN =
 export function BackButton({
   href,
   onClick,
-  label = "Назад",
+  label,
   className,
 }: {
   href?: string;
@@ -24,6 +25,8 @@ export function BackButton({
   label?: string;
   className?: string;
 }) {
+  const t = useT();
+  label = label ?? t("pages.common.back");
   const inner = (
     <>
       <ArrowLeft className="h-4 w-4 shrink-0" />

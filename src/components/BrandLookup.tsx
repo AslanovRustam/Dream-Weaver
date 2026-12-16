@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { lookupBrand, BrandLookupError, type BrandLookupResult } from "@/lib/brandLookup";
 import { looksLikeUrl, nameFromHost } from "@/lib/brandExtract";
 import { prepareLogo } from "@/lib/imageCompress";
+import { useT } from "@/lib/i18n";
 
 export type BrandLookupFound = {
   brandName: string;
@@ -32,6 +33,7 @@ export function BrandLookup({
   onFound: (found: BrandLookupFound) => void;
   className?: string;
 }) {
+  const t = useT();
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -59,12 +61,12 @@ export function BrandLookup({
       });
       toast[r.is_clean_logo ? "success" : "warning"](
         r.is_clean_logo
-          ? "Бренд найден — лого и название заполнены"
-          : "Похоже на маркетинговое изображение, не чистый логотип — проверьте результат",
+          ? t("pages.brand.found")
+          : t("pages.brand.notClean"),
       );
     } catch (e) {
       setError(
-        e instanceof BrandLookupError ? e.message : "Не удалось найти бренд — загрузите логотип вручную ниже",
+        e instanceof BrandLookupError ? e.message : t("pages.brand.fail"),
       );
     } finally {
       setLoading(false);
@@ -74,7 +76,7 @@ export function BrandLookup({
   return (
     <div className={className}>
       <label className="block text-xs font-medium text-foreground/70">
-        Найти по сайту бренда
+        {t("pages.brand.label")}
       </label>
       <div className="mt-1 flex items-center gap-1.5">
         <input
@@ -87,15 +89,15 @@ export function BrandLookup({
               void run();
             }
           }}
-          placeholder="Например, grandcasino.com"
+          placeholder={t("pages.brand.placeholder")}
           className="w-full rounded-md border border-border bg-elevated px-3 py-2 text-sm outline-none focus:border-foreground"
         />
         <button
           type="button"
           onClick={() => void run()}
           disabled={!query.trim() || loading}
-          aria-label="Найти"
-          title="Найти логотип и цвета на сайте"
+          aria-label={t("pages.brand.find")}
+          title={t("pages.brand.findTitle")}
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border text-foreground/70 transition hover:border-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
         >
           {loading ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />}
@@ -116,7 +118,7 @@ export function BrandLookup({
         </div>
       ) : (
         <p className="mt-1.5 text-xs text-foreground/50">
-          Укажите адрес сайта — ИИ вытащит логотип и определит фирменные цвета.
+          {t("pages.brand.hint")}
         </p>
       )}
     </div>

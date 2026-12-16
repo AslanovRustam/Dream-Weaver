@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 
 import { AppHeader } from "@/components/AppHeader";
+import { useT } from "@/lib/i18n";
 import { AppShell } from "@/components/AppShell";
 import { BackButton } from "@/components/BackButton";
 import {
@@ -47,168 +48,50 @@ import {
 // auto-expand matches. Answers reference real flows (history, "Безопасность"
 // block in the account, content-language selector, Enterprise → support mailto).
 // ─────────────────────────────────────────────────────────────────────────────
-type FaqItem = { id: string; q: string; a: string };
-type FaqGroup = { id: string; title: string; icon: typeof Coins; items: FaqItem[] };
+type FaqGroup = { id: string; icon: typeof Coins; items: string[] };
 
+// Texts live in the i18n dictionary: pages.help.groups.<id> and
+// pages.help.faq.<itemId>.q / .a
 const FAQ_GROUPS: FaqGroup[] = [
   {
     id: "credits",
-    title: "Кредиты и оплата",
     icon: Coins,
-    items: [
-      {
-        id: "credits-how",
-        q: "Как начисляются и списываются кредиты?",
-        a: "Кредиты — внутренняя валюта студии. Они списываются за каждую генерацию: баннер, лендинг, playable или видео. Текущий баланс виден в шапке рядом с профилем и в личном кабинете. Когда кредитов мало, чип с балансом подсвечивается — это сигнал пополнить заранее.",
-      },
-      {
-        id: "credits-cost",
-        q: "Сколько кредитов стоит одна генерация?",
-        a: "Стоимость зависит от инструмента и параметров: видео и playable расходуют больше, чем один статичный баннер. Списание показывается при запуске генерации, а полную историю трат видно в личном кабинете — в блоке «История использования».",
-      },
-      {
-        id: "credits-topup",
-        q: "Как пополнить баланс или оплатить тариф?",
-        a: "Откройте раздел «Тарифы» (кнопка в шапке или в личном кабинете), выберите план и нажмите «Выбрать план». Для индивидуального объёма выберите план «Корпоративный» — откроется письмо в поддержку, и мы подберём условия под ваши задачи.",
-      },
-      {
-        id: "credits-empty",
-        q: "Что делать, если кредиты закончились?",
-        a: "Пока баланс на нуле, запуск новых генераций недоступен. Пополните баланс в разделе «Тарифы» — доступ восстановится сразу после оплаты. Уже созданные проекты и вся история при этом сохраняются.",
-      },
-    ],
+    items: ["credits-how", "credits-cost", "credits-topup", "credits-empty"],
   },
   {
     id: "generation",
-    title: "Генерация и экспорт",
     icon: Wand2,
-    items: [
-      {
-        id: "gen-banner",
-        q: "Как сгенерировать баннер?",
-        a: "Откройте раздел «Баннер», задайте тематику, стиль и нужные форматы, при желании добавьте референс — и нажмите «Сгенерировать». Результат появится справа: его можно перегенерировать или сохранить в историю.",
-      },
-      {
-        id: "gen-landing",
-        q: "Как собрать лендинг?",
-        a: "В разделе «Лендинг» опишите оффер и выберите структуру. Студия соберёт страницу по блокам, а их можно поправить в визуальном редакторе. Готовый проект сохраняется в истории и доступен для повторного открытия.",
-      },
-      {
-        id: "gen-playable",
-        q: "Как сделать playable?",
-        a: "Раздел «Playable» собирает интерактивную мини-механику под кампанию. Выберите тип механики и параметры, запустите генерацию и предпросмотрите результат прямо в браузере перед сохранением.",
-      },
-      {
-        id: "gen-video",
-        q: "Как сгенерировать видео?",
-        a: "В разделе «Видео» задайте сценарий или промпт и параметры ролика, затем запустите генерацию. Это дольше, чем статика, — прогресс отображается на карточке генерации, а готовый ролик попадает в историю.",
-      },
-      {
-        id: "gen-brief",
-        q: "Как загрузить ТЗ и заполнить поля автоматически?",
-        a: "В любом генераторе (баннер, лендинг, playable, видео, письма) вверху настроек есть блок «Загрузить ТЗ». Вставьте текст задания или прикрепите файл .docx / .pdf / .txt и нажмите «Разобрать ТЗ» — ИИ прочитает бриф и предложит два действия: «Заполнить поля» (подставит извлечённые значения в форму) или «Сгенерировать продукт» (заполнит поля и сразу запустит генерацию). Формат .doc не поддерживается — пересохраните как .docx.",
-      },
-      {
-        id: "gen-resizes",
-        q: "Как скачать готовый пакет ресайзов?",
-        a: "После генерации баннера нажмите на скачивание в карточке результата — студия соберёт все выбранные форматы в один пакет. Если ссылка недоступна, значит генерация или сборка ресайзов ещё не завершилась: дождитесь окончания и повторите.",
-      },
-    ],
+    items: ["gen-banner", "gen-landing", "gen-playable", "gen-video", "gen-brief", "gen-resizes"],
   },
   {
     id: "email",
-    title: "Письма и рассылки",
     icon: Mail,
-    items: [
-      {
-        id: "email-create",
-        q: "Как собрать письмо для рассылки?",
-        a: "Откройте раздел «Генератор писем». Заполните тему, прехедер, бренд, заголовок, текст и кнопку — справа сразу обновляется живой предпросмотр настоящего письма. Выберите стиль (промо, дайджест, анонс, минимал) и акцентный цвет, затем нажмите «Сохранить письмо». Сохранённые письма доступны в кабинете рассылок.",
-      },
-      {
-        id: "email-send",
-        q: "Как отправить рассылку?",
-        a: "В разделе «Кабинет рассылок» в блоке «Создать рассылку» выберите сохранённое письмо и аудиторию, проверьте число получателей и нажмите «Отправить рассылку». Кампания появится в таблице ниже со статусом «Отправлена» и статистикой доставки.",
-      },
-      {
-        id: "email-audiences",
-        q: "Какие аудитории доступны?",
-        a: "Аудитории — это сегменты подписчиков: «Все подписчики», «VIP-игроки», «Депозиторы», «Неактивные 30 дней», «Новые (7 дней)». У каждой показан размер. Аудитория выбирается при создании рассылки и определяет число получателей.",
-      },
-      {
-        id: "email-stats",
-        q: "Где смотреть открытия и клики?",
-        a: "В кабинете рассылок вверху — KPI за выбранный период (отправлено, доставлено, открытия, клики, Open Rate, CTR) и график открытий и кликов по дням. По каждой кампании в таблице видны получатели, открытия, Open Rate, клики, CTR и дата отправки.",
-      },
-    ],
+    items: ["email-create", "email-send", "email-audiences", "email-stats"],
   },
   {
     id: "ads",
-    title: "Рекламные кабинеты и статистика",
     icon: Megaphone,
-    items: [
-      {
-        id: "ads-connect",
-        q: "Как подключить рекламный кабинет?",
-        a: "Откройте раздел «Рекламные кабинеты» и нажмите «Подключить» на нужной площадке — Meta (Facebook/Instagram), Google Ads или TikTok Ads. Подключённые кабинеты появятся в списке ниже со статусом; там же их можно отключить.",
-      },
-      {
-        id: "ads-stats",
-        q: "Что показывает раздел «Статистика»?",
-        a: "Сводную аналитику по подключённым кабинетам: KPI (расход, показы, клики, CTR, конверсии, CPC, CPA) с изменением к прошлому периоду, график динамики по выбранной метрике и диапазону дат, а также таблицу кампаний с сортировкой по любому показателю.",
-      },
-      {
-        id: "ads-to-banner",
-        q: "Можно ли создать баннер под кампанию?",
-        a: "Да — в таблице кампаний в разделе «Статистика» у каждой строки есть кнопка перехода в генератор баннеров, чтобы быстро собрать креатив под эту кампанию.",
-      },
-      {
-        id: "ads-demo",
-        q: "Данные кабинетов реальные?",
-        a: "Сейчас подключение и статистика работают в демо-режиме — данные симулируются для демонстрации интерфейса. Реальная авторизация площадок и выгрузка статистики подключаются через их OAuth и API-ключи.",
-      },
-    ],
+    items: ["ads-connect", "ads-stats", "ads-to-banner", "ads-demo"],
   },
   {
     id: "account",
-    title: "Аккаунт и доступ",
     icon: UserCog,
-    items: [
-      {
-        id: "acc-email",
-        q: "Как сменить email?",
-        a: "Email меняет администратор вручную — напишите в поддержку с текущего адреса, и мы обновим его. Это защищает аккаунт от несанкционированной смены доступа.",
-      },
-      {
-        id: "acc-password",
-        q: "Как сменить пароль?",
-        a: "Пароль меняется самостоятельно в личном кабинете — в блоке «Безопасность». Если вы входите через Google, там же можно задать пароль и включить вход по паролю.",
-      },
-      {
-        id: "acc-history",
-        q: "Где посмотреть историю проектов?",
-        a: "Все сгенерированные баннеры, лендинги, playable и видео собраны в разделе «История». Проекты можно переименовывать, дублировать, восстанавливать из корзины и открывать заново.",
-      },
-      {
-        id: "acc-language",
-        q: "Чем управляет переключатель «Язык генерации»?",
-        a: "Он задаёт язык создаваемого контента — текстов на баннерах, лендингах и в роликах. Интерфейс студии при этом остаётся русским. Переключатель находится в шапке рядом с профилем.",
-      },
-    ],
+    items: ["acc-email", "acc-password", "acc-history", "acc-language"],
   },
 ];
 
 const SUPPORT_EMAIL = "support@gen-go.ai";
-const TOPICS = ["Технический вопрос", "Оплата", "Предложение", "Другое"] as const;
+const TOPICS = ["tech", "payment", "idea", "other"] as const;
 
 export default function HelpPage() {
+  const t = useT();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [openItems, setOpenItems] = useState<string[]>([]);
 
   useEffect(() => {
-    document.title = "Помощь и поддержка — GenGO";
-  }, []);
+    document.title = t("pages.help.docTitle");
+  }, [t]);
 
   // Arriving at /help#contact (from the header "Написать в поддержку" or the Hub
   // help card) smoothly scrolls to the support section. scroll-mt on the target
@@ -219,6 +102,18 @@ export default function HelpPage() {
     if (el) requestAnimationFrame(() => el.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, []);
 
+  // Localized FAQ, resolved for the current UI language (search runs on it too).
+  const groups = FAQ_GROUPS.map((g) => ({
+    id: g.id,
+    icon: g.icon,
+    title: t(`pages.help.groups.${g.id}`),
+    items: g.items.map((id) => ({
+      id,
+      q: t(`pages.help.faq.${id}.q`),
+      a: t(`pages.help.faq.${id}.a`),
+    })),
+  }));
+
   useEffect(() => {
     const q = query.trim().toLowerCase();
     if (!q) {
@@ -227,15 +122,17 @@ export default function HelpPage() {
     }
     const ids: string[] = [];
     for (const g of FAQ_GROUPS) {
-      for (const it of g.items) {
-        if (it.q.toLowerCase().includes(q) || it.a.toLowerCase().includes(q)) ids.push(it.id);
+      for (const id of g.items) {
+        const qq = t(`pages.help.faq.${id}.q`).toLowerCase();
+        const aa = t(`pages.help.faq.${id}.a`).toLowerCase();
+        if (qq.includes(q) || aa.includes(q)) ids.push(id);
       }
     }
     setOpenItems(ids);
-  }, [query]);
+  }, [query, t]);
 
   const q = query.trim().toLowerCase();
-  const filteredGroups = FAQ_GROUPS.map((g) => ({
+  const filteredGroups = groups.map((g) => ({
     ...g,
     items: q
       ? g.items.filter((it) => it.q.toLowerCase().includes(q) || it.a.toLowerCase().includes(q))
@@ -266,10 +163,10 @@ export default function HelpPage() {
         <BackButton onClick={goBack} className="-ml-2 mb-4" />
 
         <header className="text-center">
-          <span className="ds-overline ds-overline-accent">Центр поддержки</span>
-          <h1 className="ds-h1 mt-3">Как мы можем помочь?</h1>
+          <span className="ds-overline ds-overline-accent">{t("pages.help.overline")}</span>
+          <h1 className="ds-h1 mt-3">{t("pages.help.title")}</h1>
           <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
-            Найдите ответ в базе знаний или напишите нам — обычно отвечаем в течение 24 часов.
+            {t("pages.help.subtitle")}
           </p>
 
           <Link
@@ -277,7 +174,7 @@ export default function HelpPage() {
             className="mt-4 inline-flex min-h-10 items-center gap-2 rounded-xl border border-accent-green/30 bg-accent-green/[0.06] px-3.5 text-sm font-medium text-foreground transition hover:bg-accent-green/10"
           >
             <GraduationCap className="h-4 w-4 text-accent-green" />
-            Впервые в студии? Пройдите быстрый старт
+            {t("pages.help.onboardingLink")}
           </Link>
 
           <div className="mt-6">
@@ -287,15 +184,15 @@ export default function HelpPage() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Искать в базе знаний…"
-                aria-label="Поиск по базе знаний"
+                placeholder={t("pages.help.searchPlaceholder")}
+                aria-label={t("pages.help.searchAria")}
                 className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-hint sm:text-sm"
               />
               {query ? (
                 <button
                   type="button"
                   onClick={() => setQuery("")}
-                  aria-label="Очистить поиск"
+                  aria-label={t("pages.help.clearSearch")}
                   className="relative flex shrink-0 text-muted-foreground transition after:absolute after:-inset-2.5 after:content-[''] hover:text-foreground"
                 >
                   <X className="h-4 w-4" />
@@ -306,14 +203,13 @@ export default function HelpPage() {
         </header>
 
         <section className="mt-10">
-          <h2 className="ds-h3 mb-4">Частые вопросы</h2>
+          <h2 className="ds-h3 mb-4">{t("pages.help.faqTitle")}</h2>
 
           {noResults ? (
             <div className="rounded-2xl border border-border bg-card p-8 text-center shadow-card">
-              <p className="text-sm font-medium">Ничего не найдено</p>
+              <p className="text-sm font-medium">{t("pages.help.noResultsTitle")}</p>
               <p className="mx-auto mt-1 max-w-xs ds-caption">
-                По запросу «{query.trim()}» ответов нет. Задайте вопрос через форму ниже — мы
-                поможем.
+                {t("pages.help.noResultsText", { query: query.trim() })}
               </p>
             </div>
           ) : (
@@ -360,29 +256,29 @@ export default function HelpPage() {
         </section>
 
         <section id="contact" className="mt-10 scroll-mt-24">
-          <h2 className="ds-h3 mb-1">Не нашли ответ?</h2>
+          <h2 className="ds-h3 mb-1">{t("pages.help.contactTitle")}</h2>
           <p className="mb-4 text-sm text-muted-foreground">
-            Выберите удобный способ связи — или опишите вопрос в форме ниже.
+            {t("pages.help.contactSubtitle")}
           </p>
 
           <div className="grid gap-4 sm:grid-cols-3">
             <ContactCard
               icon={Mail}
-              title="Электронная почта"
+              title={t("pages.help.contact.emailTitle")}
               subtitle={SUPPORT_EMAIL}
               href={`mailto:${SUPPORT_EMAIL}`}
-              cta="Написать письмо"
+              cta={t("pages.help.contact.emailCta")}
             />
             <ContactCard
               icon={Send}
               title="Telegram"
-              subtitle="Оперативные ответы в мессенджере"
+              subtitle={t("pages.help.contact.telegramSubtitle")}
               soon
             />
             <ContactCard
               icon={MessageCircle}
-              title="Онлайн-чат"
-              subtitle="Прямо в интерфейсе студии"
+              title={t("pages.help.contact.chatTitle")}
+              subtitle={t("pages.help.contact.chatSubtitle")}
               soon
             />
           </div>
@@ -412,6 +308,7 @@ function ContactCard({
   cta?: string;
   soon?: boolean;
 }) {
+  const t = useT();
   return (
     <div className="flex flex-col rounded-2xl border border-border bg-card p-5 shadow-card">
       <span
@@ -429,7 +326,7 @@ function ContactCard({
         {soon ? (
           <span className="ds-pill ds-pill-neutral">
             <span className="ds-dot" />
-            Скоро
+            {t("pages.help.soon")}
           </span>
         ) : (
           <a
@@ -450,6 +347,7 @@ function ContactCard({
 // real POST /api/support (fields: topic, email, message, screenshot) once it
 // exists; keep the success/error states below.
 function SupportForm() {
+  const t = useT();
   const [topic, setTopic] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
@@ -475,12 +373,12 @@ function SupportForm() {
     // when the value CHANGES, so without this, re-picking the same file after a
     // rejection would be a silent no-op.
     if (!f.type.startsWith("image/")) {
-      setError("Скриншот должен быть изображением (PNG или JPG).");
+      setError(t("pages.help.form.errNotImage"));
       if (fileRef.current) fileRef.current.value = "";
       return;
     }
     if (f.size > 5 * 1024 * 1024) {
-      setError("Файл больше 5 МБ — прикрепите изображение поменьше.");
+      setError(t("pages.help.form.errTooBig"));
       if (fileRef.current) fileRef.current.value = "";
       return;
     }
@@ -492,15 +390,15 @@ function SupportForm() {
     e.preventDefault();
     setError("");
     if (!topic) {
-      setError("Выберите тему обращения.");
+      setError(t("pages.help.form.errTopic"));
       return;
     }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setError("Укажите корректный email для ответа.");
+      setError(t("pages.help.form.errEmail"));
       return;
     }
     if (message.trim().length < 10) {
-      setError("Опишите вопрос подробнее — минимум 10 символов.");
+      setError(t("pages.help.form.errMessage"));
       return;
     }
     setStatus("sending");
@@ -511,9 +409,9 @@ function SupportForm() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Форма обращения</CardTitle>
+        <CardTitle>{t("pages.help.form.title")}</CardTitle>
         <CardDescription>
-          Опишите вопрос — ответим на указанный email в течение 24 часов.
+          {t("pages.help.form.description")}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -522,13 +420,13 @@ function SupportForm() {
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-accent-green/15 text-accent-green">
               <CheckCircle2 className="h-6 w-6" />
             </span>
-            <p className="ds-h4 mt-4">Обращение отправлено</p>
+            <p className="ds-h4 mt-4">{t("pages.help.form.sentTitle")}</p>
             <p className="mt-1.5 max-w-sm text-sm text-muted-foreground">
-              Мы ответим в течение 24 часов на{" "}
+              {t("pages.help.form.sentText")}{" "}
               <span className="text-foreground">{email.trim()}</span>.
             </p>
             <Button variant="outline" className="mt-5 min-h-11 w-full sm:w-auto" onClick={reset}>
-              Отправить ещё одно
+              {t("pages.help.form.sendAnother")}
             </Button>
           </div>
         ) : (
@@ -536,16 +434,16 @@ function SupportForm() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="help-topic" className="mb-2 block ds-label">
-                  Тема обращения
+                  {t("pages.help.form.topicLabel")}
                 </label>
                 <Select value={topic} onValueChange={setTopic}>
                   <SelectTrigger id="help-topic" className={fieldCls}>
-                    <SelectValue placeholder="Выберите тему" />
+                    <SelectValue placeholder={t("pages.help.form.topicPlaceholder")} />
                   </SelectTrigger>
                   <SelectContent>
-                    {TOPICS.map((t) => (
-                      <SelectItem key={t} value={t}>
-                        {t}
+                    {TOPICS.map((id) => (
+                      <SelectItem key={id} value={id}>
+                        {t(`pages.help.form.topics.${id}`)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -553,7 +451,7 @@ function SupportForm() {
               </div>
               <div>
                 <label htmlFor="help-email" className="mb-2 block ds-label">
-                  Email для ответа
+                  {t("pages.help.form.emailLabel")}
                 </label>
                 <Input
                   id="help-email"
@@ -569,12 +467,12 @@ function SupportForm() {
 
             <div>
               <label htmlFor="help-message" className="mb-2 block ds-label">
-                Описание проблемы
+                {t("pages.help.form.messageLabel")}
               </label>
               <Textarea
                 id="help-message"
                 rows={5}
-                placeholder="Расскажите, что произошло и в каком разделе…"
+                placeholder={t("pages.help.form.messagePlaceholder")}
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 className="text-base sm:text-sm"
@@ -599,7 +497,7 @@ function SupportForm() {
                       setFile(null);
                       if (fileRef.current) fileRef.current.value = "";
                     }}
-                    aria-label="Убрать файл"
+                    aria-label={t("pages.help.form.removeFile")}
                     className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition hover:bg-white/10 hover:text-foreground"
                   >
                     <X className="h-4 w-4" />
@@ -612,10 +510,10 @@ function SupportForm() {
                   className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[color:var(--border-strong)] bg-elevated px-4 text-sm text-muted-foreground transition hover:border-white/28 hover:text-foreground sm:w-auto sm:justify-start"
                 >
                   <Paperclip className="h-4 w-4" />
-                  Прикрепить скриншот
+                  {t("pages.help.form.attach")}
                 </button>
               )}
-              <p className="mt-1.5 ds-caption">PNG или JPG до 5 МБ, необязательно.</p>
+              <p className="mt-1.5 ds-caption">{t("pages.help.form.attachHint")}</p>
             </div>
 
             {error ? <p className="text-sm text-destructive">{error}</p> : null}
@@ -629,18 +527,17 @@ function SupportForm() {
                 {status === "sending" ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Отправляем…
+                    {t("pages.help.form.sending")}
                   </>
                 ) : (
                   <>
                     <Send className="h-4 w-4" />
-                    Отправить обращение
+                    {t("pages.help.form.submit")}
                   </>
                 )}
               </Button>
               <p className="ds-caption">
-                Демонстрационная отправка: форма имитирует обращение. Подключение к реальной
-                поддержке появится позже.
+                {t("pages.help.form.demoNote")}
               </p>
             </div>
           </form>

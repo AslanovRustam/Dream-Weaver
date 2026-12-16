@@ -1,3 +1,15 @@
+import { campaign } from "./parts/campaign";
+import { simple } from "./parts/simple";
+import { banner } from "./parts/banner";
+import { gif } from "./parts/gif";
+import { video } from "./parts/video";
+import { landing } from "./parts/landing";
+import { playable } from "./parts/playable";
+import { email } from "./parts/email";
+import { history } from "./parts/history";
+import { pages } from "./parts/pages";
+import { shared } from "./parts/shared";
+
 // Russian is the source of truth for every interface string: the Messages
 // type is derived from this object, so a key that does not exist here cannot
 // be referenced anywhere, and EN/UK are checked against it.
@@ -195,7 +207,7 @@ export const ru = {
       igaming: "iGaming — основной сценарий, а не повод для бана",
       formats: "Размеры под источники трафика",
       check: "Проверка перед модерацией",
-      langs: "RU · UK · EN",
+      langs: "RU · UA · EN",
     },
     mosaic: { landing: "Лендинг · Колесо", playable: "Плейбл · Aviator", banner: "Баннер" },
     check: {
@@ -318,4 +330,15 @@ export const ru = {
       },
     },
   },
+  campaign: campaign.ru,
+  simple: simple.ru,
+  banner: banner.ru,
+  gif: gif.ru,
+  video: video.ru,
+  landing: landing.ru,
+  playable: playable.ru,
+  email: email.ru,
+  history: history.ru,
+  pages: pages.ru,
+  shared: shared.ru,
 };

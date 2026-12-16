@@ -16,6 +16,7 @@ import { LogIn, Sparkles, UserPlus, X } from "lucide-react";
 
 import { useAppRole } from "@/lib/roles";
 import { AUTH_REQUIRED_EVENT } from "@/lib/api-client";
+import { useT } from "@/lib/i18n";
 
 type GateValue = {
   isGuest: boolean;
@@ -27,8 +28,9 @@ type GateValue = {
 
 const GateContext = createContext<GateValue | null>(null);
 
-const DEFAULT_REASON = "Создавайте креативы, сохраняйте проекты и получайте кредиты.";
-const GENERATE_REASON = "Генерация и ИИ-подсказки доступны после входа. Зарегистрируйтесь или войдите.";
+// Sentinels resolved to the UI language in GateModal; callers may still pass their own text.
+const DEFAULT_REASON = "__gate_default__";
+const GENERATE_REASON = "__gate_generate__";
 
 export function AuthGateProvider({ children }: { children: ReactNode }) {
   const { isGuest } = useAppRole();
@@ -73,8 +75,15 @@ export function useAuthGate(): GateValue {
   return ctx;
 }
 
-function GateModal({ reason, onClose }: { reason: string; onClose: () => void }) {
+function GateModal({ reason: rawReason, onClose }: { reason: string; onClose: () => void }) {
   const router = useRouter();
+  const t = useT();
+  const reason =
+    rawReason === DEFAULT_REASON
+      ? t("pages.common.auth.reasonDefault")
+      : rawReason === GENERATE_REASON
+        ? t("pages.common.auth.reasonGenerate")
+        : rawReason;
   const go = (href: string) => {
     onClose();
     router.push(href);
@@ -95,7 +104,7 @@ function GateModal({ reason, onClose }: { reason: string; onClose: () => void })
         <button
           type="button"
           onClick={onClose}
-          aria-label="Закрыть"
+          aria-label={t("pages.common.close")}
           className="absolute right-2 top-2 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition hover:text-foreground max-sm:h-11 max-sm:w-11"
         >
           <X className="h-4 w-4" />
@@ -105,7 +114,7 @@ function GateModal({ reason, onClose }: { reason: string; onClose: () => void })
           <Sparkles className="h-6 w-6" />
         </span>
         <h2 id="gate-title" className="ds-h4 text-lg">
-          Зарегистрируйтесь, чтобы продолжить
+          {t("pages.common.auth.modalTitle")}
         </h2>
         <p className="mx-auto mt-1.5 max-w-xs ds-caption">{reason}</p>
 
@@ -116,7 +125,7 @@ function GateModal({ reason, onClose }: { reason: string; onClose: () => void })
             className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
           >
             <UserPlus className="h-4 w-4" />
-            Зарегистрироваться
+            {t("pages.common.auth.signUp")}
           </button>
           <button
             type="button"
@@ -124,7 +133,7 @@ function GateModal({ reason, onClose }: { reason: string; onClose: () => void })
             className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-border px-4 text-sm font-medium text-foreground transition hover:bg-white/5"
           >
             <LogIn className="h-4 w-4" />
-            Войти
+            {t("pages.common.auth.signIn")}
           </button>
         </div>
       </div>
@@ -134,13 +143,16 @@ function GateModal({ reason, onClose }: { reason: string; onClose: () => void })
 
 /** Full-page stand-in for sections a guest may not open at all. */
 export function GuestWall({
-  title = "Раздел доступен после регистрации",
-  description = "Здесь хранятся ваши проекты и кредиты — создайте аккаунт, чтобы получить доступ.",
+  title,
+  description,
 }: {
   title?: string;
   description?: string;
 }) {
   const router = useRouter();
+  const t = useT();
+  title = title ?? t("pages.common.auth.wallTitle");
+  description = description ?? t("pages.common.auth.wallBody");
   return (
     <div className="mx-auto flex max-w-md flex-col items-center px-4 py-24 text-center">
       <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-accent-green/15 text-accent-green">
@@ -155,7 +167,7 @@ export function GuestWall({
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-accent-green px-5 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
         >
           <UserPlus className="h-4 w-4" />
-          Зарегистрироваться
+          {t("pages.common.auth.signUp")}
         </button>
         <button
           type="button"
@@ -163,7 +175,7 @@ export function GuestWall({
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border px-5 text-sm font-medium text-foreground transition hover:bg-white/5"
         >
           <LogIn className="h-4 w-4" />
-          Войти
+          {t("pages.common.auth.signIn")}
         </button>
       </div>
     </div>

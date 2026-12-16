@@ -3,6 +3,8 @@
 // Ход работы автопилота: шаги инструмента по порядку — готово / идёт / ждёт.
 import { Check, Loader2, RotateCcw } from "lucide-react";
 
+import { useT } from "@/lib/i18n";
+
 export type AutoStep = { id: string; label: string };
 
 export function AutoSteps({
@@ -12,7 +14,7 @@ export function AutoSteps({
   error,
   log = [],
   onRetry,
-  retryLabel = "Запустить снова",
+  retryLabel,
 }: {
   steps: AutoStep[];
   /** id шага, который идёт сейчас; null — всё закончено. */
@@ -26,6 +28,7 @@ export function AutoSteps({
   onRetry?: () => void;
   retryLabel?: string;
 }) {
+  const t = useT();
   const at = current ? steps.findIndex((s) => s.id === current) : steps.length;
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-border bg-background/40 p-3 text-sm">
@@ -61,7 +64,7 @@ export function AutoSteps({
           onClick={onRetry}
           className="flex w-fit items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs transition hover:border-foreground/40"
         >
-          <RotateCcw className="h-3.5 w-3.5" /> {retryLabel}
+          <RotateCcw className="h-3.5 w-3.5" /> {retryLabel ?? t("simple.autoSteps.retry")}
         </button>
       ) : null}
     </div>

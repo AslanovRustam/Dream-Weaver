@@ -16,6 +16,7 @@ import { landingStrings, relocalizeExtras, stripExtrasImages, type LandingExtras
 import { humanizeOffer } from "@/lib/offerText";
 import { CHARACTER_PRICE_CREDITS, imageCredits, SLOT_SYMBOLS_PRICE_CREDITS } from "@/lib/credit-estimate";
 import { tzImage, tzImageByRole, type TzUnderstood } from "@/lib/tz/client";
+import { translate } from "@/lib/i18n";
 
 export type MechanicId = "wheel" | "slot" | "crash" | "match";
 
@@ -58,14 +59,8 @@ export type MechanicPlan = {
 
 export const str = (v: unknown, max = 300) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 const HEX = /^#[0-9a-f]{6}$/i;
-const TYPE_LABEL: Record<string, string> = {
-  wheel: "колесо фортуны",
-  slot: "слот-машина",
-  crash: "crash-игра",
-  match: "матч-прогноз",
-  scene: "лендинг-сцена",
-  blocks: "блочный лендинг",
-};
+const TYPE_KNOWN = ["wheel", "slot", "crash", "match", "scene", "blocks"];
+const typeLabel = (id: string) => (TYPE_KNOWN.includes(id) ? translate(`simple.mechanic.typeLower.${id}`) : id);
 const obj = (v: unknown) => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 /** Первое непустое значение по ключам. */
@@ -157,7 +152,7 @@ export async function buildMechanicPlan(o: {
   // Движок мог счесть, что ТЗ лучше подходит другой лендинг: собираем тот, что открыт, но говорим.
   const planType = str(obj(job.plan).type, 12);
   const sameType = !planType || planType === mechanic || !!o.decided;
-  if (!sameType && !edit) notes.push(`По ТЗ лучше подошёл бы другой лендинг (${TYPE_LABEL[planType] ?? planType}) — собрал ${TYPE_LABEL[mechanic]}, как вы открыли.`);
+  if (!sameType && !edit) notes.push(translate("simple.mechanic.note.otherType", { better: typeLabel(planType), built: typeLabel(mechanic) }));
 
   const offerRaw = pick(raw, ["offer"], 200) || str(job.offer, 200);
   const offer = offerRaw ? humanizeOffer(offerRaw, L.code) : "";
@@ -216,10 +211,19 @@ export async function buildMechanicPlan(o: {
   const pairNamed = topicHasPair(job.summary) || job.images.filter((i) => i.role === "character").length > 1 || /2|two|два|двое|пара/i.test(pick(raw, ["characters"], 40));
   const wantLookup = !edit && !!site && (!logoFromTz || !job.brand.name);
 
-  log(edit ? `Переписываю тексты с правкой: «${edit.text}»` : `Пишу заголовок, кнопку и призы на языке «${L.code}»${blocks.length ? `, тексты блоков (${blocks.length})` : ""}`);
-  if (!edit) log(`Подбираю сцену фона${o.icon ? ", иконки механики" : ""} и персонажа${pairNamed ? "ей" : ""} под стиль ТЗ`);
-  if (wantLookup) log(`Ищу лого и цвет бренда на ${site}`);
-  if (L.translate && !edit) log(`Перевожу подписи механики и блоков (${L.code})`);
+  log(
+    edit
+      ? translate("simple.mechanic.log.rewrite", { text: edit.text })
+      : translate("simple.mechanic.log.writing", { lang: L.code }) + (blocks.length ? translate("simple.mechanic.log.blockTexts", { n: blocks.length }) : ""),
+  );
+  if (!edit)
+    log(
+      translate(pairNamed ? "simple.mechanic.log.pickPair" : "simple.mechanic.log.pick", {
+        icons: o.icon ? translate("simple.mechanic.log.icons") : "",
+      }),
+    );
+  if (wantLookup) log(translate("simple.mechanic.log.lookup", { site }));
+  if (L.translate && !edit) log(translate("simple.mechanic.log.translating", { lang: L.code }));
 
   const say = <T,>(p: Promise<T>, msg: (v: T) => string) =>
     p.then((v) => {
@@ -247,7 +251,7 @@ export async function buildMechanicPlan(o: {
         scene: { id: mechanic, fields },
         blocks: edit ? [] : blocks,
       }).then((d) => d?.copy ?? null),
-      (c) => (c?.headline ? `Тексты готовы: «${c.headline}»` : "Тексты от ИИ не пришли — беру тексты из ТЗ"),
+      (c) => (c?.headline ? translate("simple.mechanic.log.textsReady", { headline: c.headline }) : translate("simple.mechanic.log.noTexts")),
     ),
     L.translate && !edit
       ? (() => {
@@ -260,14 +264,14 @@ export async function buildMechanicPlan(o: {
           return post<{ texts?: CampaignI18n }>("/api/translate-texts", { lang: L.code, texts: src }).then((d) => d?.texts ?? null);
         })()
       : Promise.resolve(null),
-    edit ? Promise.resolve(edit.base.bg) : say(suggest(visual, "bg", mechanic), (t) => (t ? "Сцена фона готова" : "")),
-    edit ? Promise.resolve(edit.base.chars.left) : say(suggest(visual, "character", mechanic, "left"), (t) => (t ? "Персонаж придуман" : "")),
+    edit ? Promise.resolve(edit.base.bg) : say(suggest(visual, "bg", mechanic), (t) => (t ? translate("simple.mechanic.log.bgReady") : "")),
+    edit ? Promise.resolve(edit.base.chars.left) : say(suggest(visual, "character", mechanic, "left"), (t) => (t ? translate("simple.mechanic.log.charReady") : "")),
     edit ? Promise.resolve(edit.base.chars.right) : pairNamed ? suggest(visual, "character", mechanic, "right") : none,
     edit ? Promise.resolve(edit.base.icon) : o.icon ? suggest(visual, "icon", mechanic) : none,
     wantLookup
       ? say(
           lookupBrand(site).catch(() => null),
-          (f) => (f ? `Бренд с сайта: ${f.brand_name || site}` : "Сайт бренда не открылся — лого не нашли"),
+          (f) => (f ? translate("simple.mechanic.log.brandFound", { brand: f.brand_name || site }) : translate("simple.mechanic.log.brandFail")),
         )
       : Promise.resolve(null),
   ]);
@@ -277,7 +281,7 @@ export async function buildMechanicPlan(o: {
     if (L.translate && tr) x = { ...applyFlat(x, "extras", tr), strings: kitStringsFrom(tr), htmlLang: L.code };
     else if (L.code !== L.base) {
       x = { ...x, htmlLang: L.code };
-      notes.push("Подписи механики и блоков — на английском: готового перевода на язык ТЗ нет.");
+      notes.push(translate("simple.mechanic.note.english"));
     }
   }
   if (copy?.blocks && Object.keys(copy.blocks).length) x = applyBlockTexts(x, copy.blocks);
@@ -296,7 +300,7 @@ export async function buildMechanicPlan(o: {
         items: x.bonuses.items.map((it, i) => (i === 0 ? { ...it, title, ...(sub ? { text: sub } : {}) } : it)),
       },
     };
-  } else if (!offer && !edit) notes.push("В ТЗ нет оффера — бонусы на странице общие, проверьте их.");
+  } else if (!offer && !edit) notes.push(translate("simple.mechanic.note.noOffer"));
   if (job.legal.length && !edit) x = { ...x, legal: job.legal.join(" · ").slice(0, 300) };
 
   const headline = pick(raw, ["headline", "title"], 60) || str(copy?.headline, 60) || (edit?.base.headline ?? "");
@@ -313,14 +317,14 @@ export async function buildMechanicPlan(o: {
     (found && HEX.test(found.accent_color_hex) ? found.accent_color_hex : "");
 
   const logo = logoFromTz || (found?.is_clean_logo && found.logo_data_url ? await toPng(found.logo_data_url) : "");
-  if (found && !found.is_clean_logo) notes.push("На сайте бренда не нашлось чистого логотипа — на странице название текстом.");
+  if (found && !found.is_clean_logo) notes.push(translate("simple.mechanic.note.noLogo"));
 
   // Референс для фона и персонажей: стиль → главный визуал → персонаж.
   const refId =
     job.images.find((i) => i.role === "style")?.id ?? job.images.find((i) => i.role === "main")?.id ?? job.images.find((i) => i.role === "character")?.id;
 
   const fallbackBg = [job.style.direction, job.style.mood, job.style.palette.join(", ")].filter(Boolean).join(", ");
-  if (!bg && !fallbackBg) notes.push("Фон по умолчанию: подобрать сцену по ТЗ не удалось.");
+  if (!bg && !fallbackBg) notes.push(translate("simple.mechanic.note.defaultBg"));
 
   return {
     u,
@@ -362,18 +366,18 @@ export type ArtPart = { id: string; label: string; credits: number };
 /** Картинки блоков: то же, что соберёт useExtrasAssets.allSteps (по сетке на блок). */
 export function extrasArt(x: LandingExtras): ArtPart[] {
   const out: ArtPart[] = [];
-  if (x.bonuses.on && x.bonuses.items.some((b) => b.title.trim())) out.push({ id: "x-bonuses", label: "картинки бонусов", credits: SLOT_SYMBOLS_PRICE_CREDITS });
-  if (x.games.on && x.games.items.some((g) => g.title.trim())) out.push({ id: "x-games", label: "обложки игр", credits: SLOT_SYMBOLS_PRICE_CREDITS });
-  if (x.look.floaters) out.push({ id: "x-floaters", label: "парящие объекты", credits: SLOT_SYMBOLS_PRICE_CREDITS });
+  if (x.bonuses.on && x.bonuses.items.some((b) => b.title.trim())) out.push({ id: "x-bonuses", label: translate("simple.mechanic.art.bonuses"), credits: SLOT_SYMBOLS_PRICE_CREDITS });
+  if (x.games.on && x.games.items.some((g) => g.title.trim())) out.push({ id: "x-games", label: translate("simple.mechanic.art.games"), credits: SLOT_SYMBOLS_PRICE_CREDITS });
+  if (x.look.floaters) out.push({ id: "x-floaters", label: translate("simple.mechanic.art.floaters"), credits: SLOT_SYMBOLS_PRICE_CREDITS });
   return out;
 }
 
 /** Вся графика по плану: фон, персонажи, своё у механики, картинки блоков. */
 export function planArt(p: MechanicPlan, mechanicParts: ArtPart[]): ArtPart[] {
   return [
-    { id: "bg", label: "фон", credits: BG_CREDITS },
-    ...(p.chars.left.trim() ? [{ id: "char-left", label: "персонаж слева", credits: CHARACTER_PRICE_CREDITS }] : []),
-    ...(p.chars.right.trim() ? [{ id: "char-right", label: "персонаж справа", credits: CHARACTER_PRICE_CREDITS }] : []),
+    { id: "bg", label: translate("simple.mechanic.art.bg"), credits: BG_CREDITS },
+    ...(p.chars.left.trim() ? [{ id: "char-left", label: translate("simple.mechanic.art.charLeft"), credits: CHARACTER_PRICE_CREDITS }] : []),
+    ...(p.chars.right.trim() ? [{ id: "char-right", label: translate("simple.mechanic.art.charRight"), credits: CHARACTER_PRICE_CREDITS }] : []),
     ...mechanicParts,
     ...extrasArt(p.extras),
   ];
@@ -389,10 +393,10 @@ export const costNote = (parts: ArtPart[]) => parts.map((x) => `${x.label} ${x.c
 export function editTargets(text: string): { texts: boolean; bg: boolean; chars: boolean; icon: boolean } {
   const t = text.toLowerCase();
   const r = {
-    texts: /заголов|текст|кнопк|надпис|cta|приз|сектор|бонус|оффер|слоган|призыв|перевод|язык|headline|button|copy/.test(t),
-    bg: /фон|сцен|небо|атмосфер|освещ|background|scene|темн|светл|цвет/.test(t),
-    chars: /персонаж|маскот|девушк|мужчин|женщин|парень|герой|болельщик|character|mascot/.test(t),
-    icon: /иконк|символ|ракет|эмблем|герб|логотип команд|crest|rocket|symbol|icon/.test(t),
+    texts: /заголов|текст|кнопк|надпис|cta|приз|сектор|бонус|оффер|офер|слоган|призыв|заклик|перевод|переклад|язык|мов[аиу]|headline|title|text|button|copy|offer|prize|bonus/.test(t),
+    bg: /фон|сцен|небо|атмосфер|освещ|освітл|background|scene|sky|темн|світл|светл|цвет|колір|dark|light|colou?r|stadium|стадіон|стадион/.test(t),
+    chars: /персонаж|маскот|девушк|дівчин|мужчин|чоловік|женщин|жінк|парень|хлопець|герой|болельщик|вболівальник|character|mascot|girl|woman|\bman\b|guy|hero/.test(t),
+    icon: /иконк|іконк|символ|ракет|эмблем|емблем|герб|логотип команд|crest|rocket|symbol|icon|emblem/.test(t),
   };
   // Ничего не узнали — правим картинку фона и тексты: так правка точно будет видна.
   if (!r.texts && !r.bg && !r.chars && !r.icon) return { texts: true, bg: true, chars: false, icon: false };

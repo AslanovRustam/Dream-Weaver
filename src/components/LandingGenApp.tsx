@@ -2,9 +2,11 @@
 
 import { LivePreview } from "@/components/LivePreview";
 import { track } from "@/lib/analytics";
+import { translate, translateX, useT } from "@/lib/i18n";
+import { sceneName } from "@/lib/i18n/labels";
 // Landing-generator — full "create from scratch" flow, structured like the
 // Banner-generator: three columns on desktop (templates / settings / result),
-// a step wizard on mobile (Назад + sticky "Сгенерировать"). Generation is
+// a step wizard on mobile (Назад + sticky tr("landing.common.generateVerb")). Generation is
 // client-side today (see src/lib/landingGen.ts) but the shape matches the
 // banner so a real API can be slotted in later.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -74,6 +76,21 @@ const ALL_ON: Record<LandingSectionId, boolean> = {
   footer: true,
 };
 
+/** Template name/description in the UI language (data lives in landingGen). */
+function tplName(tp: LandingTemplate): string {
+  if (tp.interactive === "scene" && tp.scenePick) {
+    const sid = tp.scenePick.replace(/^scene-/, "");
+    return translate("landing.gen.tplScene", { name: sceneName(sid, tp.name.replace(/ — премиум$/, "")) });
+  }
+  return translateX(`landing.gen.tpl.${tp.id}.name`, tp.name);
+}
+function tplDesc(tp: LandingTemplate): string {
+  if (tp.interactive === "scene") {
+    return tp.description.replace("Премиум-сцена первым экраном, ниже бонусы, игры, отзывы и FAQ.", translate("landing.gen.tplSceneDesc"));
+  }
+  return translateX(`landing.gen.tpl.${tp.id}.desc`, tp.description);
+}
+
 const VERTICAL_LABEL: Record<LandingVertical, string> = {
   betting: "Sport",
   gambling: "Gambling",
@@ -84,11 +101,11 @@ function compressImageFile(file: File | null, setter: (v: string) => void, maxPx
   if (!file) return;
   const isSvg = file.type === "image/svg+xml" || /\.svg$/i.test(file.name);
   if (!isSvg && !file.type.startsWith("image/")) {
-    alert("Нужен файл изображения — PNG, JPG или SVG.");
+    alert(translate("landing.gen.needImage"));
     return;
   }
   if (file.size > 8 * 1024 * 1024) {
-    alert("Файл слишком большой (макс 8 МБ).");
+    alert(translate("landing.gen.tooBig"));
     return;
   }
   const draw = (src: string, asPng: boolean) => {
@@ -112,11 +129,11 @@ function compressImageFile(file: File | null, setter: (v: string) => void, maxPx
       ctx.drawImage(img, 0, 0, w, h);
       setter(canvas.toDataURL(asPng ? "image/png" : "image/jpeg", 0.85));
     };
-    img.onerror = () => alert("Не удалось обработать изображение. Попробуйте другой файл.");
+    img.onerror = () => alert(translate("landing.gen.processFail"));
     img.src = src;
   };
   const reader = new FileReader();
-  reader.onerror = () => alert("Не удалось прочитать файл. Попробуйте другой.");
+  reader.onerror = () => alert(translate("landing.gen.readFail"));
   if (isSvg) {
     reader.onload = () => {
       const text = reader.result;
@@ -162,6 +179,7 @@ function pruneLandingProjects() {
 }
 
 export function LandingGenApp() {
+  const tr = useT();
   const { isGuest, openGate } = useAuthGate();
   const [templateId, setTemplateId] = useState(() => {
     if (typeof window !== "undefined") {
@@ -242,7 +260,7 @@ export function LandingGenApp() {
   useEffect(() => {
     if (initedRef.current) return;
     initedRef.current = true;
-    document.title = "Лендинг-генератор — GenGO";
+    document.title = tr("landing.gen.docTitle");
     const b = getBrandSettings();
     setBrandName(b.brand_name);
     setBrandLogo(b.brand_logo);
@@ -266,7 +284,7 @@ export function LandingGenApp() {
           }
           window.localStorage.removeItem("dw:landingSeed");
           setMobileTab("settings");
-          toast.success("Данные бренда перенесены из баннера");
+          toast.success(tr("landing.gen.brandTransferred"));
         }
       } catch {
         /* ignore malformed seed */
@@ -326,15 +344,15 @@ export function LandingGenApp() {
   const toggleSec = (id: keyof typeof openSec) => setOpenSec((p) => ({ ...p, [id]: !p[id] }));
   const landSections = fromBanner
     ? [
-        { id: "structure", title: "Структура", done: sectionsOn },
-        { id: "cta", title: "CTA и детали", done: true },
+        { id: "structure", title: tr("landing.gen.secStructure"), done: sectionsOn },
+        { id: "cta", title: tr("landing.gen.secCta"), done: true },
       ]
     : [
-        { id: "subject", title: "Тематика", done: subject.trim().length > 0 },
-        { id: "occasion", title: "Событие", done: true },
-        { id: "brand", title: "Бренд", done: true },
-        { id: "structure", title: "Структура", done: sectionsOn },
-        { id: "cta", title: "CTA и детали", done: true },
+        { id: "subject", title: tr("landing.common.topic"), done: subject.trim().length > 0 },
+        { id: "occasion", title: tr("landing.gen.secOccasion"), done: true },
+        { id: "brand", title: tr("landing.common.brand"), done: true },
+        { id: "structure", title: tr("landing.gen.secStructure"), done: sectionsOn },
+        { id: "cta", title: tr("landing.gen.secCta"), done: true },
       ];
   const vertical = fromBanner ? bannerVertical : template.vertical;
   const accent = fromBanner ? accentForVertical(bannerVertical) : template.accent;
@@ -375,11 +393,11 @@ export function LandingGenApp() {
       return;
     }
     if (subject.trim().length === 0) {
-      toast.error("Заполните тематику лендинга");
+      toast.error(tr("landing.gen.needTopic"));
       return;
     }
     if (!sectionsOn) {
-      toast.error("Выберите хотя бы один блок");
+      toast.error(tr("landing.gen.needBlock"));
       return;
     }
     persistBrand();
@@ -411,7 +429,7 @@ export function LandingGenApp() {
       router.push(`/landing/editor/${projectId}`);
     } catch {
       setStatus("idle");
-      toast.error("Не удалось открыть редактор. Попробуйте ещё раз.");
+      toast.error(tr("landing.gen.editorFail"));
     }
   };
 
@@ -422,7 +440,7 @@ export function LandingGenApp() {
           never push the page into a scroll — only the middle column scrolls
           internally, the templates column and the pinned CTA stay fixed. */}
       <div className="flex flex-col p-0 lg:h-[calc(100vh-4rem-1px)] lg:flex-row lg:gap-6 lg:overflow-hidden lg:p-3">
-        <h1 className="sr-only">Лендинг-генератор</h1>
+        <h1 className="sr-only">{tr("landing.gen.title")}</h1>
 
         {/* COLUMN 1 — templates / verticals. Hidden in from-banner mode: the
             vertical is inherited from the banner, so the picker isn't needed
@@ -458,7 +476,7 @@ export function LandingGenApp() {
                 onClick={() => setMobileTab("templates")}
                 className="inline-flex min-h-11 w-fit items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
               >
-                <ArrowLeft className="h-4 w-4" />К шаблонам
+                <ArrowLeft className="h-4 w-4" />{tr("landing.gen.toTemplates")}
               </button>
               <SectionDots sections={landSections} />
             </div>
@@ -478,10 +496,10 @@ export function LandingGenApp() {
                     style={{ background: template.gradient }}
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block ds-caption">Выбранный шаблон</span>
-                    <span className="block truncate text-sm font-medium">{template.name}</span>
+                    <span className="block ds-caption">{tr("landing.gen.selectedTpl")}</span>
+                    <span className="block truncate text-sm font-medium">{tplName(template)}</span>
                   </span>
-                  <span className="shrink-0 ds-caption text-accent-green lg:hidden">Сменить</span>
+                  <span className="shrink-0 ds-caption text-accent-green lg:hidden">{tr("landing.gen.change")}</span>
                 </button>
               ) : null}
               <BriefUploader
@@ -512,9 +530,9 @@ export function LandingGenApp() {
                         />
                       ) : null}
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium">Перенесено из баннера</span>
+                        <span className="block text-sm font-medium">{tr("landing.gen.fromBanner")}</span>
                         <span className="block truncate ds-caption">
-                          {[brandName || "Без бренда", creativeLangShort(language), subject.trim()]
+                          {[brandName || tr("landing.gen.noBrand"), creativeLangShort(language), subject.trim()]
                             .filter(Boolean)
                             .join(" · ")}
                         </span>
@@ -538,7 +556,7 @@ export function LandingGenApp() {
                               <button
                                 type="button"
                                 onClick={() => setBrandLogo("")}
-                                aria-label="Удалить логотип"
+                                aria-label={tr("landing.gen.removeLogo")}
                                 className="absolute -right-2 -top-2 rounded-full bg-foreground p-1 text-background hover:opacity-80 after:absolute after:-inset-2.5 after:content-['']"
                               >
                                 <X size={12} />
@@ -551,7 +569,7 @@ export function LandingGenApp() {
                               className="flex h-24 w-full flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border ds-caption hover:border-foreground/40 hover:text-foreground/80"
                             >
                               <Upload size={16} />
-                              Лого
+                              {tr("landing.gen.logo")}
                             </button>
                           )}
                           <input
@@ -568,12 +586,12 @@ export function LandingGenApp() {
                           type="text"
                           value={brandName}
                           onChange={(e) => setBrandName(e.target.value)}
-                          placeholder="Название бренда / проекта"
+                          placeholder={tr("landing.gen.brandPh")}
                           className="h-12 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                         />
                         <div>
                           <label className="mb-1.5 block ds-label">
-                            Тематика лендинга{" "}
+                            {tr("landing.gen.topicTitle")}{" "}
                             <span className="text-[color:var(--status-error)]">*</span>
                           </label>
                           <textarea
@@ -581,13 +599,13 @@ export function LandingGenApp() {
                             onChange={(e) => setSubject(e.target.value)}
                             rows={3}
                             className="min-h-[88px] w-full resize-y rounded-lg border border-border bg-elevated px-3 py-2.5 text-sm outline-none focus:border-accent-green"
-                            placeholder="Тематика лендинга…"
+                            placeholder={tr("landing.gen.topicPh")}
                           />
                         </div>
                         <select
                           value={language}
                           onChange={(e) => setLanguage(e.target.value)}
-                          aria-label="Язык лендинга"
+                          aria-label={tr("landing.gen.langAria")}
                           className="h-12 rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                         >
                           {CREATIVE_LANGUAGES.map((l) => (
@@ -597,7 +615,7 @@ export function LandingGenApp() {
                           ))}
                         </select>
                         <p className="ds-caption">
-                          Данные унаследованы от баннера — отредактируйте при необходимости.
+                          {tr("landing.gen.inherited")}
                         </p>
                       </div>
                     ) : null}
@@ -608,12 +626,12 @@ export function LandingGenApp() {
                       <div className="min-w-0">
                         <p className="flex items-center gap-1.5 ds-h4">
                           <ImageIcon className="h-4 w-4 text-accent-green" />
-                          Баннер как Hero
+                          {tr("landing.gen.bannerAsHero")}
                         </p>
                         <p className="mt-0.5 ds-caption">
                           {bannerImage
-                            ? "Использовать сгенерированный баннер как главное изображение Hero-секции."
-                            : "Изображение баннера недоступно — Hero сгенерируется по тематике."}
+                            ? tr("landing.gen.bannerAsHeroOn")
+                            : tr("landing.gen.bannerAsHeroOff")}
                         </p>
                       </div>
                       <button
@@ -637,20 +655,20 @@ export function LandingGenApp() {
                       <div className="mt-3 overflow-hidden rounded-lg border border-border bg-black">
                         <img
                           src={bannerImage}
-                          alt="Баннер"
+                          alt={tr("landing.gen.bannerAlt")}
                           className="mx-auto max-h-40 w-full object-contain"
                         />
                       </div>
                     ) : null}
                     <p className="mt-2 ds-micro text-muted-foreground">
-                      Вертикаль «{VERTICAL_LABEL[vertical]}» унаследована от баннера
+                      {tr("landing.gen.verticalInherited", { v: VERTICAL_LABEL[vertical] })}
                     </p>
                   </div>
                 </>
               ) : (
                 <>
                   <SettingsSection
-                    title="Тематика лендинга"
+                    title={tr("landing.gen.topicTitle")}
                     required
                     done={subject.trim().length > 0}
                     open={openSec.subject}
@@ -661,12 +679,12 @@ export function LandingGenApp() {
                       onChange={(e) => setSubject(e.target.value)}
                       rows={3}
                       className="min-h-[96px] w-full resize-y rounded-lg border border-border bg-elevated px-3 py-2.5 text-sm outline-none focus:border-accent-green"
-                      placeholder="Например: лендинг для приветственного бонуса казино — 100% на депозит + 200 фриспинов…"
+                      placeholder={tr("landing.gen.topicPh2")}
                     />
                   </SettingsSection>
 
                   <SettingsSection
-                    title="Событие / повод"
+                    title={tr("landing.gen.occasionTitle")}
                     done
                     open={openSec.occasion}
                     onToggle={() => toggleSec("occasion")}
@@ -676,12 +694,12 @@ export function LandingGenApp() {
                       value={occasion}
                       onChange={(e) => setOccasion(e.target.value)}
                       className="h-12 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
-                      placeholder="Новый год, чемпионат, Black Friday…"
+                      placeholder={tr("landing.gen.occasionPh")}
                     />
                   </SettingsSection>
 
                   <SettingsSection
-                    title="Бренд"
+                    title={tr("landing.common.brand")}
                     done
                     open={openSec.brand}
                     onToggle={() => toggleSec("brand")}
@@ -698,7 +716,7 @@ export function LandingGenApp() {
                             <button
                               type="button"
                               onClick={() => setBrandLogo("")}
-                              aria-label="Удалить логотип"
+                              aria-label={tr("landing.gen.removeLogo")}
                               className="absolute -right-2 -top-2 rounded-full bg-foreground p-1 text-background hover:opacity-80 after:absolute after:-inset-2.5 after:content-['']"
                             >
                               <X size={12} />
@@ -711,7 +729,7 @@ export function LandingGenApp() {
                             className="flex h-24 w-full flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border ds-caption hover:border-foreground/40 hover:text-foreground/80"
                           >
                             <Upload size={16} />
-                            Лого
+                            {tr("landing.gen.logo")}
                           </button>
                         )}
                         <input
@@ -728,13 +746,13 @@ export function LandingGenApp() {
                         type="text"
                         value={brandName}
                         onChange={(e) => setBrandName(e.target.value)}
-                        placeholder="Название бренда / проекта"
+                        placeholder={tr("landing.gen.brandPh")}
                         className="h-12 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                       />
                       <select
                         value={language}
                         onChange={(e) => setLanguage(e.target.value)}
-                        aria-label="Язык лендинга"
+                        aria-label={tr("landing.gen.langAria")}
                         className="h-12 rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                       >
                         {CREATIVE_LANGUAGES.map((l) => (
@@ -745,20 +763,20 @@ export function LandingGenApp() {
                       </select>
                     </div>
                     <p className="mt-2 ds-caption">
-                      По умолчанию язык берётся из шапки. Логотип и название попадут на лендинг.
+                      {tr("landing.gen.langHint")}
                     </p>
                   </SettingsSection>
                 </>
               )}
 
               <SettingsSection
-                title="Структура лендинга"
+                title={tr("landing.gen.structureTitle")}
                 done={sectionsOn}
                 open={openSec.structure}
                 onToggle={() => toggleSec("structure")}
               >
                 <p className="mb-3 ds-caption">
-                  Какие блоки включить в генерацию. По умолчанию включены все.
+                  {tr("landing.gen.structureHint")}
                 </p>
                 <div className="flex flex-col gap-1">
                   {LANDING_SECTIONS.map((s) => {
@@ -783,14 +801,14 @@ export function LandingGenApp() {
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                            {s.label}
+                            {translateX(`landing.gen.section.${s.id}.label`, s.label)}
                             {s.compliance ? (
                               <span className="rounded-full border border-[color:var(--status-premium)]/40 bg-[color:var(--status-premium)]/10 px-1.5 py-0.5 ds-micro text-[color:var(--status-premium)]">
-                                рекомендуется
+                                {tr("landing.gen.recommended")}
                               </span>
                             ) : null}
                           </span>
-                          <span className="mt-0.5 block ds-caption">{s.hint}</span>
+                          <span className="mt-0.5 block ds-caption">{translateX(`landing.gen.section.${s.id}.hint`, s.hint)}</span>
                         </span>
                       </button>
                     );
@@ -798,13 +816,13 @@ export function LandingGenApp() {
                 </div>
                 {!sectionsOn ? (
                   <p className="mt-2 ds-micro text-[color:var(--status-error)]">
-                    Выберите хотя бы один блок для генерации.
+                    {tr("landing.gen.needBlockGen")}
                   </p>
                 ) : null}
               </SettingsSection>
 
               <SettingsSection
-                title="CTA и детали"
+                title={tr("landing.gen.secCta")}
                 done
                 open={openSec.cta}
                 onToggle={() => toggleSec("cta")}
@@ -812,7 +830,7 @@ export function LandingGenApp() {
                 <div className="flex flex-col gap-4">
                   <div>
                     <label className="mb-1.5 block ds-label">
-                      Текст CTA-кнопки <span className="text-muted-foreground">(опционально)</span>
+                      {tr("landing.gen.ctaText")} <span className="text-muted-foreground">{tr("landing.gen.optional")}</span>
                     </label>
                     <input
                       type="text"
@@ -820,19 +838,19 @@ export function LandingGenApp() {
                       onChange={(e) => setCtaText(e.target.value)}
                       maxLength={32}
                       className="h-12 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
-                      placeholder="Играть сейчас · Забрать бонус · Сделать ставку"
+                      placeholder={tr("landing.gen.ctaPh")}
                     />
                   </div>
                   <div>
                     <label className="mb-1.5 block ds-label">
-                      Детали оффера <span className="text-muted-foreground">(опционально)</span>
+                      {tr("landing.gen.offerDetails")} <span className="text-muted-foreground">{tr("landing.gen.optional")}</span>
                     </label>
                     <textarea
                       value={offerDetails}
                       onChange={(e) => setOfferDetails(e.target.value)}
                       rows={2}
                       className="min-h-[72px] w-full resize-y rounded-lg border border-border bg-elevated px-3 py-2.5 text-sm outline-none focus:border-accent-green"
-                      placeholder="Условия акции, вейджер, срок действия, мин. депозит…"
+                      placeholder={tr("landing.gen.offerPh")}
                     />
                   </div>
                 </div>
@@ -847,11 +865,11 @@ export function LandingGenApp() {
               disabled={!canGenerate}
               className="min-h-12 w-full rounded-lg bg-accent-green px-8 text-base font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-0 lg:py-3 lg:text-sm"
             >
-              {status === "loading" ? "Открываем редактор…" : "Сгенерировать"}
+              {status === "loading" ? tr("landing.gen.opening") : tr("landing.common.generateVerb")}
             </button>
             {subject.trim().length === 0 && status !== "loading" ? (
               <p className="mt-2 text-center text-xs text-muted-foreground">
-                Заполните «Тематика лендинга», чтобы сгенерировать
+                {tr("landing.gen.fillTopic")}
               </p>
             ) : null}
           </div>
@@ -895,7 +913,7 @@ function TemplateTile({
             className="aspect-[4/3] w-full rounded-md bg-[#0b0d12] bg-cover bg-center"
             fallback={{ background: template.gradient }}
           />
-          <p className="truncate text-xs font-medium">{template.name}</p>
+          <p className="truncate text-xs font-medium">{tplName(template)}</p>
           {selected && (
             <span className="absolute right-1.5 top-1.5 rounded-full bg-accent-green p-0.5 text-on-accent">
               <Check size={10} />
@@ -904,8 +922,8 @@ function TemplateTile({
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-[220px] text-left">
-        <p className="font-medium">{template.name}</p>
-        <p className="mt-0.5 text-muted-foreground">{template.description}</p>
+        <p className="font-medium">{tplName(template)}</p>
+        <p className="mt-0.5 text-muted-foreground">{tplDesc(template)}</p>
       </TooltipContent>
     </Tooltip>
   );
@@ -940,6 +958,7 @@ function LandingTemplateSidebar({
   /** Над поиском — переключатель режима. */
   top?: ReactNode;
 }) {
+  const tr = useT();
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(LANDING_CATEGORIES_ACTIVE.map((c) => [c.id, true])),
@@ -952,9 +971,10 @@ function LandingTemplateSidebar({
   const q = query.trim().toLowerCase();
   const searching = q.length > 0;
   const filterActive = categoryFilter !== "all";
+  const catLabel = (o?: { id: string; label: string }) => (o?.id === "all" ? tr("landing.gen.allCategories") : (o?.label ?? ""));
   const draftLabel =
-    LANDING_CATEGORY_OPTIONS.find((o) => o.id === draftCategory)?.label ?? "Все категории";
-  const appliedLabel = LANDING_CATEGORY_OPTIONS.find((o) => o.id === categoryFilter)?.label ?? "";
+    catLabel(LANDING_CATEGORY_OPTIONS.find((o) => o.id === draftCategory)) || tr("landing.gen.allCategories");
+  const appliedLabel = catLabel(LANDING_CATEGORY_OPTIONS.find((o) => o.id === categoryFilter));
 
   const clearFilter = () => {
     setCategoryFilter("all");
@@ -992,7 +1012,9 @@ function LandingTemplateSidebar({
           (t) =>
             !q ||
             t.name.toLowerCase().includes(q) ||
-            t.description.toLowerCase().includes(q),
+            t.description.toLowerCase().includes(q) ||
+            tplName(t).toLowerCase().includes(q) ||
+            tplDesc(t).toLowerCase().includes(q),
         );
         return { ...cat, templates };
       })
@@ -1006,7 +1028,7 @@ function LandingTemplateSidebar({
       className="flex w-full min-w-0 flex-col overflow-hidden border-border bg-panel max-lg:h-[calc(100dvh-4rem)] lg:h-full lg:w-auto lg:flex-[2] lg:rounded-2xl lg:border"
     >
       <div className="border-b border-border px-4 py-2.5">
-        <h2 className="ds-h4">Шаблоны</h2>
+        <h2 className="ds-h4">{tr("landing.gen.templates")}</h2>
       </div>
       {top ? <div className="px-4 pt-3">{top}</div> : null}
       <div ref={filterRef} className="relative px-4 pb-2 pt-2">
@@ -1016,13 +1038,13 @@ function LandingTemplateSidebar({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Поиск по шаблонам"
+            placeholder={tr("landing.gen.searchPh")}
             className="min-w-0 flex-1 bg-transparent text-sm text-foreground/70 placeholder:text-foreground/70 focus:outline-none"
           />
           <button
             type="button"
             onClick={openFilter}
-            aria-label="Фильтр"
+            aria-label={tr("landing.gen.filter")}
             aria-expanded={filterOpen}
             className={`relative -mr-1 flex shrink-0 items-center justify-center rounded-md p-1 transition after:absolute after:-inset-2.5 after:content-[''] ${
               filterActive || filterOpen
@@ -1052,7 +1074,7 @@ function LandingTemplateSidebar({
               onClick={clearFilter}
               className="text-xs text-muted-foreground transition hover:text-foreground"
             >
-              Очистить
+              {tr("landing.gen.clear")}
             </button>
           </div>
         )}
@@ -1060,7 +1082,7 @@ function LandingTemplateSidebar({
         <MobileScrim open={filterOpen} onClose={closeFilter} />
         {filterOpen && (
           <div className="absolute left-4 right-4 top-full z-50 mt-1 rounded-lg border border-border bg-popover p-3 text-foreground shadow-xl">
-            <p className="mb-2 ds-h4">Категория</p>
+            <p className="mb-2 ds-h4">{tr("landing.gen.category")}</p>
             <div className="relative">
               <button
                 type="button"
@@ -1092,7 +1114,7 @@ function LandingTemplateSidebar({
                             : "text-foreground hover:bg-white/10"
                         }`}
                       >
-                        {opt.label}
+                        {catLabel(opt)}
                         {active && <Check size={14} />}
                       </button>
                     );
@@ -1108,11 +1130,11 @@ function LandingTemplateSidebar({
           <div className="flex flex-col items-center gap-3 px-2 py-12 text-center">
             <Search className="h-7 w-7 text-muted-foreground/40" />
             <div className="space-y-1">
-              <p className="text-sm font-medium text-foreground">Ничего не найдено</p>
+              <p className="text-sm font-medium text-foreground">{tr("landing.gen.nothing")}</p>
               <p className="ds-caption">
                 {q
-                  ? `По запросу «${query.trim()}» шаблонов нет`
-                  : "В этой категории пока нет шаблонов"}
+                  ? tr("landing.gen.noResults", { q: query.trim() })
+                  : tr("landing.gen.emptyCategory")}
               </p>
             </div>
             {(searching || filterActive) && (
@@ -1124,7 +1146,7 @@ function LandingTemplateSidebar({
                 }}
                 className="rounded-lg border border-border px-3 py-1.5 text-xs text-foreground transition hover:bg-white/5"
               >
-                Сбросить
+                {tr("landing.common.reset")}
               </button>
             )}
           </div>

@@ -19,33 +19,32 @@ import {
   getConnectedAccounts,
   getStats,
 } from "@/lib/ads";
+import { useT } from "@/lib/i18n";
 
 type MetricKey = "spend" | "impressions" | "clicks" | "conversions";
 
-const RANGES = [
-  { days: 7, label: "7 дней" },
-  { days: 30, label: "30 дней" },
-  { days: 90, label: "90 дней" },
+const RANGES = [{ days: 7 }, { days: 30 }, { days: 90 }];
+
+// Labels come from t(`pages.stats.metric.${key}`) at render.
+const KPI_DEFS: { key: keyof Kpis; fmt: (n: number) => string }[] = [
+  { key: "spend", fmt: fmtMoney },
+  { key: "impressions", fmt: fmtInt },
+  { key: "clicks", fmt: fmtInt },
+  { key: "ctr", fmt: fmtPct },
+  { key: "conversions", fmt: fmtInt },
+  { key: "cpc", fmt: fmtMoney },
+  { key: "cpa", fmt: fmtMoney },
 ];
 
-const KPI_DEFS: { key: keyof Kpis; label: string; fmt: (n: number) => string }[] = [
-  { key: "spend", label: "Расход", fmt: fmtMoney },
-  { key: "impressions", label: "Показы", fmt: fmtInt },
-  { key: "clicks", label: "Клики", fmt: fmtInt },
-  { key: "ctr", label: "CTR", fmt: fmtPct },
-  { key: "conversions", label: "Конверсии", fmt: fmtInt },
-  { key: "cpc", label: "CPC", fmt: fmtMoney },
-  { key: "cpa", label: "CPA", fmt: fmtMoney },
-];
-
-const METRICS: { key: MetricKey; label: string; money?: boolean }[] = [
-  { key: "spend", label: "Расход", money: true },
-  { key: "clicks", label: "Клики" },
-  { key: "impressions", label: "Показы" },
-  { key: "conversions", label: "Конверсии" },
+const METRICS: { key: MetricKey; money?: boolean }[] = [
+  { key: "spend", money: true },
+  { key: "clicks" },
+  { key: "impressions" },
+  { key: "conversions" },
 ];
 
 export function StatsApp() {
+  const t = useT();
   const [accounts, setAccounts] = useState<AdAccount[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [days, setDays] = useState(30);
@@ -67,21 +66,21 @@ export function StatsApp() {
 
   const exportCsv = () => {
     const header = [
-      "Кампания",
-      "Площадка",
-      "Статус",
-      "Расход",
-      "Показы",
-      "Клики",
+      t("pages.stats.csv.campaign"),
+      t("pages.stats.csv.platform"),
+      t("pages.stats.csv.status"),
+      t("pages.stats.metric.spend"),
+      t("pages.stats.metric.impressions"),
+      t("pages.stats.metric.clicks"),
       "CTR %",
       "CPC",
-      "Конверсии",
+      t("pages.stats.metric.conversions"),
       "CPA",
     ];
     const rows = campaigns.map((c) => [
       c.name,
       PLATFORM_BY_ID.get(c.platform)?.name ?? c.platform,
-      c.status === "active" ? "активна" : "пауза",
+      c.status === "active" ? t("pages.stats.active") : t("pages.stats.paused"),
       num2(c.spend),
       c.impressions,
       c.clicks,
@@ -148,13 +147,13 @@ export function StatsApp() {
         <div className="ds-card mt-8 flex flex-col items-center gap-4 rounded-2xl p-10 text-center">
           <Megaphone className="h-8 w-8 text-accent-green" />
           <p className="ds-body max-w-md text-muted-foreground">
-            Нет подключённых кабинетов. Подключите площадку, чтобы увидеть статистику.
+            {t("pages.stats.empty")}
           </p>
           <Link
             href="/ads"
             className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
           >
-            Подключить кабинет
+            {t("pages.stats.connectAccount")}
           </Link>
         </div>
       </div>
@@ -197,7 +196,7 @@ export function StatsApp() {
                 days === r.days ? "bg-white/10 text-foreground" : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              {r.label}
+              {t("pages.stats.days", { n: r.days })}
             </button>
           ))}
         </div>
@@ -207,7 +206,7 @@ export function StatsApp() {
         {KPI_DEFS.map((k) => (
           <KpiTile
             key={k.key}
-            label={k.label}
+            label={t(`pages.stats.metric.${k.key}`)}
             value={k.fmt(stats.totals[k.key])}
             delta={stats.deltas[k.key]}
           />
@@ -216,7 +215,7 @@ export function StatsApp() {
 
       <section className="ds-card mt-4 rounded-2xl p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="ds-h4">Динамика</p>
+          <p className="ds-h4">{t("pages.stats.dynamics")}</p>
           <div className="flex rounded-lg border border-border p-0.5">
             {METRICS.map((m) => (
               <button
@@ -227,7 +226,7 @@ export function StatsApp() {
                   metric === m.key ? "bg-white/10 text-foreground" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {m.label}
+                {t(`pages.stats.metric.${m.key}`)}
               </button>
             ))}
           </div>
@@ -265,7 +264,7 @@ export function StatsApp() {
                   fontSize: 12,
                 }}
                 labelStyle={{ color: "var(--muted-foreground, #9AA3B2)" }}
-                formatter={(v: number) => [money ? fmtMoney(v) : fmtInt(v), METRICS.find((m) => m.key === metric)!.label]}
+                formatter={(v: number) => [money ? fmtMoney(v) : fmtInt(v), t(`pages.stats.metric.${metric}`)]}
                 labelFormatter={(d: string) => d}
               />
               <Area
@@ -284,16 +283,16 @@ export function StatsApp() {
 
       <section className="ds-card mt-4 overflow-hidden rounded-2xl">
         <div className="flex items-center justify-between gap-3 p-5 pb-3">
-          <p className="ds-h4">Кампании</p>
+          <p className="ds-h4">{t("pages.stats.campaigns")}</p>
           <div className="flex items-center gap-3">
-            <span className="ds-caption">{campaigns.length} шт.</span>
+            <span className="ds-caption">{t("pages.stats.count", { n: campaigns.length })}</span>
             <button
               type="button"
               onClick={exportCsv}
               className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-white/5 px-3 text-sm font-medium transition hover:border-accent-green/50 hover:text-accent-green"
             >
               <Download className="h-4 w-4 text-accent-green" />
-              Экспорт CSV
+              {t("pages.stats.exportCsv")}
             </button>
           </div>
         </div>
@@ -301,13 +300,13 @@ export function StatsApp() {
           <table className="w-full min-w-[760px] border-collapse text-sm">
             <thead>
               <tr className="border-y border-border text-left ds-caption">
-                <th className="px-5 py-2 font-medium">Кампания</th>
-                <SortTh label="Расход" col="spend" {...{ sortKey, sortDir, setSort }} />
-                <SortTh label="Показы" col="impressions" {...{ sortKey, sortDir, setSort }} />
-                <SortTh label="Клики" col="clicks" {...{ sortKey, sortDir, setSort }} />
+                <th className="px-5 py-2 font-medium">{t("pages.stats.csv.campaign")}</th>
+                <SortTh label={t("pages.stats.metric.spend")} col="spend" {...{ sortKey, sortDir, setSort }} />
+                <SortTh label={t("pages.stats.metric.impressions")} col="impressions" {...{ sortKey, sortDir, setSort }} />
+                <SortTh label={t("pages.stats.metric.clicks")} col="clicks" {...{ sortKey, sortDir, setSort }} />
                 <SortTh label="CTR" col="ctr" {...{ sortKey, sortDir, setSort }} />
                 <SortTh label="CPC" col="cpc" {...{ sortKey, sortDir, setSort }} />
-                <SortTh label="Конв." col="conversions" {...{ sortKey, sortDir, setSort }} />
+                <SortTh label={t("pages.stats.convShort")} col="conversions" {...{ sortKey, sortDir, setSort }} />
                 <SortTh label="CPA" col="cpa" {...{ sortKey, sortDir, setSort }} />
                 <th className="px-5 py-2" />
               </tr>
@@ -330,11 +329,11 @@ export function StatsApp() {
                           <Link
                             href={`/stats/${encodeURIComponent(c.id)}`}
                             className="truncate font-medium transition hover:text-accent-green"
-                            title="Открыть кампанию"
+                            title={t("pages.stats.openCampaign")}
                           >
                             {c.name}
                           </Link>
-                          <p className="ds-caption">{p.short} · {c.status === "active" ? "активна" : "пауза"}</p>
+                          <p className="ds-caption">{p.short} · {c.status === "active" ? t("pages.stats.active") : t("pages.stats.paused")}</p>
                         </div>
                       </div>
                     </td>
@@ -349,8 +348,8 @@ export function StatsApp() {
                       <button
                         type="button"
                         onClick={() => createBannerFor(c)}
-                        title="Создать баннер для кампании"
-                        aria-label={`Создать баннер для кампании ${c.name}`}
+                        title={t("pages.stats.createBanner")}
+                        aria-label={t("pages.stats.createBannerFor", { name: c.name })}
                         className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border text-muted-foreground transition hover:border-accent-green/50 hover:text-accent-green"
                       >
                         <ImagePlus className="h-4 w-4" />
@@ -365,21 +364,21 @@ export function StatsApp() {
       </section>
 
       <p className="ds-caption mt-6">
-        Демо-режим: данные симулируются детерминированно. Подключите реальные API площадок, чтобы
-        видеть фактическую статистику.
+        {t("pages.stats.demoNote")}
       </p>
     </div>
   );
 }
 
 function Header() {
+  const t = useT();
   return (
     <header className="flex flex-wrap items-end justify-between gap-4">
       <div>
-        <p className="ds-overline text-accent-green">Аналитика</p>
-        <h1 className="ds-h1 mt-1">Статистика</h1>
+        <p className="ds-overline text-accent-green">{t("pages.stats.overline")}</p>
+        <h1 className="ds-h1 mt-1">{t("pages.stats.title")}</h1>
         <p className="ds-body mt-2 max-w-xl text-muted-foreground">
-          Расход, показы, клики и конверсии по подключённым кабинетам.
+          {t("pages.stats.subtitle")}
         </p>
       </div>
       <Link
@@ -387,7 +386,7 @@ function Header() {
         className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-white/5 px-4 text-sm font-medium transition hover:border-white/25 hover:bg-white/10"
       >
         <Megaphone className="h-4 w-4 text-accent-green" />
-        Кабинеты
+        {t("pages.stats.accounts")}
       </Link>
     </header>
   );

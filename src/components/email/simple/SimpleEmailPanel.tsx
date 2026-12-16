@@ -12,7 +12,9 @@ import { AutoSteps } from "@/components/simple/AutoSteps";
 import { CheckOutcome } from "@/components/simple/CheckOutcome";
 import { NextTools } from "@/components/simple/NextTools";
 import { TzEditBox } from "@/components/simple/TzEditBox";
-import { TzInputBox, type TzExample } from "@/components/simple/TzInputBox";
+import { TzInputBox, tzExample, type TzExample } from "@/components/simple/TzInputBox";
+import { useT } from "@/lib/i18n";
+import { emailTemplateName } from "@/lib/i18n/labels";
 import { JobRow, TzJobCard } from "@/components/simple/TzJobCard";
 import { TzPlanGate } from "@/components/simple/TzPlanGate";
 import type { TzCheck, TzRunInput, TzUnderstood } from "@/lib/tz/client";
@@ -44,28 +46,12 @@ export type EmailAutoState = {
   accepted?: boolean;
 };
 
-const EXAMPLES: TzExample[] = [
-  {
-    label: "Приветственное письмо",
-    text: "Приветственное письмо новым игрокам казино StarSpin: бонус 100% до 50 000 ₽ + 100 фриспинов, вейджер x35, минимальный депозит 500 ₽. Русский язык, кнопка «Забрать бонус», ссылка https://starspin.example/welcome. Шаги активации. 18+, играйте ответственно.",
-  },
-  {
-    label: "Возвращение игрока",
-    text: "Реактивация: игроки, которые не заходили 30 дней. 30 фриспинов в Book of Dead без депозита, действуют 3 дня. Английский язык, тёплый тон «We miss you». Египетская тема, золото и бирюза. 18+ Gamble responsibly.",
-  },
-  {
-    label: "Турнир по слотам",
-    text: "Анонс турнира в слотах Pragmatic Play: призовой фонд €20 000, 1–7 декабря, топ-100 игроков получают призы. Немецкий язык, шаги участия, кнопка «Jetzt teilnehmen». Новогодний стиль, снег и неон. 18+.",
-  },
-  {
-    label: "Матч дня",
-    text: "Беттинг-рассылка: матч дня Барселона — Реал, повышенный коэффициент 2.75 на победу Барселоны, ставка до €100. Испанский язык, кнопка «Apostar ahora». Ночной стадион, гранатово-синие цвета. 18+ Juega con responsabilidad.",
-  },
-];
+const EXAMPLES: TzExample[] = ["welcome", "reactivation", "tournament", "match"].map((id) => tzExample(`simple.examples.email.${id}`));
 
 /** Правка про картинку, а не про тексты письма. */
 export const isImageEdit = (t: string) =>
-  /картин|изображ|рисун|персонаж|сцен|визуал|фото|шапк|баннер|hero/i.test(t) || (/фон/i.test(t) && !/письм|текст|кнопк/i.test(t));
+  /картин|изображ|зображ|рисун|малюн|персонаж|сцен|визуал|візуал|фото|шапк|баннер|банер|hero|image|picture|photo|character|scene|visual/i.test(t) ||
+  (/фон|background/i.test(t) && !/письм|лист|текст|кнопк|email|text|button/i.test(t));
 
 export function SimpleEmailPanel({
   auto,
@@ -98,17 +84,18 @@ export function SimpleEmailPanel({
   onRegenHero: () => void;
   onAccept: () => void;
 }) {
+  const t = useT();
   const plan = auto?.plan;
   const u = auto?.u;
   const steps = [
-    { id: "reading", label: "Читаю ТЗ, файлы и ссылки — выбираю шаблон и пишу тексты" },
-    { id: "building", label: "Собираю письмо: бренд, лого, цвета, ссылки" },
+    { id: "reading", label: t("simple.email.step.reading") },
+    { id: "building", label: t("simple.email.step.building") },
     ...(auto?.heroFromTz
-      ? [{ id: "hero", label: "Ставлю картинку из ТЗ" }]
+      ? [{ id: "hero", label: t("simple.email.step.heroFromTz") }]
       : auto?.wantHero && (!plan || plan.heroPrompt)
-        ? [{ id: "hero", label: "Рисую картинку письма" }]
+        ? [{ id: "hero", label: t("simple.email.step.hero") }]
         : []),
-    { id: "checking", label: "Проверяю письмо по требованиям ТЗ" },
+    { id: "checking", label: t("simple.email.step.checking") },
   ];
   const current = !auto || auto.phase === "done" ? null : auto.phase === "error" ? (auto.errorAt ?? "reading") : auto.phase;
   const tpl = plan ? templateOf(plan) : null;
@@ -126,10 +113,8 @@ export function SimpleEmailPanel({
         examples={EXAMPLES}
         busy={busy}
         estimate={estimate}
-        placeholder={
-          "Напишите, какое письмо нужно, или вставьте ТЗ целиком: повод, оффер, гео и язык, тексты, ссылка на сайт и лендинг, юридические строки.\nМожно перетащить сюда файл ТЗ (.docx, .pdf), лого и референсы."
-        }
-        options={[{ id: "hero", label: "Сгенерировать картинку письма ИИ", default: true }]}
+        placeholder={t("simple.email.placeholder")}
+        options={[{ id: "hero", label: t("simple.email.optHero"), default: true }]}
         onRun={onRun}
       />
 
@@ -148,27 +133,27 @@ export function SimpleEmailPanel({
         <TzPlanGate
           u={u}
           cost={auto.wantHero && plan.heroPrompt && !plan.heroFromImageId ? heroPrice : null}
-          costNote={auto.wantHero && plan.heroPrompt ? "Кредиты — только за картинку письма; тексты бесплатно." : undefined}
+          costNote={auto.wantHero && plan.heroPrompt ? t("simple.email.costNote") : undefined}
           busy={busy}
           onRun={onGateRun}
           onEdit={onGateEdit}
         >
           {tpl ? (
             <div>
-              <span className="text-muted-foreground">Шаблон: </span>
-              {tpl.name}
+              <span className="text-muted-foreground">{t("simple.common.row.template")}: </span>
+              {emailTemplateName(tpl.id, tpl.name)}
               {plan.templateWhy ? ` — ${plan.templateWhy}` : ""}
             </div>
           ) : null}
           {plan.subject ? (
             <div>
-              <span className="text-muted-foreground">Тема: </span>
+              <span className="text-muted-foreground">{t("simple.email.row.subject")}: </span>
               {plan.subject}
             </div>
           ) : null}
           {plan.preheader ? (
             <div>
-              <span className="text-muted-foreground">Прехедер: </span>
+              <span className="text-muted-foreground">{t("simple.email.row.preheader")}: </span>
               {plan.preheader}
             </div>
           ) : null}
@@ -182,35 +167,35 @@ export function SimpleEmailPanel({
           rows={
             <>
               {tpl ? (
-                <JobRow label="Шаблон">
-                  {tpl.name}
+                <JobRow label={t("simple.common.row.template")}>
+                  {emailTemplateName(tpl.id, tpl.name)}
                   {plan.templateWhy ? ` — ${plan.templateWhy}` : ""}
                 </JobRow>
               ) : null}
-              {plan.subject ? <JobRow label="Тема">{plan.subject}</JobRow> : null}
-              {plan.preheader ? <JobRow label="Прехедер">{plan.preheader}</JobRow> : null}
-              {plan.offerLine ? <JobRow label="Оффер в письме">{plan.offerLine}</JobRow> : null}
+              {plan.subject ? <JobRow label={t("simple.email.row.subject")}>{plan.subject}</JobRow> : null}
+              {plan.preheader ? <JobRow label={t("simple.email.row.preheader")}>{plan.preheader}</JobRow> : null}
+              {plan.offerLine ? <JobRow label={t("simple.email.row.offer")}>{plan.offerLine}</JobRow> : null}
               {plan.ctaText ? (
-                <JobRow label="Кнопка">
+                <JobRow label={t("simple.common.row.cta")}>
                   {plan.ctaText}
                   {plan.ctaUrl ? <span className="break-all text-muted-foreground"> → {plan.ctaUrl}</span> : null}
                 </JobRow>
               ) : null}
-              <JobRow label="Картинка">
+              <JobRow label={t("simple.email.row.image")}>
                 {auto?.heroFromTz
-                  ? "из ТЗ, как есть"
+                  ? t("simple.email.image.fromTz")
                   : !auto?.wantHero
-                    ? "без картинки — в шапке бренд"
+                    ? t("simple.email.image.none")
                     : plan.heroPrompt
-                      ? "рисует ИИ, без текста на картинке"
-                      : "не нужна этому письму"}
+                      ? t("simple.email.image.ai")
+                      : t("simple.email.image.notNeeded")}
               </JobRow>
             </>
           }
         >
           {auto?.added?.length ? (
             <div className="text-xs">
-              <div className="mb-1 text-muted-foreground">Дописал в письмо обязательные строки из ТЗ</div>
+              <div className="mb-1 text-muted-foreground">{t("simple.email.added")}</div>
               <ul className="list-disc pl-4">
                 {auto.added.map((a, i) => (
                   <li key={i}>{a}</li>
@@ -219,7 +204,7 @@ export function SimpleEmailPanel({
             </div>
           ) : null}
           {auto?.heroError ? (
-            <p className="text-xs text-destructive">Картинка не получилась: {auto.heroError}. Письмо готово и без неё — картинку можно нарисовать ещё раз.</p>
+            <p className="text-xs text-destructive">{t("simple.email.heroError", { error: auto.heroError })}</p>
           ) : null}
         </TzJobCard>
       ) : null}
@@ -238,13 +223,13 @@ export function SimpleEmailPanel({
 
       {done && u && plan ? (
         <div className="flex flex-col gap-4 rounded-xl border border-border bg-background/40 p-3">
-          <div className="ds-h4">Письмо готово</div>
+          <div className="ds-h4">{t("simple.email.ready")}</div>
           <TzEditBox
             busy={busy}
             onEdit={onEdit}
-            placeholder="Что поправить? Например: тема короче, кнопка «Играть», картинку светлее"
-            examples={["Тема короче", "Тон дружелюбнее", "Картинку светлее", "Другой персонаж на картинке"]}
-            costLabel={`тексты — бесплатно, картинка ≈ ${heroPrice} кр.`}
+            placeholder={t("simple.email.editPlaceholder")}
+            examples={[t("simple.email.ex1"), t("simple.email.ex2"), t("simple.email.ex3"), t("simple.email.ex4")]}
+            costLabel={t("simple.email.editCost", { n: heroPrice })}
           />
           {plan.heroPrompt && !auto?.heroFromTz ? (
             <button
@@ -254,7 +239,7 @@ export function SimpleEmailPanel({
               className="inline-flex min-h-10 w-fit items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium transition hover:border-white/25 hover:bg-white/10 disabled:opacity-60"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4 text-accent-green" />}
-              {auto?.wantHero && !auto.heroError ? "Другая картинка" : "Нарисовать картинку"} · {heroPrice} кр.
+              {auto?.wantHero && !auto.heroError ? t("simple.email.otherImage") : t("simple.email.drawImage")} · {t("simple.cr", { n: heroPrice })}
             </button>
           ) : null}
           {result}

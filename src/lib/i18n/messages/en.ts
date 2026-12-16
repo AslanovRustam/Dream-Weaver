@@ -1,4 +1,15 @@
 import type { Messages } from "./ru.types";
+import { campaign } from "./parts/campaign";
+import { simple } from "./parts/simple";
+import { banner } from "./parts/banner";
+import { gif } from "./parts/gif";
+import { video } from "./parts/video";
+import { landing } from "./parts/landing";
+import { playable } from "./parts/playable";
+import { email } from "./parts/email";
+import { history } from "./parts/history";
+import { pages } from "./parts/pages";
+import { shared } from "./parts/shared";
 
 // English. Deliberately allowed to be incomplete — t() falls back to the
 // Russian string key by key, so a half-translated screen reads correctly
@@ -190,7 +201,7 @@ export const en: Messages = {
       igaming: "iGaming is the core use case, not a reason to ban you",
       formats: "Sizes for every traffic source",
       check: "Pre-moderation check",
-      langs: "RU · UK · EN",
+      langs: "RU · UA · EN",
     },
     mosaic: { landing: "Landing · Wheel", playable: "Playable · Aviator", banner: "Banner" },
     check: {
@@ -313,4 +324,15 @@ export const en: Messages = {
       },
     },
   },
+  campaign: campaign.en,
+  simple: simple.en,
+  banner: banner.en,
+  gif: gif.en,
+  video: video.en,
+  landing: landing.en,
+  playable: playable.en,
+  email: email.en,
+  history: history.en,
+  pages: pages.en,
+  shared: shared.en,
 };

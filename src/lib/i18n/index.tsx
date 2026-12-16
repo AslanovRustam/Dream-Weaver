@@ -19,6 +19,28 @@ type LocaleContextValue = {
 
 const LocaleContext = createContext<LocaleContextValue | null>(null);
 
+// Mirror of the provider's locale for code outside React (toasts fired from
+// callbacks, plain helper modules). Components should prefer useT().
+let activeLocale: Locale = DEFAULT_LOCALE;
+
+/** The interface language right now, for non-React code. */
+export function getUiLocale(): Locale {
+  return activeLocale;
+}
+
+/** t() for non-React code: same lookup and Russian fallback as useT(). */
+export function translate(path: string, vars?: Vars): string {
+  const hit = resolve(MESSAGES[activeLocale] ?? SOURCE, path);
+  const raw = typeof hit === "string" ? hit : (resolve(SOURCE, path) as string | undefined);
+  return interpolate(typeof raw === "string" ? raw : path, vars);
+}
+
+/** translate() with an in-code fallback, like useTx(). */
+export function translateX(path: string, fallback: string, vars?: Vars): string {
+  const hit = translate(path, vars);
+  return hit === path ? interpolate(fallback, vars) : hit;
+}
+
 function resolve(obj: unknown, path: string): unknown {
   return path.split(".").reduce<unknown>((acc, key) => {
     if (acc && typeof acc === "object") return (acc as Record<string, unknown>)[key];
@@ -46,6 +68,7 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  activeLocale = locale;
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);

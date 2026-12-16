@@ -7,7 +7,7 @@ export type Full = typeof ru;
  *  invented. t() falls back to Russian for whatever is missing. */
 export type Messages = DeepPartial<Full>;
 
-type DeepPartial<T> = {
+export type DeepPartial<T> = {
   [K in keyof T]?: T[K] extends string
     ? string
     : T[K] extends readonly (infer U)[]

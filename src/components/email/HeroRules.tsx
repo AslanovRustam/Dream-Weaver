@@ -3,7 +3,30 @@
 import { useState } from "react";
 import { AlertTriangle, ChevronDown, Info } from "lucide-react";
 
-import { checkHeroImage, HERO_RULES } from "@/lib/emailHeroRules";
+import { HERO_MAX_BYTES, HERO_RETINA_WIDTH, HERO_WIDTH } from "@/lib/emailHeroRules";
+import { useT } from "@/lib/i18n";
+
+type Hint = { level: "warn" | "info"; text: string };
+
+/** Same checks as checkHeroImage() in lib/emailHeroRules, worded in the UI language. */
+function heroHints(m: { width: number; height: number; bytes: number }, t: (k: string, v?: Record<string, string | number>) => string): Hint[] {
+  const hints: Hint[] = [];
+  const ratio = m.width / Math.max(1, m.height);
+  if (m.width < HERO_WIDTH) {
+    hints.push({ level: "warn", text: t("email.heroRules.widthLow", { w: m.width, min: HERO_WIDTH, retina: HERO_RETINA_WIDTH }) });
+  } else if (m.width < HERO_RETINA_WIDTH) {
+    hints.push({ level: "info", text: t("email.heroRules.widthRetina", { w: m.width, retina: HERO_RETINA_WIDTH }) });
+  }
+  if (ratio < 1.2) hints.push({ level: "warn", text: t("email.heroRules.square") });
+  else if (ratio > 3.2) hints.push({ level: "info", text: t("email.heroRules.narrow") });
+  if (m.bytes > HERO_MAX_BYTES) {
+    hints.push({
+      level: "warn",
+      text: t("email.heroRules.heavy", { kb: Math.round(m.bytes / 1024), max: Math.round(HERO_MAX_BYTES / 1024) }),
+    });
+  }
+  return hints;
+}
 
 /**
  * Требования к hero-баннеру и мягкая проверка загруженного.
@@ -23,20 +46,26 @@ export function HeroRules({
   saved?: { before: number; after: number } | null;
   busy?: boolean;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
-  const hints = meta ? checkHeroImage(meta) : [];
+  const hints = meta ? heroHints(meta, t) : [];
+  const rules = [
+    t("email.heroRules.rule0"),
+    t("email.heroRules.rule1"),
+    t("email.heroRules.rule2", { kb: Math.round(HERO_MAX_BYTES / 1024) }),
+    t("email.heroRules.rule3"),
+  ];
 
   return (
     <div className="mt-2">
-      {busy ? <p className="ds-caption">Сжимаем картинку…</p> : null}
+      {busy ? <p className="ds-caption">{t("email.heroRules.compressing")}</p> : null}
 
       {meta && !busy ? (
         <p className="ds-caption">
-          {meta.width}×{meta.height} px, {Math.round(meta.bytes / 1024)} КБ
+          {t("email.heroRules.size", { w: meta.width, h: meta.height, kb: Math.round(meta.bytes / 1024) })}
           {saved ? (
             <span className="text-accent-green">
-              {" "}
-              · сжато с {Math.round(saved.before / 1024)} КБ
+              {t("email.heroRules.compressedFrom", { kb: Math.round(saved.before / 1024) })}
             </span>
           ) : null}
         </p>
@@ -62,13 +91,13 @@ export function HeroRules({
         aria-expanded={open}
         className="mt-1 flex items-center gap-1 ds-caption transition hover:text-foreground"
       >
-        Рекомендации
+        {t("email.heroRules.recs")}
         <ChevronDown className={`h-3.5 w-3.5 transition ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open ? (
         <ul className="mt-1.5 flex list-disc flex-col gap-1 pl-4">
-          {HERO_RULES.map((r) => (
+          {rules.map((r) => (
             <li key={r} className="ds-caption">
               {r}
             </li>

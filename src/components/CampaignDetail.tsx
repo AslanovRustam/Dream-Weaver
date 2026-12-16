@@ -14,31 +14,33 @@ import {
   fmtPct,
   getCampaignDetail,
 } from "@/lib/ads";
+import { useT } from "@/lib/i18n";
 
 type MetricKey = "spend" | "impressions" | "clicks" | "conversions";
 
 const RANGES = [
-  { days: 7, label: "7 дней" },
-  { days: 30, label: "30 дней" },
-  { days: 90, label: "90 дней" },
+  { days: 7, label: "d7" },
+  { days: 30, label: "d30" },
+  { days: 90, label: "d90" },
 ];
 const METRICS: { key: MetricKey; label: string; money?: boolean }[] = [
-  { key: "spend", label: "Расход", money: true },
-  { key: "clicks", label: "Клики" },
-  { key: "impressions", label: "Показы" },
-  { key: "conversions", label: "Конверсии" },
+  { key: "spend", label: "spend", money: true },
+  { key: "clicks", label: "clicks" },
+  { key: "impressions", label: "impressions" },
+  { key: "conversions", label: "conversions" },
 ];
 const KPI_DEFS: { key: keyof Campaign; label: string; fmt: (n: number) => string }[] = [
-  { key: "spend", label: "Расход", fmt: fmtMoney },
-  { key: "impressions", label: "Показы", fmt: fmtInt },
-  { key: "clicks", label: "Клики", fmt: fmtInt },
+  { key: "spend", label: "spend", fmt: fmtMoney },
+  { key: "impressions", label: "impressions", fmt: fmtInt },
+  { key: "clicks", label: "clicks", fmt: fmtInt },
   { key: "ctr", label: "CTR", fmt: fmtPct },
-  { key: "conversions", label: "Конверсии", fmt: fmtInt },
+  { key: "conversions", label: "conversions", fmt: fmtInt },
   { key: "cpc", label: "CPC", fmt: fmtMoney },
   { key: "cpa", label: "CPA", fmt: fmtMoney },
 ];
 
 export function CampaignDetail() {
+  const t = useT();
   const params = useParams<{ id: string }>();
   const router = useRouter();
   const id = decodeURIComponent(String(params.id));
@@ -62,13 +64,13 @@ export function CampaignDetail() {
         <BackLink />
         <div className="ds-card mt-6 rounded-2xl p-10 text-center">
           <p className="ds-body text-muted-foreground">
-            Кампания не найдена. Возможно, её кабинет не подключён.
+            {t("campaign.detail.notFound")}
           </p>
           <Link
             href="/stats"
             className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
           >
-            К статистике
+            {t("campaign.detail.toStats")}
           </Link>
         </div>
       </div>
@@ -107,7 +109,7 @@ export function CampaignDetail() {
           <div className="min-w-0">
             <h1 className="ds-h2 truncate">{c.name}</h1>
             <p className="ds-caption">
-              {p.name} · {c.status === "active" ? "активна" : "пауза"}
+              {p.name} · {c.status === "active" ? t("campaign.detail.active") : t("campaign.detail.paused")}
             </p>
           </div>
         </div>
@@ -122,7 +124,7 @@ export function CampaignDetail() {
                   days === r.days ? "bg-white/10 text-foreground" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {r.label}
+                {t(`campaign.detail.${r.label}`)}
               </button>
             ))}
           </div>
@@ -132,7 +134,7 @@ export function CampaignDetail() {
             className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-border bg-white/5 px-3 text-sm font-medium transition hover:border-accent-green/50 hover:text-accent-green"
           >
             <ImagePlus className="h-4 w-4 text-accent-green" />
-            Создать баннер
+            {t("campaign.detail.createBanner")}
           </button>
         </div>
       </header>
@@ -140,7 +142,7 @@ export function CampaignDetail() {
       <section className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {KPI_DEFS.map((k) => (
           <div key={k.key} className="ds-card rounded-xl p-4">
-            <p className="ds-overline">{k.label}</p>
+            <p className="ds-overline">{["CTR", "CPC", "CPA"].includes(k.label) ? k.label : t(`campaign.detail.${k.label}`)}</p>
             <p className="mt-1.5 text-2xl font-semibold tabular-nums">
               {k.fmt(c[k.key] as number)}
             </p>
@@ -150,7 +152,7 @@ export function CampaignDetail() {
 
       <section className="ds-card mt-4 rounded-2xl p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="ds-h4">Динамика</p>
+          <p className="ds-h4">{t("campaign.detail.trend")}</p>
           <div className="flex rounded-lg border border-border p-0.5">
             {METRICS.map((m) => (
               <button
@@ -161,7 +163,7 @@ export function CampaignDetail() {
                   metric === m.key ? "bg-white/10 text-foreground" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {m.label}
+                {t(`campaign.detail.${m.label}`)}
               </button>
             ))}
           </div>
@@ -219,13 +221,14 @@ export function CampaignDetail() {
 }
 
 function BackLink() {
+  const t = useT();
   return (
     <Link
       href="/stats"
       className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition hover:text-foreground"
     >
       <ArrowLeft className="h-4 w-4" />
-      Назад к статистике
+      {t("campaign.detail.back")}
     </Link>
   );
 }

@@ -3,8 +3,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Maximize2, RefreshCw, RotateCw, X } from "lucide-react";
+import { useT } from "@/lib/i18n";
 
-// "На весь экран" for the landing builders: renders the REAL export HTML
+// t("landing.preview.fullscreen") for the landing builders: renders the REAL export HTML
 // (the same string «Скачать HTML» writes) in a sandboxed iframe.
 //
 // A DevTools-style responsive viewport: width × height inputs, device
@@ -33,6 +34,7 @@ const PRESETS: { label: string; w: number; h: number }[] = [
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, Math.round(v)));
 
 export function FullscreenPreview({ title, buildHtml }: { title: string; buildHtml: () => string }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [html, setHtml] = useState("");
   // Responsive frame size (CSS px of the simulated viewport).
@@ -150,7 +152,7 @@ export function FullscreenPreview({ title, buildHtml }: { title: string; buildHt
         setSize((s) => ({ ...s, [key]: clamp(Number(e.target.value) || MIN, MIN, max) }));
       }}
       className="h-8 w-[76px] rounded-md border border-border bg-elevated px-2 text-center text-xs tabular-nums outline-none focus:border-accent-green"
-      aria-label={key === "w" ? "Ширина" : "Высота"}
+      aria-label={key === "w" ? t("landing.preview.width") : t("landing.preview.height")}
     />
   );
 
@@ -163,18 +165,18 @@ export function FullscreenPreview({ title, buildHtml }: { title: string; buildHt
         type="button"
         data-tour="landing-preview"
         onClick={show}
-        title="Открыть предпросмотр на весь экран"
+        title={t("landing.preview.openFull")}
         className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs font-medium text-muted-foreground transition hover:border-accent-green/50 hover:text-foreground"
       >
-        <Maximize2 className="h-3.5 w-3.5" /> На весь экран
+        <Maximize2 className="h-3.5 w-3.5" /> {t("landing.preview.fullscreen")}
       </button>
 
       {open && typeof document !== "undefined"
         ? createPortal(
-            <div data-tour-modal-open className="fixed inset-0 z-[200] flex flex-col bg-[#0B0D12]" role="dialog" aria-modal="true" aria-label={`Предпросмотр: ${title}`}>
+            <div data-tour-modal-open className="fixed inset-0 z-[200] flex flex-col bg-[#0B0D12]" role="dialog" aria-modal="true" aria-label={t("landing.preview.dialog", { title })}>
               <div className="flex h-14 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
                 <div className="min-w-0">
-                  <p className="ds-overline text-accent-green">Предпросмотр лендинга</p>
+                  <p className="ds-overline text-accent-green">{t("landing.common.preview")}</p>
                   <p className="truncate text-sm font-semibold">{title}</p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -183,15 +185,15 @@ export function FullscreenPreview({ title, buildHtml }: { title: string; buildHt
                         value={presetValue}
                         onChange={(e) => applyPreset(e.target.value)}
                         className="h-8 rounded-md border border-border bg-elevated px-2 text-xs outline-none focus:border-accent-green"
-                        aria-label="Размер экрана"
+                        aria-label={t("landing.preview.screenSize")}
                       >
-                        <option value="fit">Авто (по окну)</option>
+                        <option value="fit">{t("landing.preview.auto")}</option>
                         {PRESETS.map((p) => (
                           <option key={p.label} value={`${p.w}x${p.h}`}>
-                            {p.label}
+                            {p.label.replace("ноутбук", t("landing.preview.laptop")).replace("планшет", t("landing.preview.tablet")).replace("компакт", t("landing.preview.compact"))}
                           </option>
                         ))}
-                        {presetValue === "custom" ? <option value="custom">Свой размер</option> : null}
+                        {presetValue === "custom" ? <option value="custom">{t("landing.preview.custom")}</option> : null}
                       </select>
                       {numInput("w", MAX_W)}
                       <span className="text-xs text-muted-foreground">×</span>
@@ -199,8 +201,8 @@ export function FullscreenPreview({ title, buildHtml }: { title: string; buildHt
                       <button
                         type="button"
                         onClick={rotate}
-                        title="Повернуть: поменять ширину и высоту местами"
-                        aria-label="Повернуть"
+                        title={t("landing.preview.rotateTitle")}
+                        aria-label={t("landing.preview.rotate")}
                         className="flex h-8 w-8 items-center justify-center rounded-md border border-border text-muted-foreground transition hover:border-accent-green/50 hover:text-foreground"
                       >
                         <RotateCw className="h-4 w-4" />
@@ -210,15 +212,15 @@ export function FullscreenPreview({ title, buildHtml }: { title: string; buildHt
                   <button
                     type="button"
                     onClick={refresh}
-                    title="Пересобрать по текущим настройкам"
+                    title={t("landing.preview.rebuildTitle")}
                     className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-medium text-muted-foreground transition hover:border-accent-green/50 hover:text-foreground"
                   >
-                    <RefreshCw className="h-3.5 w-3.5" /> Обновить
+                    <RefreshCw className="h-3.5 w-3.5" /> {t("landing.preview.refresh")}
                   </button>
                   <button
                     type="button"
                     onClick={() => setOpen(false)}
-                    aria-label="Закрыть"
+                    aria-label={t("landing.editor.close")}
                     className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-muted-foreground transition hover:text-foreground"
                   >
                     <X className="h-4 w-4" />
@@ -260,7 +262,7 @@ export function FullscreenPreview({ title, buildHtml }: { title: string; buildHt
                       }}
                       className={`${handleCls} top-0 h-full cursor-ew-resize`}
                       style={{ right: -14 / scale, width: 14 / scale }}
-                      title="Тянуть: ширина"
+                      title={t("landing.preview.dragW")}
                     >
                       <span className={gripCls} style={{ width: 4 / scale, height: 44 / scale }} />
                     </div>
@@ -271,7 +273,7 @@ export function FullscreenPreview({ title, buildHtml }: { title: string; buildHt
                       }}
                       className={`${handleCls} left-0 w-full cursor-ns-resize`}
                       style={{ bottom: -14 / scale, height: 14 / scale }}
-                      title="Тянуть: высота"
+                      title={t("landing.preview.dragH")}
                     >
                       <span className={gripCls} style={{ height: 4 / scale, width: 44 / scale }} />
                     </div>
@@ -282,14 +284,14 @@ export function FullscreenPreview({ title, buildHtml }: { title: string; buildHt
                       }}
                       className={`${handleCls} cursor-nwse-resize`}
                       style={{ right: -14 / scale, bottom: -14 / scale, width: 14 / scale, height: 14 / scale }}
-                      title="Тянуть: ширина и высота"
+                      title={t("landing.preview.dragWH")}
                     >
                       <span className={gripCls} style={{ width: 8 / scale, height: 8 / scale }} />
                     </div>
                   </div>
               </div>
               <p className="shrink-0 border-t border-border px-4 py-2 text-center ds-caption">
-                Это ровно тот HTML, который скачивается кнопкой «Скачать HTML». Тяните за правый и нижний край, введите размер или поверните экран. Переходы по ссылке CTA отключены.
+                {t("landing.preview.note")}
               </p>
             </div>,
             document.body,

@@ -33,19 +33,15 @@ import { useAppRole } from "@/lib/roles";
 import { useWorkspace } from "@/lib/workspace-context";
 import { WorkspaceAvatar } from "@/components/WorkspaceAvatar";
 import type { Workspace } from "@/lib/workspaces";
+import { useLocale, useT } from "@/lib/i18n";
 
-function pluralWs(n: number, one: string, few: string, many: string) {
-  const m10 = n % 10;
-  const m100 = n % 100;
-  if (m10 === 1 && m100 !== 11) return one;
-  if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
-  return many;
-}
+const DATE_LOCALE = { ru: "ru-RU", en: "en-US", uk: "uk-UA" } as const;
 
 export default function WorkspacePage() {
+  const t = useT();
   useEffect(() => {
-    document.title = "Мой Workspace — GenGO";
-  }, []);
+    document.title = t("pages.workspace.docTitle");
+  }, [t]);
   const { isGuest } = useAppRole();
   const goBack = useSmartBack("/account");
 
@@ -56,8 +52,8 @@ export default function WorkspacePage() {
         <AppHeader />
         <div className="relative z-10">
           <GuestWall
-            title="«Мой Workspace» доступен после регистрации"
-            description="Создавайте пространства для компаний и клиентов после создания аккаунта."
+            title={t("pages.workspace.guestTitle")}
+            description={t("pages.workspace.guestListDesc")}
           />
         </div>
       </div>
@@ -76,9 +72,9 @@ export default function WorkspacePage() {
             <Briefcase className="h-5 w-5" />
           </span>
           <div className="min-w-0">
-            <h1 className="ds-h1">Мой Workspace</h1>
+            <h1 className="ds-h1">{t("pages.workspace.title")}</h1>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              Компании и клиенты — проекты, история и статистика изолированы по каждому пространству.
+              {t("pages.workspace.subtitle")}
             </p>
           </div>
         </header>
@@ -90,6 +86,8 @@ export default function WorkspacePage() {
 }
 
 function WorkspacesManager() {
+  const t = useT();
+  const { locale } = useLocale();
   const { workspaces, activeId, setActive, create, update, remove, projectCount } = useWorkspace();
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<Workspace | null>(null);
@@ -110,7 +108,7 @@ function WorkspacesManager() {
       <div className="ds-card ds-card-glow-violet overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[color:var(--border-subtle)] px-4 py-3.5 sm:px-5">
           <p className="ds-caption">
-            {workspaces.length} {pluralWs(workspaces.length, "пространство", "пространства", "пространств")}
+            {t("pages.workspace.spacesCount", { n: workspaces.length })}
           </p>
           <button
             type="button"
@@ -121,7 +119,7 @@ function WorkspacesManager() {
             className="ds-btn ds-btn-violet min-h-9 gap-1.5 px-3.5"
           >
             <Plus className="h-4 w-4" />
-            Создать
+            {t("pages.workspace.create")}
           </button>
         </div>
 
@@ -129,7 +127,7 @@ function WorkspacesManager() {
           {workspaces.map((w) => {
             const count = projectCount(w.id);
             const active = w.id === activeId;
-            const created = new Date(w.createdAt).toLocaleDateString("ru-RU", {
+            const created = new Date(w.createdAt).toLocaleDateString(DATE_LOCALE[locale], {
               day: "numeric",
               month: "short",
               year: "numeric",
@@ -151,7 +149,7 @@ function WorkspacesManager() {
                       {w.name}
                     </p>
                     <p className="mt-0.5 truncate ds-caption">
-                      {count} {pluralWs(count, "проект", "проекта", "проектов")} · создано {created}
+                      {t("pages.workspace.rowMeta", { n: count, date: created })}
                     </p>
                   </div>
                 </Link>
@@ -166,30 +164,30 @@ function WorkspacesManager() {
                     // a small dot — no button box / border / hover. Reads clearly
                     // as "already selected", distinct from the outlined button.
                     <span
-                      aria-label="Активное пространство"
+                      aria-label={t("pages.workspace.activeSpace")}
                       className="inline-flex min-h-9 shrink-0 items-center gap-1.5 px-1.5 text-sm font-medium text-[color:var(--violet-400)]"
                     >
                       <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden />
-                      Активно
+                      {t("pages.workspace.active")}
                     </span>
                   ) : (
                     <button
                       type="button"
                       onClick={() => setActive(w.id)}
-                      aria-label="Сделать активным"
-                      title="Сделать активным"
+                      aria-label={t("pages.workspace.makeActive")}
+                      title={t("pages.workspace.makeActive")}
                       className="ds-btn ds-btn-outline-violet min-h-9 shrink-0 gap-1.5 px-3 max-sm:h-11 max-sm:w-11 max-sm:px-0"
                     >
                       <Check className="h-4 w-4 shrink-0" />
-                      <span className="max-sm:hidden">Сделать активным</span>
+                      <span className="max-sm:hidden">{t("pages.workspace.makeActive")}</span>
                     </button>
                   )}
                   <RowActionMenu
                     title={w.name}
-                    ariaLabel="Ещё действия"
+                    ariaLabel={t("pages.workspace.moreActions")}
                     items={[
                       {
-                        label: "Переименовать",
+                        label: t("pages.workspace.rename"),
                         icon: <Pencil className="h-4 w-4" />,
                         onClick: () => {
                           setEditing(w);
@@ -197,7 +195,7 @@ function WorkspacesManager() {
                         },
                       },
                       {
-                        label: "Удалить",
+                        label: t("pages.workspace.delete"),
                         icon: <Trash2 className="h-4 w-4" />,
                         danger: true,
                         disabled: workspaces.length <= 1,
@@ -233,7 +231,7 @@ function WorkspacesManager() {
         onConfirm={() => {
           if (deleting) {
             remove(deleting.id);
-            toast("Пространство удалено");
+            toast(t("pages.workspace.deleted"));
           }
           setDeleting(null);
         }}
@@ -253,6 +251,7 @@ function WorkspaceFormModal({
   onClose: () => void;
   onSubmit: (name: string, logo: string | null) => void;
 }) {
+  const t = useT();
   const [name, setName] = useState("");
   const [logo, setLogo] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -278,10 +277,10 @@ function WorkspaceFormModal({
         className="w-full max-w-md rounded-2xl border border-border bg-panel p-6"
       >
         <DialogTitle className="ds-h4">
-          {initial ? "Переименовать пространство" : "Новое пространство"}
+          {initial ? t("pages.workspace.renameTitle") : t("pages.workspace.newTitle")}
         </DialogTitle>
         <p className="mt-1 text-sm text-muted-foreground">
-          Название компании или клиента и, по желанию, логотип.
+          {t("pages.workspace.formHint")}
         </p>
 
         <div className="mt-5 flex items-center gap-4">
@@ -293,7 +292,7 @@ function WorkspaceFormModal({
               className="ds-btn ds-btn-outline-violet min-h-10 gap-2 px-3 text-sm"
             >
               <Upload className="h-4 w-4" />
-              {logo ? "Заменить логотип" : "Загрузить логотип"}
+              {logo ? t("pages.workspace.replaceLogo") : t("pages.workspace.uploadLogo")}
             </button>
             {logo ? (
               <button
@@ -301,7 +300,7 @@ function WorkspaceFormModal({
                 onClick={() => setLogo(null)}
                 className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
               >
-                Убрать логотип
+                {t("pages.workspace.removeLogo")}
               </button>
             ) : null}
           </div>
@@ -321,11 +320,11 @@ function WorkspaceFormModal({
         </div>
 
         <div className="mt-5">
-          <label className="mb-2 block ds-label">Название</label>
+          <label className="mb-2 block ds-label">{t("pages.workspace.name")}</label>
           <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="Например: ООО «Ромашка»"
+            placeholder={t("pages.workspace.namePlaceholder")}
             onKeyDown={(e) => {
               if (e.key === "Enter" && canSave) onSubmit(name.trim(), logo);
             }}
@@ -334,7 +333,7 @@ function WorkspaceFormModal({
 
         <div className="mt-6 flex justify-end gap-2">
           <button type="button" onClick={onClose} className="ds-btn ds-btn-ghost min-h-11 flex-1 px-5 sm:flex-none">
-            Отмена
+            {t("pages.workspace.cancel")}
           </button>
           <button
             type="button"
@@ -342,7 +341,7 @@ function WorkspaceFormModal({
             onClick={() => onSubmit(name.trim(), logo)}
             className="ds-btn ds-btn-violet min-h-11 flex-1 px-5 sm:flex-none"
           >
-            {initial ? "Сохранить" : "Создать"}
+            {initial ? t("pages.workspace.save") : t("pages.workspace.create")}
           </button>
         </div>
       </DialogContent>
@@ -361,6 +360,7 @@ function DeleteWorkspaceModal({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const t = useT();
   // Same type-the-name gate as the space's Settings › Danger zone, so deleting a
   // space (and all its projects) takes the same deliberate step from both entry points.
   const [confirmText, setConfirmText] = useState("");
@@ -380,20 +380,17 @@ function DeleteWorkspaceModal({
         hideClose
         className="w-full max-w-sm rounded-2xl border border-border bg-panel p-6"
       >
-        <DialogTitle className="ds-h4">Удалить пространство?</DialogTitle>
+        <DialogTitle className="ds-h4">{t("pages.workspace.deleteTitle")}</DialogTitle>
         <p className="mt-2 text-sm text-muted-foreground">
-          Пространство <span className="font-medium text-foreground">«{ws?.name}»</span> будет
-          удалено
-          {count > 0 ? (
-            <> вместе со всеми проектами внутри ({count}&nbsp;{pluralWs(count, "проект", "проекта", "проектов")}).</>
-          ) : (
-            <> (внутри пока нет проектов).</>
-          )}{" "}
-          Действие необратимо.
+          {t("pages.workspace.delPrefix")} <span className="font-medium text-foreground">«{ws?.name}»</span>{" "}
+          {count > 0
+            ? t("pages.workspace.delWithProjects", { n: count })
+            : t("pages.workspace.delEmpty")}{" "}
+          {t("pages.workspace.irreversible")}
         </p>
         <div className="mt-4">
           <label className="ds-label mb-1.5 block">
-            Введите <span className="font-semibold text-foreground">{ws?.name}</span> для подтверждения
+            {t("pages.workspace.typePrefix")} <span className="font-semibold text-foreground">{ws?.name}</span> {t("pages.workspace.typeSuffix")}
           </label>
           <Input
             value={confirmText}
@@ -406,7 +403,7 @@ function DeleteWorkspaceModal({
         </div>
         <div className="mt-5 flex justify-end gap-2">
           <button type="button" onClick={onClose} className="ds-btn ds-btn-ghost min-h-11 flex-1 px-5 sm:flex-none">
-            Отмена
+            {t("pages.workspace.cancel")}
           </button>
           <button
             type="button"
@@ -416,7 +413,7 @@ function DeleteWorkspaceModal({
             style={{ backgroundColor: "var(--status-error)" }}
           >
             <Trash2 className="h-4 w-4" />
-            Удалить
+            {t("pages.workspace.delete")}
           </button>
         </div>
       </DialogContent>

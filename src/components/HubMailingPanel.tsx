@@ -5,8 +5,10 @@ import Link from "next/link";
 import { ArrowRight, Mail, Send } from "lucide-react";
 
 import { fmtInt, fmtPct, getDrafts, getMailOverview } from "@/lib/mailing";
+import { useT } from "@/lib/i18n";
 
 export function HubMailingPanel() {
+  const t = useT();
   const [ready, setReady] = useState(false);
   const [draftCount, setDraftCount] = useState(0);
 
@@ -27,13 +29,13 @@ export function HubMailingPanel() {
         </span>
         <div className="min-w-0 flex-1">
           <p className="ds-overline ds-overline-accent">Email</p>
-          <h2 className="mt-0.5 text-lg font-semibold">Email-рассылки</h2>
+          <h2 className="mt-0.5 text-lg font-semibold">{t("email.hub.title")}</h2>
         </div>
         <Link
           href="/mailing"
           className="hidden shrink-0 items-center gap-1 text-sm font-medium text-accent-green transition hover:text-[var(--accent-hover)] sm:inline-flex"
         >
-          Все рассылки
+          {t("email.hub.all")}
           <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
@@ -45,11 +47,11 @@ export function HubMailingPanel() {
         >
           <div className="flex items-start justify-between gap-3">
             <div>
-              <p className="ds-caption">За 30 дней · Open Rate {fmtPct(overview.totals.openRate)}</p>
+              <p className="ds-caption">{t("email.hub.last30", { rate: fmtPct(overview.totals.openRate) })}</p>
               <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
-                <Metric label="Отправлено" value={fmtInt(overview.totals.sent)} />
-                <Metric label="Открытия" value={fmtInt(overview.totals.opens)} />
-                <Metric label="Клики" value={fmtInt(overview.totals.clicks)} />
+                <Metric label={t("email.mailing.sent")} value={fmtInt(overview.totals.sent)} />
+                <Metric label={t("email.mailing.opens")} value={fmtInt(overview.totals.opens)} />
+                <Metric label={t("email.mailing.clicks")} value={fmtInt(overview.totals.clicks)} />
               </div>
             </div>
             <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-green/15 text-accent-green">
@@ -58,7 +60,7 @@ export function HubMailingPanel() {
           </div>
           <Sparkline values={overview.series.map((p) => p.opens)} />
           <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent-green">
-            Открыть рассылки
+            {t("email.hub.open")}
             <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
           </span>
         </Link>
@@ -71,13 +73,13 @@ export function HubMailingPanel() {
             <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent-green/15 text-accent-green">
               <Mail className="h-4 w-4" />
             </span>
-            <p className="mt-3 text-base font-semibold">Создать письмо</p>
+            <p className="mt-3 text-base font-semibold">{t("email.hub.create")}</p>
             <p className="ds-caption mt-0.5">
-              {draftCount > 0 ? `Сохранённых писем: ${draftCount}` : "Соберите письмо с живым предпросмотром"}
+              {draftCount > 0 ? t("email.hub.savedN", { n: draftCount }) : t("email.hub.createNote")}
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent-green">
-            В генератор писем
+            {t("email.hub.toGen")}
             <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
           </span>
         </Link>

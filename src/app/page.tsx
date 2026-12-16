@@ -14,7 +14,7 @@ import { ArrowRight, BookOpen, Check, Clock, HelpCircle, Mail, Sparkles } from "
 
 import { AppHeader } from "@/components/AppHeader";
 import { AppShell } from "@/components/AppShell";
-import { BANNER_TEMPLATES_ROUTE, CATEGORIES } from "@/components/PresetSidebar";
+import { BANNER_TEMPLATES_ROUTE, CATEGORIES, PRESETS, usePresetText } from "@/components/PresetSidebar";
 import { HomeBrief } from "@/components/home/HomeBrief";
 import { FormatsBlock, HOME_ANIM, HeroMosaic, ModerationBlock, TemplateVisualBlock, ToolsGrid } from "@/components/home/HomeSections";
 import { SECTION_BY_ID } from "@/lib/sections";
@@ -230,6 +230,12 @@ export default function HubPage() {
     };
   }, [loading, isAuthenticated, activeId, t]);
 
+  const presetText = usePresetText();
+  /** Название шаблона витрины — на языке интерфейса (данные пресета остаются для промпта). */
+  const presetName = (x: { id: string; name: string }) => {
+    const p = PRESETS.find((q) => q.id === x.id);
+    return p ? presetText.name(p) : x.name;
+  };
   const BANNER_TEMPLATES = ALL_TEMPLATES.filter((x) => x.sectionId === "banner" && x.preview);
   const SHOWCASE = (
     showcaseCat === "all" ? BANNER_TEMPLATES : BANNER_TEMPLATES.filter((x) => PRESET_CAT[x.id] === showcaseCat)
@@ -365,7 +371,7 @@ export default function HubPage() {
               }
             />
             <div className="mb-3 flex flex-wrap gap-2">
-              {[{ id: "all", label: "Все" }, ...CATEGORIES.map((c) => ({ id: c.id, label: c.label }))].map((c) => (
+              {[{ id: "all", label: t("shared.ui.all") }, ...CATEGORIES.map((c) => ({ id: c.id, label: c.label }))].map((c) => (
                 <button
                   key={c.id}
                   type="button"
@@ -386,7 +392,7 @@ export default function HubPage() {
                   key={x.id}
                   type="button"
                   onClick={() => router.push(x.href)}
-                  title={x.name}
+                  title={presetName(x)}
                   className="group relative aspect-[3/2] w-60 shrink-0 snap-start overflow-hidden rounded-2xl border border-border bg-[var(--bg-surface)] transition-all hover:-translate-y-1 hover:border-accent-green/60 hover:shadow-[0_18px_54px_-18px_rgba(198,255,61,0.35)]"
                 >
                   <div className="absolute inset-0 transition-transform duration-500 group-hover:scale-105">
@@ -394,7 +400,7 @@ export default function HubPage() {
                   </div>
                   <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
                   <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-2 p-3">
-                    <span className="truncate text-sm font-semibold text-white">{x.name}</span>
+                    <span className="truncate text-sm font-semibold text-white">{presetName(x)}</span>
                     <span className="flex shrink-0 items-center gap-1 rounded-lg bg-accent-green px-2 py-1 text-xs font-semibold text-on-accent opacity-0 transition group-hover:opacity-100">
                       {t("hub.showcase.same")}
                     </span>

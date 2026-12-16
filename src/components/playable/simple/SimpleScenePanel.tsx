@@ -10,7 +10,9 @@ import { FileText, X } from "lucide-react";
 import { AutoSteps } from "@/components/simple/AutoSteps";
 import { NextTools } from "@/components/simple/NextTools";
 import { TzEditBox } from "@/components/simple/TzEditBox";
-import { TzInputBox, type TzExample } from "@/components/simple/TzInputBox";
+import { TzInputBox, tzExample, type TzExample } from "@/components/simple/TzInputBox";
+import { useT } from "@/lib/i18n";
+import { sceneName } from "@/lib/i18n/labels";
 import { JobRow, TzJobCard } from "@/components/simple/TzJobCard";
 import { TzPlanGate } from "@/components/simple/TzPlanGate";
 import type { TzRunInput, TzUnderstood } from "@/lib/tz/client";
@@ -46,66 +48,33 @@ export type SceneAutoState = {
   resumed?: boolean;
 };
 
-const EXAMPLES_PLAYABLE: TzExample[] = [
-  {
-    label: "Aviator, Бразилия",
-    text: "Плейбл для Бразилии под AppLovin и Unity: игра как Aviator — самолёт взлетает, множитель растёт. Оффер: 200 rodadas grátis no primeiro depósito. Тексты на португальском, кнопка «Jogar agora». Яркий закат, неон. 18+.",
-  },
-  {
-    label: "Колесо, Узбекистан",
-    text: "Плейбл-колесо фортуны для Узбекистана: 100% на первый депозит до 5 000 000 сум + 50 фриспинов. Тексты на узбекском, кнопка «O'ynash». Восточная сказка: ночь, золото, лампа джинна. Размещение — Meta и Google Ads.",
-  },
-  {
-    label: "Пенальти, фрибет",
-    text: "Плейбл для беттинга: игрок бьёт пенальти и забирает фрибет 1000 ₽ за первую ставку. Русский язык, вечерний стадион, прожекторы. Кнопка «Забрать фрибет». MRAID-сети. 18+.",
-  },
-  {
-    label: "Сейф, Хэллоуин",
-    text: "Хэллоуинский плейбл: вскрыть сейф ведьмы и забрать 150 free spins. Английский язык, тыквы, туман, фиолетово-оранжевый неон. Кнопка «Claim now».",
-  },
-];
+const EXAMPLES_PLAYABLE: TzExample[] = ["aviator", "wheel", "penalty", "safe"].map((id) => tzExample(`simple.examples.playable.${id}`));
 
-const EXAMPLES_LANDING: TzExample[] = [
-  {
-    label: "Колесо, Казахстан",
-    text: "Лендинг с колесом фортуны для Казахстана: 150% на первый депозит + 100 фриспинов. Тексты на русском, кнопка «Крутить колесо». Тёплое золото, вечерний казино-зал. Ссылка: https://example.com/promo. 18+.",
-  },
-  {
-    label: "Пенальти, финал",
-    text: "Лендинг к финалу Лиги чемпионов: игрок бьёт пенальти и получает фрибет 500 ₽ за первую ставку. Русский язык, ночной стадион, вспышки, золото кубка. Кнопка «Сделать ставку». 18+.",
-  },
-  {
-    label: "Скретч-карта, Мексика",
-    text: "Лендинг для Мексики: стираешь скретч-карту — под ней 200 giros gratis. Испанский язык, яркая фиеста, папель пикадо, золотые монеты. Кнопка «Reclamar».",
-  },
-  {
-    label: "Plinko, Европа",
-    text: "Лендинг под Plinko для Европы: шарик падает на множители, бонус €500 + 100 FS. Английский язык, неоновая аркада. Кнопка «Play Plinko». 18+, T&Cs apply.",
-  },
-];
+const EXAMPLES_LANDING: TzExample[] = ["wheel", "penalty", "scratch", "plinko"].map((id) => tzExample(`simple.examples.scene.${id}`));
 
 /** Решения по сцене — строками: в карточке «Как я понял ТЗ» и в плане перед запуском. */
 function PlanRows({ plan, landing }: { plan: PlayablePlan; landing: boolean }) {
+  const t = useT();
   return (
     <>
-      <JobRow label="Сцена">
-        {sceneMeta(plan.scene).label}
+      <JobRow label={t("simple.scene.row.scene")}>
+        {sceneName(plan.scene, sceneMeta(plan.scene).label)}
         {plan.why ? ` — ${plan.why}` : ""}
       </JobRow>
-      {plan.headline ? <JobRow label="Заголовок">{plan.headline.replace(/\n/g, " ")}</JobRow> : null}
-      {plan.cta ? <JobRow label="Кнопка">{plan.cta}</JobRow> : null}
+      {plan.headline ? <JobRow label={t("simple.common.row.headline")}>{plan.headline.replace(/\n/g, " ")}</JobRow> : null}
+      {plan.cta ? <JobRow label={t("simple.common.row.cta")}>{plan.cta}</JobRow> : null}
       {plan.amount ? (
-        <JobRow label="Выигрыш">
+        <JobRow label={t("simple.scene.row.win")}>
           {plan.bonusLabel ? `${plan.bonusLabel} ` : ""}
           {plan.amount.toLocaleString("ru-RU")} {plan.unit}
         </JobRow>
       ) : null}
       {plan.prizes.length ? (
-        <JobRow label="Сектора">{plan.prizes.map((p, i) => (i === plan.winPrize ? `[${p}]` : p)).join(" · ")}</JobRow>
+        <JobRow label={t("simple.scene.row.sectors")}>{plan.prizes.map((p, i) => (i === plan.winPrize ? `[${p}]` : p)).join(" · ")}</JobRow>
       ) : null}
-      {plan.theme ? <JobRow label="Тема графики">{plan.theme}</JobRow> : null}
+      {plan.theme ? <JobRow label={t("simple.scene.row.theme")}>{plan.theme}</JobRow> : null}
       {!landing && plan.networks.length ? (
-        <JobRow label="Площадки">{plan.networks.map((n) => NETWORK_BY_ID.get(n)?.label ?? n).join(", ")}</JobRow>
+        <JobRow label={t("simple.scene.row.networks")}>{plan.networks.map((n) => NETWORK_BY_ID.get(n)?.label ?? n).join(", ")}</JobRow>
       ) : null}
     </>
   );
@@ -155,12 +124,13 @@ export function SimpleScenePanel({
   onClickUrl: (v: string) => void;
   urlRequired: boolean;
 }) {
+  const t = useT();
   const plan = auto?.plan;
   const u = auto?.u;
   const steps = [
-    { id: "reading", label: auto?.fromHub ? "Беру уже понятое ТЗ" : "Читаю ТЗ, файлы и ссылки" },
-    { id: "planning", label: "Выбираю игру, пишу тексты, ставлю бренд и цвета" },
-    ...((auto?.art ?? true) ? [{ id: "art", label: landing ? "Рисую графику сцены и блоков под тему" : "Рисую графику сцены под тему" }] : []),
+    { id: "reading", label: auto?.fromHub ? t("simple.scene.step.fromHub") : t("simple.common.reading") },
+    { id: "planning", label: t("simple.scene.step.planning") },
+    ...((auto?.art ?? true) ? [{ id: "art", label: landing ? t("simple.scene.step.artLanding") : t("simple.scene.step.art") }] : []),
   ];
   const current =
     !auto || auto.phase === "done" ? null : auto.phase === "error" ? (auto.applied ? "art" : plan ? "planning" : "reading") : auto.phase === "review" ? "planning" : auto.phase;
@@ -172,13 +142,11 @@ export function SimpleScenePanel({
         examples={landing ? EXAMPLES_LANDING : EXAMPLES_PLAYABLE}
         busy={busy}
         estimate={estimate}
-        placeholder={
-          "Напишите задачу своими словами или вставьте ТЗ целиком: оффер, гео, игра или механика, тексты, площадки, ссылка.\nМожно перетащить сюда файл ТЗ (.docx, .pdf), логотип и референсы."
-        }
+        placeholder={t("simple.scene.placeholder")}
         options={[
           {
             id: "art",
-            label: landing ? "Нарисовать графику сцены и блоков лендинга под тему (ИИ)" : "Нарисовать графику сцены под тему (ИИ)",
+            label: landing ? t("simple.scene.optArtLanding") : t("simple.scene.optArt"),
             default: true,
           },
         ]}
@@ -192,14 +160,14 @@ export function SimpleScenePanel({
       {/* ТЗ свёрнуто в строку — дальше один поток: ход, план, результат. */}
       <div className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs">
         <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate">{brief || "ТЗ"}</span>
+        <span className="min-w-0 flex-1 truncate">{brief || t("simple.scene.tz")}</span>
         <button
           type="button"
           disabled={busy}
           onClick={onReset}
           className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-muted-foreground transition hover:text-foreground disabled:opacity-40"
         >
-          <X className="h-3.5 w-3.5" /> Новое ТЗ
+          <X className="h-3.5 w-3.5" /> {t("simple.common.newTz")}
         </button>
       </div>
 
@@ -207,7 +175,7 @@ export function SimpleScenePanel({
         <TzPlanGate
           u={u}
           cost={auto.cost ?? null}
-          costNote={auto.art ? (landing ? "Графика сцены и картинки блоков лендинга; разбор ТЗ — бесплатно." : "Вся графика сцены под тему; разбор ТЗ — бесплатно.") : "Без графики ИИ — только тексты и цвета."}
+          costNote={auto.art ? (landing ? t("simple.scene.costLanding") : t("simple.scene.cost")) : t("simple.scene.costFree")}
           busy={busy}
           onRun={onGateRun}
           onEdit={onReset}
@@ -224,12 +192,12 @@ export function SimpleScenePanel({
           error={auto.phase === "error" ? auto.error : undefined}
           log={log}
           onRetry={auto.phase === "error" ? onRetry : undefined}
-          retryLabel={auto.interrupted ? "Продолжить" : "Повторить"}
+          retryLabel={auto.interrupted ? t("simple.common.continue") : t("simple.common.retry")}
         />
       )}
       {auto.phase === "art" ? (
         <button type="button" onClick={onCancelArt} className="-mt-2 w-fit text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
-          Отменить оставшуюся графику
+          {t("simple.scene.cancelArt")}
         </button>
       ) : null}
 
@@ -237,18 +205,20 @@ export function SimpleScenePanel({
 
       {plan && auto.phase !== "review" ? (
         <div className="flex flex-col gap-1.5">
-          <label className="ds-caption">Ссылка по кнопке{urlRequired ? " *" : ""}</label>
+          <label className="ds-caption">{t("simple.scene.clickUrl")}{urlRequired ? " *" : ""}</label>
           <input
             type="url"
             value={clickUrl}
             onChange={(e) => onClickUrl(e.target.value)}
-            placeholder="https://… — оффер или трекинговая ссылка"
+            placeholder={t("simple.scene.clickUrlPlaceholder")}
             className="h-11 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
           />
           <p className="ds-caption">
             {auto.phase === "done"
-              ? `Готово — превью справа играется. Скачайте ${landing ? "лендинг" : "файлы"} кнопкой под превью.`
-              : "Превью справа обновляется по ходу работы."}
+              ? landing
+                ? t("simple.scene.doneLanding")
+                : t("simple.scene.donePlayable")
+              : t("simple.scene.previewUpdating")}
           </p>
         </div>
       ) : null}
@@ -258,8 +228,8 @@ export function SimpleScenePanel({
           onEdit={onEdit}
           busy={busy}
           costLabel={editCost}
-          placeholder="Что поправить? Например: фон темнее, заголовок короче, другая игра"
-          examples={["Фон темнее", "Заголовок короче", "Ярче награда"]}
+          placeholder={t("simple.scene.editPlaceholder")}
+          examples={[t("simple.mechanic.exDarker"), t("simple.mechanic.exHeadline"), t("simple.scene.exReward")]}
         />
       ) : null}
 

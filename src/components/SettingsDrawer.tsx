@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Settings, X } from "lucide-react";
 import { prepareLogo } from "@/lib/imageCompress";
+import { translate, useT } from "@/lib/i18n";
 
 const KEY = "webhook_url";
 const BRAND_NAME_KEY = "brand_name";
@@ -29,7 +30,7 @@ function purgeLegacyBrandOnce() {
 }
 
 const LANGUAGES: { value: string; label: string }[] = [
-  { value: "auto", label: "Авто (по бренду)" },
+  { value: "auto", label: "" }, // label from t() at render
   { value: "ru", label: "Русский" },
   { value: "uk", label: "Українська" },
   { value: "en", label: "English" },
@@ -46,6 +47,7 @@ export function SettingsDrawer({
   open: boolean;
   onOpenChange: (o: boolean) => void;
 }) {
+  const t = useT();
   const [url, setUrl] = useState("");
   const [brandName, setBrandName] = useState("");
   const [brandLogo, setBrandLogo] = useState("");
@@ -78,13 +80,13 @@ export function SettingsDrawer({
       if (v) localStorage.setItem(BRAND_LOGO_KEY, v);
       else localStorage.removeItem(BRAND_LOGO_KEY);
     } catch {
-      alert("Не удалось сохранить логотип: в браузере не хватает места");
+      alert(translate("pages.settings.drawer.logoQuota"));
     }
   };
   const onLogoFile = (file: File | null) => {
     if (!file) return;
     if (file.size > 8 * 1024 * 1024) {
-      alert("Логотип слишком большой (макс 8 МБ)");
+      alert(translate("pages.settings.drawer.logoTooBig"));
       return;
     }
     const reader = new FileReader();
@@ -93,7 +95,7 @@ export function SettingsDrawer({
       if (/\.svg$/i.test(file.name)) src = src.replace(/^data:[^;,]*/, "data:image/svg+xml");
       prepareLogo(src)
         .then(saveBrandLogo)
-        .catch(() => alert("Не удалось обработать изображение. Попробуйте другой файл."));
+        .catch(() => alert(translate("pages.settings.drawer.logoProcessFail")));
     };
     reader.readAsDataURL(file);
   };
@@ -102,7 +104,7 @@ export function SettingsDrawer({
     <>
       <button
         type="button"
-        aria-label="Open settings"
+        aria-label={t("pages.settings.drawer.open")}
         onClick={() => onOpenChange(true)}
         className="fixed left-4 top-4 z-30 rounded-full border border-border bg-card p-2 text-foreground shadow-sm transition hover:bg-accent"
       >
@@ -118,10 +120,10 @@ export function SettingsDrawer({
         }`}
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h2 className="text-sm font-semibold">Настройки</h2>
+          <h2 className="text-sm font-semibold">{t("pages.settings.drawer.title")}</h2>
           <button
             type="button"
-            aria-label="Close settings"
+            aria-label={t("pages.settings.drawer.close")}
             onClick={() => onOpenChange(false)}
             className="rounded-md p-1 hover:bg-accent"
           >
@@ -131,20 +133,20 @@ export function SettingsDrawer({
         <div className="space-y-5 overflow-y-auto p-4" style={{ maxHeight: "calc(100% - 49px)" }}>
           <div>
             <label className="block text-xs font-medium text-foreground/70">
-              Название бренда / проекта
+              {t("pages.settings.drawer.brandName")}
             </label>
             <input
               type="text"
               value={brandName}
               onChange={(e) => saveBrandName(e.target.value)}
-              placeholder="Например, Acme"
+              placeholder={t("pages.settings.drawer.brandNamePh")}
               className="mt-1 w-full rounded-md border border-border bg-elevated px-3 py-2 text-sm outline-none focus:border-foreground"
             />
           </div>
 
           <div>
             <label className="block text-xs font-medium text-foreground/70">
-              Логотип (PNG/SVG, до 1MB)
+              {t("pages.settings.drawer.logo")}
             </label>
             <div className="mt-1 flex items-center gap-3">
               {brandLogo ? (
@@ -155,7 +157,7 @@ export function SettingsDrawer({
                 />
               ) : (
                 <div className="flex h-12 w-12 items-center justify-center rounded-md border border-dashed border-border ds-micro text-foreground/40">
-                  нет
+                  {t("pages.settings.drawer.noLogo")}
                 </div>
               )}
               <div className="flex flex-col gap-1">
@@ -171,7 +173,7 @@ export function SettingsDrawer({
                     onClick={() => saveBrandLogo("")}
                     className="self-start text-xs text-foreground/60 underline hover:text-foreground"
                   >
-                    Удалить
+                    {t("pages.settings.drawer.remove")}
                   </button>
                 )}
               </div>
@@ -180,7 +182,7 @@ export function SettingsDrawer({
 
           <div>
             <label className="block text-xs font-medium text-foreground/70">
-              Язык текстов на баннере
+              {t("pages.settings.drawer.language")}
             </label>
             <select
               value={language}
@@ -189,7 +191,7 @@ export function SettingsDrawer({
             >
               {LANGUAGES.map((l) => (
                 <option key={l.value} value={l.value}>
-                  {l.label}
+                  {l.value === "auto" ? t("pages.settings.drawer.langAuto") : l.label}
                 </option>
               ))}
             </select>
@@ -205,7 +207,7 @@ export function SettingsDrawer({
               className="mt-1 w-full rounded-md border border-border bg-elevated px-3 py-2 text-sm outline-none focus:border-foreground"
             />
             <p className="mt-2 text-xs text-foreground/60">
-              Сохраняется автоматически в localStorage.
+              {t("pages.settings.drawer.autosave")}
             </p>
           </div>
         </div>

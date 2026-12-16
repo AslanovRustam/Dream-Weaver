@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Download, Loader2, Monitor, RotateCcw, Smartphone, Sparkles, Tablet } from "lucide-react";
 import { toast } from "sonner";
+import { useT } from "@/lib/i18n";
 import { LivePreview, type PreviewViewport } from "@/components/landing/LivePreview";
 import type { BannerSprites } from "@/lib/bannerLayers";
 import { downloadText, slugify } from "@/lib/download";
@@ -70,12 +71,13 @@ function withForms(s: Saved | undefined): Saved | null {
 }
 
 const VIEWS: { id: PreviewViewport; form: LandingForm; label: string; Icon: typeof Monitor }[] = [
-  { id: "desktop", form: "wide", label: "Десктоп", Icon: Monitor },
-  { id: "tablet", form: "tablet", label: "Планшет", Icon: Tablet },
-  { id: "portrait", form: "phone", label: "Телефон", Icon: Smartphone },
+  { id: "desktop", form: "wide", label: "landing.common.desktop", Icon: Monitor },
+  { id: "tablet", form: "tablet", label: "landing.layered.tablet", Icon: Tablet },
+  { id: "portrait", form: "phone", label: "landing.layered.phone", Icon: Smartphone },
 ];
 
 export function LayeredLandingApp() {
+  const t = useT();
   const gen = useGeneration();
   const [view, setView] = useState<PreviewViewport>("desktop");
   const [drawing, setDrawing] = useState(false);
@@ -86,7 +88,7 @@ export function LayeredLandingApp() {
   const [replay, setReplay] = useState(0);
 
   useEffect(() => {
-    document.title = "Лендинг из слоёв — GenGO";
+    document.title = t("landing.layered.docTitle");
     idbGet<Saved>("dw:layeredLanding").then((s) => setSaved(withForms(s)));
   }, []);
 
@@ -110,17 +112,17 @@ export function LayeredLandingApp() {
   if (saved === undefined)
     return (
       <div className="flex min-h-[60vh] items-center justify-center text-sm text-muted-foreground">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Загружаем слои…
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t("landing.layered.loading")}
       </div>
     );
   if (!saved)
     return (
       <div className="mx-auto flex min-h-[60vh] max-w-md flex-col items-center justify-center gap-3 text-center">
         <p className="text-sm text-muted-foreground">
-          Слоёв пока нет. Сгенерируйте баннер в разделе «Баннеры» и нажмите «Лендинг из слоёв».
+          {t("landing.layered.empty")}
         </p>
         <Link href="/banner-layers" className="rounded-lg bg-accent-green px-4 py-2 text-sm font-medium text-on-accent">
-          Открыть «Баннеры»
+          {t("landing.layered.openBanners")}
         </Link>
       </div>
     );
@@ -139,7 +141,7 @@ export function LayeredLandingApp() {
       setSaved(next);
       await idbSet("dw:layeredLanding", next);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Не удалось нарисовать фон");
+      toast.error(e instanceof Error ? e.message : t("landing.layered.drawFail"));
     } finally {
       setDrawing(false);
     }
@@ -149,13 +151,13 @@ export function LayeredLandingApp() {
     <div className="flex flex-col gap-4 p-3 lg:h-[calc(100vh-4rem-1px)] lg:flex-row lg:overflow-hidden">
       <aside className="flex shrink-0 flex-col gap-5 rounded-2xl border border-border bg-card p-4 lg:w-80 lg:overflow-y-auto">
         <div>
-          <h1 className="text-base font-semibold">Лендинг из слоёв</h1>
+          <h1 className="text-base font-semibold">{t("landing.layered.title")}</h1>
           <p className="mt-1 text-xs text-muted-foreground">
-            Первый экран собран из слоёв баннера: у десктопа, планшета и телефона своя раскладка.
+            {t("landing.layered.subtitle")}
           </p>
         </div>
         <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-medium">Экран</h2>
+          <h2 className="text-sm font-medium">{t("landing.layered.screen")}</h2>
           <div className="grid grid-cols-3 gap-1 rounded-lg border border-border p-1">
             {VIEWS.map(({ id, label, Icon }) => (
               <button
@@ -167,7 +169,7 @@ export function LayeredLandingApp() {
                   view === id ? "bg-accent-green/15 text-foreground" : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <Icon className="h-4 w-4" /> {label}
+                <Icon className="h-4 w-4" /> {t(label)}
               </button>
             ))}
           </div>
@@ -175,8 +177,8 @@ export function LayeredLandingApp() {
             <div className="flex flex-col gap-2 rounded-lg border border-border bg-background p-3 text-xs text-muted-foreground">
               <p>
                 {forms[current.form]
-                  ? "Фон под этот экран собран из баннера. Можно нарисовать отдельный — герой встанет точнее."
-                  : "Под этот экран раскладки пока нет: показываем баннер целиком."}
+                  ? t("landing.layered.fromBanner")
+                  : t("landing.layered.noLayout")}
               </p>
               {canDraw ? (
                 <button
@@ -186,24 +188,24 @@ export function LayeredLandingApp() {
                   className="flex items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-sm text-foreground hover:border-foreground/40 disabled:opacity-50"
                 >
                   {drawing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4 text-accent-green" />}
-                  Нарисовать фон · ≈ {RESIZE_CREDITS_PER_FORMAT} кр.
+                  {t("landing.layered.drawBg", { credits: RESIZE_CREDITS_PER_FORMAT })}
                 </button>
               ) : (
-                <p>Чтобы нарисовать, откройте лендинг из раздела «Баннеры» ещё раз.</p>
+                <p>{t("landing.layered.reopen")}</p>
               )}
             </div>
           ) : null}
         </section>
         <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-medium">Появление</h2>
-          <Pills items={HERO_ENTRANCES} value={entrance} onChange={setEntrance} />
+          <h2 className="text-sm font-medium">{t("landing.layered.entranceTitle")}</h2>
+          <Pills items={HERO_ENTRANCES.map((i) => ({ ...i, label: t(`landing.layered.entrance.${i.id}`) }))} value={entrance} onChange={setEntrance} />
         </section>
         <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-medium">Эффект</h2>
-          <Pills items={HERO_EFFECTS} value={effect} onChange={setEffect} />
+          <h2 className="text-sm font-medium">{t("landing.layered.effectTitle")}</h2>
+          <Pills items={HERO_EFFECTS.map((i) => ({ ...i, label: t(`landing.layered.effect.${i.id}`) }))} value={effect} onChange={setEffect} />
         </section>
         <section className="flex flex-col gap-2">
-          <h2 className="text-sm font-medium">Ссылка оффера</h2>
+          <h2 className="text-sm font-medium">{t("landing.layered.offerLink")}</h2>
           <input
             value={ctaUrl}
             onChange={(e) => setCtaUrl(e.target.value)}
@@ -217,14 +219,14 @@ export function LayeredLandingApp() {
             onClick={() => setReplay((n) => n + 1)}
             className="flex items-center justify-center gap-2 rounded-lg border border-border px-4 py-2 text-sm hover:border-foreground/40"
           >
-            <RotateCcw className="h-4 w-4" /> Проиграть заново
+            <RotateCcw className="h-4 w-4" /> {t("landing.layered.replay")}
           </button>
           <button
             type="button"
             onClick={() => downloadText(`${slugify(saved.brand)}-layers.html`, html)}
             className="flex items-center justify-center gap-2 rounded-lg bg-accent-green px-4 py-2 text-sm font-medium text-on-accent"
           >
-            <Download className="h-4 w-4" /> Скачать HTML
+            <Download className="h-4 w-4" /> {t("landing.common.downloadHtml")}
           </button>
         </div>
       </aside>

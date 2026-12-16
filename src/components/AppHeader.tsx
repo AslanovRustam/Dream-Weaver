@@ -50,7 +50,7 @@ import { isSectionEnabled, isSectionHidden } from "@/lib/mvp";
 import { isSectionHintSeen, markSectionHintSeen } from "@/lib/onboarding";
 import { getUnsavedWork } from "@/lib/unsaved-work";
 import { useWorkspace } from "@/lib/workspace-context";
-import { useLocale, useT, UI_LOCALES } from "@/lib/i18n";
+import { useLocale, useT, useTx, UI_LOCALES } from "@/lib/i18n";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { BrandLogo } from "./BrandLogo";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
@@ -906,6 +906,7 @@ function SectionSwitcher({
   onNavigate: (route: string) => void;
 }) {
   const t = useT();
+  const tx = useTx();
   const { user } = useAuth();
   const userKey = user?.id ?? null;
   const current = sectionFromPath(pathname);
@@ -954,7 +955,7 @@ function SectionSwitcher({
                 <LayoutGrid className="h-4 w-4 shrink-0 text-accent-green" />
               )}
               <span className="text-foreground">
-                {current ? current.title : t("header.sections.all")}
+                {current ? tx(`sections.${current.id}.title`, current.title) : t("header.sections.all")}
               </span>
             </span>
             <span className="flex items-center sm:hidden">

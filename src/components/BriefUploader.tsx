@@ -6,6 +6,7 @@ import { ChevronDown, FileText, Loader2, Sparkles, Upload, Wand2, X } from "luci
 import { BRIEF_SCHEMAS, type BriefResult } from "@/lib/briefSchemas";
 import type { SectionId } from "@/lib/sections";
 import { apiFetch } from "@/lib/api-client";
+import { useT } from "@/lib/i18n";
 
 // Reusable "upload a brief (ТЗ)" panel. Accepts a pasted text or a .txt/.docx/.pdf
 // file, sends it to /api/parse-brief, and offers two outcomes: fill the form
@@ -22,6 +23,7 @@ export function BriefUploader({
   /** Баннер: выбранный шаблон — ТЗ не просто раскладывается по полям, а сплавляется с ним в усиленный бриф. */
   template?: { name: string; description: string; prompt: string };
 }) {
+  const t = useT();
   const schema = BRIEF_SCHEMAS[product];
   const [mode, setMode] = useState<"file" | "text">("file");
   const [file, setFile] = useState<File | null>(null);
@@ -74,14 +76,14 @@ export function BriefUploader({
       let payload: Record<string, unknown> = base;
       if (mode === "file") {
         if (!file) {
-          setError("Выберите файл");
+          setError(t("pages.brief.pickFile"));
           setLoading(false);
           return;
         }
         payload = { ...base, fileBase64: await fileToBase64(file), fileName: file.name };
       } else {
         if (!text.trim()) {
-          setError("Вставьте текст ТЗ");
+          setError(t("pages.brief.pasteText"));
           setLoading(false);
           return;
         }
@@ -91,7 +93,7 @@ export function BriefUploader({
       const data = await res.json();
       if (!res.ok) {
         setError(
-          [data?.error || "Не удалось разобрать ТЗ", data?.detail]
+          [data?.error || t("pages.brief.parseFail"), data?.detail]
             .filter(Boolean)
             .join(" — "),
         );
@@ -101,7 +103,7 @@ export function BriefUploader({
       setResult(parsed);
       setSelected(new Set(Object.keys(parsed.fields || {})));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Ошибка запроса");
+      setError(e instanceof Error ? e.message : t("pages.brief.requestError"));
     } finally {
       setLoading(false);
     }
@@ -122,9 +124,9 @@ export function BriefUploader({
           <FileText className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm font-semibold">Загрузить ТЗ</p>
+          <p className="text-sm font-semibold">{t("pages.brief.title")}</p>
           <p className="ds-caption">
-            {template ? "ИИ соединит ТЗ с выбранным шаблоном в усиленный бриф — и заполнит поля или сразу сгенерирует." : "ИИ прочитает бриф и заполнит поля или сгенерирует продукт."}
+            {template ? t("pages.brief.subtitleTemplate") : t("pages.brief.subtitle")}
           </p>
         </div>
         <ChevronDown
@@ -136,7 +138,7 @@ export function BriefUploader({
         <>
       <div className="mt-3">
         <div className="mb-2 flex rounded-lg border border-border p-0.5 text-xs">
-          {([["file", "Файл"], ["text", "Текст"]] as const).map(([m, label]) => (
+          {([["file", t("pages.brief.modeFile")], ["text", t("pages.brief.modeText")]] as const).map(([m, label]) => (
             <button
               key={m}
               type="button"
@@ -172,7 +174,7 @@ export function BriefUploader({
             >
               <Upload className="h-4 w-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">
-                {file ? file.name : "Выбрать .docx / .pdf / .txt"}
+                {file ? file.name : t("pages.brief.pickDoc")}
               </span>
               {file ? (
                 <span
@@ -183,7 +185,7 @@ export function BriefUploader({
                     setFile(null);
                     reset();
                   }}
-                  aria-label="Убрать файл"
+                  aria-label={t("pages.brief.removeFile")}
                   className="shrink-0 text-muted-foreground hover:text-foreground"
                 >
                   <X className="h-4 w-4" />
@@ -199,7 +201,7 @@ export function BriefUploader({
               reset();
             }}
             rows={4}
-            placeholder="Вставьте текст ТЗ…"
+            placeholder={t("pages.brief.textPlaceholder")}
             className="min-h-[92px] w-full resize-y rounded-lg border border-border bg-elevated px-3 py-2 text-sm outline-none focus:border-accent-green"
           />
         )}
@@ -211,7 +213,7 @@ export function BriefUploader({
           className="mt-2 inline-flex min-h-10 w-full items-center justify-center gap-2 rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:opacity-60"
         >
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-          {loading ? "Разбираю ТЗ…" : "Разобрать ТЗ"}
+          {loading ? t("pages.brief.parsing") : t("pages.brief.parse")}
         </button>
 
         {error ? <p className="mt-2 text-xs text-[color:var(--status-error)]">{error}</p> : null}
@@ -222,7 +224,7 @@ export function BriefUploader({
           {result.enhanced ? (
             <div className="mb-3 rounded-lg border border-accent-green/30 bg-accent-green/[0.06] p-2.5">
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold text-accent-green">
-                <Wand2 className="h-3.5 w-3.5" /> ТЗ усилено под шаблон{result.enhanced.template ? ` «${result.enhanced.template}»` : ""}
+                <Wand2 className="h-3.5 w-3.5" /> {t("pages.brief.enhanced")}{result.enhanced.template ? ` «${result.enhanced.template}»` : ""}
               </p>
               {result.enhanced.ideas.length ? (
                 <ul className="mt-1.5 list-disc pl-4 text-xs text-muted-foreground">
@@ -235,7 +237,7 @@ export function BriefUploader({
           ) : null}
           <div className="flex items-center justify-between gap-2">
             <p className="ds-caption">
-              Извлечено полей:{" "}
+              {t("pages.brief.extracted")}{" "}
               <span className="font-semibold text-foreground">{selected.size}</span>
               {fieldCount > 0 ? <span className="text-hint"> / {fieldCount}</span> : null}
             </p>
@@ -249,7 +251,7 @@ export function BriefUploader({
                 }
                 className="text-xs font-medium text-accent-green transition hover:text-[var(--accent-hover)]"
               >
-                {selected.size === fieldCount ? "Снять все" : "Выбрать все"}
+                {selected.size === fieldCount ? t("pages.brief.unselectAll") : t("pages.brief.selectAll")}
               </button>
             ) : null}
           </div>
@@ -279,7 +281,7 @@ export function BriefUploader({
             </ul>
           ) : (
             <p className="mt-1 text-xs text-muted-foreground">
-              Явных полей не найдено — можно сгенерировать по общему смыслу ТЗ.
+              {t("pages.brief.noFields")}
             </p>
           )}
           <div className="mt-3 flex flex-col gap-2 sm:flex-row">
@@ -293,7 +295,7 @@ export function BriefUploader({
               className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg border border-border px-4 text-sm font-medium transition hover:border-accent-green/50 hover:bg-white/5 disabled:opacity-50"
             >
               <Wand2 className="h-4 w-4 text-accent-green" />
-              {applied ? "Поля заполнены" : "Заполнить выбранные"}
+              {applied ? t("pages.brief.applied") : t("pages.brief.apply")}
             </button>
             <button
               type="button"
@@ -301,7 +303,7 @@ export function BriefUploader({
               className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
             >
               <Sparkles className="h-4 w-4" />
-              Сгенерировать продукт
+              {t("pages.brief.generate")}
             </button>
           </div>
         </div>

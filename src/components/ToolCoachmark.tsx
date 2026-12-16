@@ -9,42 +9,23 @@ import { Lightbulb, X } from "lucide-react";
 
 import { isSectionHintSeen, onSectionHintSeen, toolHintKey } from "@/lib/onboarding";
 import { useAuth } from "@/lib/auth-context";
+import { useT } from "@/lib/i18n";
 
-const TIPS: Record<string, { title: string; body: string }> = {
-  banner: {
-    title: "Баннер-генератор",
-    body: "Опишите тематику — и получите готовые баннеры под разные форматы: соцсети, ставки, реклама.",
-  },
-  bannerLayers: {
-    title: "Баннеры",
-    body: "Опишите тематику — и получите мастер-баннер и все форматы под соцсети, ставки и рекламу.",
-  },
-  gif: {
-    title: "GIF-баннеры",
-    body: "Готовый баннер — в анимированные GIF под рекламную сеть: движение и вес подгоняются под её требования.",
-  },
-  landing: {
-    title: "Лендинг-генератор",
-    body: "Соберите лендинг с нуля или на основе баннера: блоки, тексты и превью — всё в одном месте.",
-  },
-  playable: {
-    title: "Плейбл-реклама",
-    body: "Выберите премиум-сцену, настройте тексты и ИИ-графику — превью можно потрогать прямо здесь.",
-  },
-  video: {
-    title: "Конструктор видео",
-    body: "Соберите видео по шагам: сцена → скрипт → голос → музыка. Прогресс генерации виден в реальном времени.",
-  },
-};
+// Tip copy lives in the dictionary: pages.coach.<section>.title / .body.
+const TIP_IDS = new Set(["banner", "bannerLayers", "gif", "landing", "playable", "video"]);
 
 export function ToolCoachmark({ section }: { section: string }) {
+  const t = useT();
   const { user } = useAuth();
   const userKey = user?.id ?? null;
   const [show, setShow] = useState(false);
-  const tip = TIPS[section];
+  const hasTip = TIP_IDS.has(section);
+  const tip = hasTip
+    ? { title: t(`pages.coach.${section}.title`), body: t(`pages.coach.${section}.body`) }
+    : null;
 
   useEffect(() => {
-    if (!tip) return;
+    if (!hasTip) return;
     // Queue behind the header's section-switcher hint (lib/onboarding): firing
     // both at once covered the form and offered two rival "Понятно" buttons.
     // Re-check on dismissal so this appears the moment the first one is gone.
@@ -58,7 +39,7 @@ export function ToolCoachmark({ section }: { section: string }) {
     };
     evaluate();
     return onSectionHintSeen(evaluate);
-  }, [section, tip, userKey]);
+  }, [section, hasTip, userKey]);
 
   if (!show || !tip) return null;
 
@@ -74,7 +55,7 @@ export function ToolCoachmark({ section }: { section: string }) {
   return (
     <div
       role="dialog"
-      aria-label={`Подсказка: ${tip.title}`}
+      aria-label={t("pages.coach.ariaTip", { title: tip.title })}
       className="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-sm rounded-xl border border-accent-green/40 bg-popover p-3 shadow-xl sm:left-4 sm:right-auto sm:mx-0"
     >
       <div className="flex items-start gap-2.5">
@@ -89,13 +70,13 @@ export function ToolCoachmark({ section }: { section: string }) {
             onClick={dismiss}
             className="mt-2 rounded-md bg-accent-green px-3 py-1 text-xs font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
           >
-            Понятно
+            {t("pages.coach.gotIt")}
           </button>
         </div>
         <button
           type="button"
           onClick={dismiss}
-          aria-label="Закрыть подсказку"
+          aria-label={t("pages.coach.close")}
           className="relative shrink-0 text-muted-foreground transition after:absolute after:-inset-3 after:content-[''] hover:text-foreground"
         >
           <X className="h-4 w-4" />

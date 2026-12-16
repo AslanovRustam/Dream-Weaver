@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useT } from "@/lib/i18n";
 
 // Превью лендинга в редакторе — настоящий экспорт (тот же HTML, что «Скачать HTML»),
 // а не React-макет: что видно в редакторе, то и скачают. Рамка держит реальные CSS-пиксели
@@ -28,6 +29,7 @@ export function LivePreview({
   /** Поверх рамки: шаги генерации и т. п. */
   overlay?: ReactNode;
 }) {
+  const t = useT();
   const [html, setHtml] = useState("");
   const boxRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
@@ -59,7 +61,7 @@ export function LivePreview({
     >
       {html && scale ? (
         <iframe
-          title="Превью лендинга"
+          title={t("landing.editor.previewTitle")}
           srcDoc={html}
           sandbox="allow-scripts"
           className="absolute left-0 top-0 block border-0"

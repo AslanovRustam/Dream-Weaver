@@ -7,14 +7,16 @@ import { AppShell } from "@/components/AppShell";
 import { SectionGate } from "@/components/SectionGate";
 import { VideoAdApp } from "@/components/VideoAdApp";
 import { useAuth } from "@/lib/auth-context";
+import { useT } from "@/lib/i18n";
 
 export default function VideoAdsPage() {
+  const t = useT();
   const { loading } = useAuth();
 
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
-        Загрузка…
+        {t("video.page.loading")}
       </div>
     );
   }

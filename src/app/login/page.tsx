@@ -11,6 +11,7 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { useAuth } from "@/lib/auth-context";
 import { useAppRole } from "@/lib/roles";
 import { getBrowserClient } from "@/lib/supabase/browser";
+import { translate, useT } from "@/lib/i18n";
 
 // After any login we send the user to the generation page (/). We still
 // accept `error` in the query string so OAuth provider failures can surface
@@ -25,22 +26,22 @@ const POST_LOGIN_TARGET = "/" as const;
 function authErrorRu(message: string | null | undefined): string {
   const m = (message || "").toLowerCase();
   if (m.includes("invalid login credentials") || m.includes("invalid credentials"))
-    return "Неверный email или пароль.";
+    return translate("pages.login.err.invalid");
   if (m.includes("email not confirmed"))
-    return "Email не подтверждён — проверьте почту и подтвердите адрес.";
+    return translate("pages.login.err.notConfirmed");
   if (m.includes("already registered") || m.includes("already been registered") || m.includes("user already"))
-    return "Этот email уже зарегистрирован. Войдите или восстановите пароль.";
+    return translate("pages.login.err.registered");
   if (m.includes("password should be at least") || m.includes("password is too short"))
-    return "Пароль слишком короткий — минимум 8 символов.";
+    return translate("pages.login.err.shortPw");
   if (m.includes("unable to validate email") || m.includes("invalid email") || m.includes("invalid format"))
-    return "Проверьте формат email.";
+    return translate("pages.login.err.emailFormat");
   if (m.includes("for security purposes") || m.includes("rate limit") || m.includes("too many"))
-    return "Слишком много попыток. Подождите немного и попробуйте снова.";
+    return translate("pages.login.err.rateLimit");
   if (m.includes("signups not allowed") || m.includes("signup is disabled"))
-    return "Регистрация сейчас недоступна.";
+    return translate("pages.login.err.signupDisabled");
   if (m.includes("network") || m.includes("failed to fetch") || m.includes("load failed"))
-    return "Нет соединения. Проверьте интернет и попробуйте снова.";
-  return "Не удалось выполнить вход. Проверьте данные и попробуйте снова.";
+    return translate("pages.login.err.network");
+  return translate("pages.login.err.fallback");
 }
 
 function GoogleIcon() {
@@ -78,7 +79,8 @@ export default function LoginPage() {
 }
 
 function LoginPageInner() {
-  useEffect(() => { document.title = "Войти — GenGO"; }, []);
+  const t = useT();
+  useEffect(() => { document.title = t("pages.login.docTitle"); }, [t]);
   const router = useRouter();
   const searchParams = useSearchParams();
   const { isAuthenticated, loading } = useAuth();
@@ -104,7 +106,7 @@ function LoginPageInner() {
             alt="GenGO"
             fallback={<h1 className="text-2xl font-semibold tracking-tight">GenGO</h1>}
           />
-          <p className="mt-2 text-sm text-muted-foreground">Войдите чтобы продолжить</p>
+          <p className="mt-2 text-sm text-muted-foreground">{t("pages.login.subtitle")}</p>
         </div>
 
         {searchParams.get("error") ? (
@@ -120,7 +122,7 @@ function LoginPageInner() {
             <span className="w-full border-t" />
           </div>
           <div className="relative flex justify-center text-xs uppercase">
-            <span className="bg-background px-2 text-muted-foreground">или</span>
+            <span className="bg-background px-2 text-muted-foreground">{t("pages.login.or")}</span>
           </div>
         </div>
 
@@ -129,8 +131,8 @@ function LoginPageInner() {
           className="w-full"
         >
           <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="sign-in">Вход</TabsTrigger>
-            <TabsTrigger value="sign-up">Регистрация</TabsTrigger>
+            <TabsTrigger value="sign-in">{t("pages.login.tabSignIn")}</TabsTrigger>
+            <TabsTrigger value="sign-up">{t("pages.login.tabSignUp")}</TabsTrigger>
           </TabsList>
           <TabsContent value="sign-in">
             <SignInForm redirectTo={POST_LOGIN_TARGET} />
@@ -145,6 +147,7 @@ function LoginPageInner() {
 }
 
 function GoogleButton({ redirectTo }: { redirectTo: string }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   return (
@@ -179,7 +182,7 @@ function GoogleButton({ redirectTo }: { redirectTo: string }) {
         }}
       >
         <GoogleIcon />
-        Войти через Google
+        {t("pages.login.google")}
       </Button>
       {err ? <p className="text-xs text-destructive">{err}</p> : null}
     </div>
@@ -187,6 +190,7 @@ function GoogleButton({ redirectTo }: { redirectTo: string }) {
 }
 
 function SignInForm({ redirectTo }: { redirectTo: string }) {
+  const t = useT();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -226,13 +230,13 @@ function SignInForm({ redirectTo }: { redirectTo: string }) {
       </div>
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
-          <Label htmlFor="signin-pw">Пароль</Label>
+          <Label htmlFor="signin-pw">{t("pages.login.password")}</Label>
           <button
             type="button"
             className="text-xs text-muted-foreground hover:text-foreground hover:underline"
             onClick={() => setForgotOpen(true)}
           >
-            Забыли?
+            {t("pages.login.forgot")}
           </button>
         </div>
         <Input
@@ -246,7 +250,7 @@ function SignInForm({ redirectTo }: { redirectTo: string }) {
       </div>
       {err ? <p className="text-xs text-destructive">{err}</p> : null}
       <Button type="submit" className="w-full" disabled={busy}>
-        {busy ? "Входим…" : "Войти"}
+        {busy ? t("pages.login.signingIn") : t("pages.login.signIn")}
       </Button>
       <ForgotPasswordInline open={forgotOpen} setOpen={setForgotOpen} initialEmail={email} />
     </form>
@@ -254,6 +258,7 @@ function SignInForm({ redirectTo }: { redirectTo: string }) {
 }
 
 function SignUpForm() {
+  const t = useT();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
@@ -283,10 +288,10 @@ function SignUpForm() {
         // If "Confirm email" is enabled in Supabase, session is null and a
         // verification email is sent. Otherwise we're logged in immediately.
         if (data.session) {
-          setOk("Аккаунт создан. Перенаправляем…");
+          setOk(t("pages.login.createdRedirect"));
           window.location.href = "/";
         } else {
-          setOk("Аккаунт создан. Проверьте почту для подтверждения.");
+          setOk(t("pages.login.createdCheckMail"));
         }
       }}
     >
@@ -302,7 +307,7 @@ function SignUpForm() {
         />
       </div>
       <div className="space-y-1.5">
-        <Label htmlFor="signup-pw">Пароль (минимум 8 символов)</Label>
+        <Label htmlFor="signup-pw">{t("pages.login.passwordMin")}</Label>
         <Input
           id="signup-pw"
           type="password"
@@ -316,10 +321,10 @@ function SignUpForm() {
       {err ? <p className="text-xs text-destructive">{err}</p> : null}
       {ok ? <p className="text-xs text-[color:var(--success)]">{ok}</p> : null}
       <Button type="submit" className="w-full" disabled={busy}>
-        {busy ? "Создаём…" : "Создать аккаунт"}
+        {busy ? t("pages.login.creating") : t("pages.login.createAccount")}
       </Button>
       <p className="text-xs text-muted-foreground">
-        Новые аккаунты создаются с балансом 0 кредитов. Их выдаёт администратор.
+        {t("pages.login.zeroCredits")}
       </p>
     </form>
   );
@@ -334,6 +339,7 @@ function ForgotPasswordInline({
   setOpen: (v: boolean) => void;
   initialEmail: string;
 }) {
+  const t = useT();
   const [email, setEmail] = useState(initialEmail);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -346,7 +352,7 @@ function ForgotPasswordInline({
     <div className="rounded-md border bg-muted/40 p-3 text-sm">
       {done ? (
         <div className="space-y-2">
-          <p>Если такой email существует, мы отправили письмо со ссылкой на сброс.</p>
+          <p>{t("pages.login.forgotSent")}</p>
           <Button
             type="button"
             variant="ghost"
@@ -356,12 +362,12 @@ function ForgotPasswordInline({
               setOpen(false);
             }}
           >
-            Закрыть
+            {t("pages.login.close")}
           </Button>
         </div>
       ) : (
         <div className="space-y-2">
-          <Label htmlFor="forgot-email">Email для сброса пароля</Label>
+          <Label htmlFor="forgot-email">{t("pages.login.forgotEmail")}</Label>
           <Input
             id="forgot-email"
             type="email"
@@ -392,21 +398,21 @@ function ForgotPasswordInline({
                   if (res.ok) {
                     setDone(true);
                   } else if (res.status === 429) {
-                    setErr("Слишком много попыток. Подождите пару минут и попробуйте снова.");
+                    setErr(t("pages.login.forgotRate"));
                   } else {
-                    setErr("Не удалось отправить письмо. Попробуйте позже.");
+                    setErr(t("pages.login.forgotFail"));
                   }
                 } catch {
-                  setErr("Не удалось отправить письмо. Проверьте соединение и попробуйте снова.");
+                  setErr(t("pages.login.forgotNetwork"));
                 } finally {
                   setBusy(false);
                 }
               }}
             >
-              {busy ? "Отправляем…" : "Отправить ссылку"}
+              {busy ? t("pages.login.sending") : t("pages.login.sendLink")}
             </Button>
             <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
-              Отмена
+              {t("pages.login.cancel")}
             </Button>
           </div>
           {err ? <p className="text-xs text-destructive">{err}</p> : null}

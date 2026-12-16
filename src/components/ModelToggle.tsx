@@ -1,3 +1,5 @@
+import { useT } from "@/lib/i18n";
+
 export type ModelKey = "gpt" | "nano";
 
 type Props = {
@@ -6,9 +8,10 @@ type Props = {
 };
 
 export function ModelToggle({ value, onChange }: Props) {
+  const t = useT();
   const options: { key: ModelKey; label: string }[] = [
-    { key: "gpt", label: "Артистизм" },
-    { key: "nano", label: "Реализм" },
+    { key: "gpt", label: t("banner.model.gpt") },
+    { key: "nano", label: t("banner.model.nano") },
   ];
   return (
     <div className="flex w-full rounded-lg border border-border bg-card p-1">

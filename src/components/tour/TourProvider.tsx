@@ -16,6 +16,7 @@ import { ArrowRight, X } from "lucide-react";
 
 import { TOUR_STEPS, TOUR_STORAGE_KEY, TOUR_TOTAL, type TourStep } from "@/lib/tour";
 import { track } from "@/lib/analytics";
+import { useT, useTx } from "@/lib/i18n";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Interactive tour. Highlights a real control on a real screen and waits for
@@ -298,6 +299,12 @@ function TourOverlay({
 }) {
   const [mounted, setMounted] = useState(false);
   const cardRef = useRef<HTMLDivElement>(null);
+  const t = useT();
+  const tx = useTx();
+  // Step copy lives in lib/tour (Russian); the dictionary overrides it per step id.
+  const stepTitle = tx(`pages.tour.steps.${step.id}.title`, step.title);
+  const stepBody = tx(`pages.tour.steps.${step.id}.body`, step.body);
+  const stepHint = step.hint ? tx(`pages.tour.steps.${step.id}.hint`, step.hint) : "";
   const [cardH, setCardH] = useState(230);
   useEffect(() => setMounted(true), []);
   // Measure the card so the placement maths knows its real height — the copy
@@ -384,12 +391,12 @@ function TourOverlay({
       >
         <div className="flex items-start justify-between gap-3">
           <p className="ds-overline ds-overline-accent">
-            Шаг {index + 1} из {TOUR_TOTAL}
+            {t("pages.tour.stepOf", { n: index + 1, total: TOUR_TOTAL })}
           </p>
           <button
             type="button"
             onClick={onStop}
-            aria-label="Выйти из тура"
+            aria-label={t("pages.tour.exitTour")}
             className="relative -mr-1 -mt-1 shrink-0 text-muted-foreground transition after:absolute after:-inset-2.5 after:content-[''] hover:text-foreground"
           >
             <X className="h-4 w-4" />
@@ -398,9 +405,9 @@ function TourOverlay({
 
         {!onRoute ? (
           <>
-            <p className="mt-2 text-sm font-medium">Шаг ждёт на другой странице</p>
+            <p className="mt-2 text-sm font-medium">{t("pages.tour.otherPage")}</p>
             <p className="mt-1.5 text-sm text-muted-foreground">
-              «{step.title}» — этот шаг проходят на другом экране. Перейти туда?
+              {t("pages.tour.otherPageBody", { title: stepTitle })}
             </p>
             <div className="mt-4 flex items-center gap-2">
               <button
@@ -408,7 +415,7 @@ function TourOverlay({
                 onClick={onGoToRoute}
                 className="inline-flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-accent-green px-3 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
               >
-                Перейти
+                {t("pages.tour.go")}
                 <ArrowRight className="h-4 w-4" />
               </button>
               <button
@@ -416,24 +423,23 @@ function TourOverlay({
                 onClick={onStop}
                 className="min-h-10 rounded-xl border border-border px-3 text-sm text-muted-foreground transition hover:text-foreground"
               >
-                Выйти
+                {t("pages.tour.exit")}
               </button>
             </div>
           </>
         ) : (
           <>
-            <p className="mt-2 text-sm font-medium">{step.title}</p>
-            <p className="mt-1.5 text-sm text-muted-foreground">{step.body}</p>
+            <p className="mt-2 text-sm font-medium">{stepTitle}</p>
+            <p className="mt-1.5 text-sm text-muted-foreground">{stepBody}</p>
 
             {!box && step.target ? (
               <p className="mt-3 rounded-lg border border-border bg-white/[0.03] px-3 py-2 ds-caption">
-                Этого элемента сейчас нет на экране — он появится, когда вы дойдёте до него. Можно
-                пропустить шаг.
+                {t("pages.tour.noTarget")}
               </p>
             ) : null}
 
-            {!satisfied && step.hint ? (
-              <p className="mt-3 border-l-2 border-accent-green/40 pl-3 ds-caption">{step.hint}</p>
+            {!satisfied && stepHint ? (
+              <p className="mt-3 border-l-2 border-accent-green/40 pl-3 ds-caption">{stepHint}</p>
             ) : null}
 
             <div className="mt-4 flex items-center justify-between gap-2">
@@ -443,7 +449,7 @@ function TourOverlay({
                 disabled={index === 0}
                 className="min-h-10 rounded-xl px-2 text-sm text-muted-foreground transition hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Назад
+                {t("pages.tour.back")}
               </button>
               {satisfied ? (
                 <button
@@ -451,7 +457,7 @@ function TourOverlay({
                   onClick={onNext}
                   className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
                 >
-                  {index === TOUR_TOTAL - 1 ? "Завершить" : "Далее"}
+                  {index === TOUR_TOTAL - 1 ? t("pages.tour.finish") : t("pages.tour.next")}
                   {index === TOUR_TOTAL - 1 ? null : <ArrowRight className="h-4 w-4" />}
                 </button>
               ) : (
@@ -460,7 +466,7 @@ function TourOverlay({
                   onClick={onNext}
                   className="min-h-10 rounded-xl border border-border px-3 text-sm text-muted-foreground transition hover:border-accent-green/40 hover:text-foreground"
                 >
-                  Пропустить шаг
+                  {t("pages.tour.skip")}
                 </button>
               )}
             </div>

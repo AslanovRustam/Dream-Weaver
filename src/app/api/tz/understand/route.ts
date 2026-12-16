@@ -38,7 +38,7 @@ export async function POST(request: Request) {
   if (rl) return rl;
   const big = rejectLargeBody(request, 40 * 1024 * 1024);
   if (big) return big;
-  let body: { product?: unknown; text?: unknown; files?: unknown; images?: unknown; templates?: unknown; stream?: unknown };
+  let body: { product?: unknown; text?: unknown; files?: unknown; images?: unknown; templates?: unknown; stream?: unknown; uiLang?: unknown };
   try {
     body = await request.json();
   } catch {
@@ -63,6 +63,7 @@ export async function POST(request: Request) {
     }))
     .slice(0, 200);
   if (!text.trim() && !files.length && !images.length) return Response.json({ error: "Пустое ТЗ" }, { status: 400 });
+  const uiLang = typeof body.uiLang === "string" ? body.uiLang.slice(0, 5) : undefined;
   const product: TzProduct = TZ_PRODUCTS.includes(body.product as TzProduct) ? (body.product as TzProduct) : "banner";
   if (TZ_PLANS[product].banners && !templates.length) return Response.json({ error: "Нет каталога шаблонов" }, { status: 400 });
   const apiKey = process.env.OPENAI_API_KEY;
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
     const bundle = await ingestTz({ text, files, images }, onEvent);
     if (!bundle.text && !bundle.images.length) throw Object.assign(new Error("Не удалось ничего прочитать из ТЗ"), { status: 422 });
     onEvent(bundle.images.length ? `Смотрю референсы (${bundle.images.length}) и понимаю задачу` : "Понимаю задачу");
-    const { job, usage } = await understandTz(bundle, templates, apiKey, product);
+    const { job, usage } = await understandTz(bundle, templates, apiKey, product, undefined, uiLang);
     await recordUsage(user.id, { model: TZ_MODEL, feature: `tz-understand:${product}`, type: "llm", ...extractUsage(usage, TZ_MODEL) });
     highlights(job).forEach(onEvent);
     return { job, images: bundle.images, links: bundle.links, sources: bundle.sources };

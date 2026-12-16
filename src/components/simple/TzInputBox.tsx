@@ -7,35 +7,32 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, History, Loader2, Paperclip, Sparkles, X } from "lucide-react";
 
 import { loadLastTz, type LastTz, type TzRunInput } from "@/lib/tz/client";
+import { translate, useT } from "@/lib/i18n";
 
 export type TzOption = { id: string; label: string; default?: boolean };
 
 /** Пример ТЗ под полем: клик подставляет текст. */
 export type TzExample = { label: string; text: string };
 
+/** Пример из словаря: `${key}.label` / `${key}.text` читаются на языке интерфейса
+ *  в момент показа (геттеры), поэтому массивы примеров можно держать в модуле. */
+export function tzExample(key: string): TzExample {
+  return {
+    get label() {
+      return translate(`${key}.label`);
+    },
+    get text() {
+      return translate(`${key}.text`);
+    },
+  };
+}
+
 /** Примеры по умолчанию — iGaming-задачи, которые понимают все инструменты. */
-export const DEFAULT_TZ_EXAMPLES: TzExample[] = [
-  {
-    label: "Бонус на депозит",
-    text: "Акция для Узбекистана: 100% на первый депозит до 5 000 000 сум + 50 фриспинов. Тексты на узбекском, кнопка «O'ynash». Стиль — восточная сказка: ночь, золото, лампа джинна. 18+.",
-  },
-  {
-    label: "Финал Лиги чемпионов",
-    text: "Промо ставок на финал Лиги чемпионов, Реал — Боруссия, 1 июня. Фрибет 500 ₽ за первую ставку. Русский язык, динамичный стадион, вспышки, золото кубка. Кнопка «Сделать ставку». 18+.",
-  },
-  {
-    label: "Хэллоуин в казино",
-    text: "Хэллоуинский турнир в казино: призовой фонд €10 000 и 200 фриспинов на слот. Английский язык. Тыквы, туман, фиолетово-оранжевые неоновые огни, ведьма-маскот. Кнопка «Join now».",
-  },
-  {
-    label: "Новый слот",
-    text: "Анонс нового слота «Sweet Bonanza Xmas»: 100 фриспинов новым игрокам. Новогодние сладости, снег, яркие конфеты. Русский и казахский рынок, тексты на русском. 18+.",
-  },
-];
+export const DEFAULT_TZ_EXAMPLES: TzExample[] = ["deposit", "ucl", "halloween", "slot"].map((id) => tzExample(`simple.examples.default.${id}`));
 
 const ago = (t: number) => {
   const m = Math.round((Date.now() - t) / 60000);
-  return m < 1 ? "только что" : m < 60 ? `${m} мин назад` : `${Math.round(m / 60)} ч назад`;
+  return m < 1 ? translate("simple.tzInput.justNow") : m < 60 ? translate("simple.tzInput.minAgo", { n: m }) : translate("simple.tzInput.hAgo", { n: Math.round(m / 60) });
 };
 
 const readAsDataUrl = (f: File) =>
@@ -53,9 +50,9 @@ export function TzInputBox({
   busy,
   estimate,
   options = [],
-  label = "Что нужно сделать",
-  placeholder = "Напишите задачу своими словами или вставьте ТЗ целиком: оффер, гео, тексты, форматы, ссылки на сайт и референсы.\nМожно перетащить сюда файл ТЗ (.docx, .pdf) и картинки.",
-  cta = "Создать",
+  label,
+  placeholder,
+  cta,
   extra,
 }: {
   /** id инструмента: черновик ТЗ и «последнее ТЗ из другого инструмента». */
@@ -72,6 +69,7 @@ export function TzInputBox({
   /** Что-то своё инструмента между галочками и кнопкой. */
   extra?: ReactNode;
 }) {
+  const t = useT();
   const [text, setText] = useState("");
   const [files, setFiles] = useState<{ name: string; base64: string }[]>([]);
   const [images, setImages] = useState<string[]>([]);
@@ -122,7 +120,7 @@ export function TzInputBox({
   return (
     <div className="flex flex-col gap-5">
       <div>
-        <label className="mb-2 block ds-h4">{label}</label>
+        <label className="mb-2 block ds-h4">{label ?? t("simple.tzInput.label")}</label>
         {last && !text.trim() ? (
           <button
             type="button"
@@ -131,9 +129,9 @@ export function TzInputBox({
           >
             <History className="h-3.5 w-3.5 shrink-0 text-accent-green" />
             <span className="min-w-0 flex-1 truncate">
-              Продолжить по ТЗ из «{last.toolLabel}» · {ago(last.at)}: {last.input.text.slice(0, 80)}
+              {t("simple.tzInput.continueFrom", { tool: last.toolLabel, ago: ago(last.at) })}: {last.input.text.slice(0, 80)}
             </span>
-            <span className="shrink-0 text-accent-green">Подставить</span>
+            <span className="shrink-0 text-accent-green">{t("simple.tzInput.useLast")}</span>
           </button>
         ) : null}
         <div
@@ -155,7 +153,7 @@ export function TzInputBox({
               }
             }}
             rows={7}
-            placeholder={placeholder}
+            placeholder={placeholder ?? t("simple.tzInput.placeholder")}
             className="block w-full resize-y bg-transparent px-3 py-2.5 text-sm outline-none"
           />
           {files.length || images.length ? (
@@ -163,7 +161,7 @@ export function TzInputBox({
               {files.map((f, i) => (
                 <span key={f.name + i} className="flex items-center gap-1 rounded-md bg-white/5 px-2 py-1 text-xs">
                   <FileText className="h-3.5 w-3.5" /> {f.name}
-                  <button type="button" aria-label="Убрать файл" onClick={() => setFiles((p) => p.filter((_, j) => j !== i))}>
+                  <button type="button" aria-label={t("simple.tzInput.removeFile")} onClick={() => setFiles((p) => p.filter((_, j) => j !== i))}>
                     <X className="h-3.5 w-3.5" />
                   </button>
                 </span>
@@ -173,7 +171,7 @@ export function TzInputBox({
                   <img src={src} alt="" className="h-10 w-10 rounded-md object-cover" />
                   <button
                     type="button"
-                    aria-label="Убрать картинку"
+                    aria-label={t("simple.tzInput.removeImage")}
                     onClick={() => setImages((p) => p.filter((_, j) => j !== i))}
                     className="absolute -right-1.5 -top-1.5 rounded-full bg-foreground p-0.5 text-background"
                   >
@@ -189,9 +187,9 @@ export function TzInputBox({
               onClick={() => fileRef.current?.click()}
               className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-white/5 hover:text-foreground"
             >
-              <Paperclip className="h-3.5 w-3.5" /> Файл ТЗ или картинка
+              <Paperclip className="h-3.5 w-3.5" /> {t("simple.tzInput.attach")}
             </button>
-            <span className="text-xs text-muted-foreground">ссылки в тексте откроем сами</span>
+            <span className="text-xs text-muted-foreground">{t("simple.tzInput.linksHint")}</span>
           </div>
           <input
             ref={fileRef}
@@ -209,7 +207,7 @@ export function TzInputBox({
 
       {!text.trim() && !files.length && !images.length && examples.length ? (
         <div className="-mt-3 flex flex-wrap items-center gap-1.5 text-xs">
-          <span className="text-muted-foreground">Например:</span>
+          <span className="text-muted-foreground">{t("simple.tzInput.examples")}</span>
           {examples.map((ex) => (
             <button
               key={ex.label}
@@ -248,7 +246,7 @@ export function TzInputBox({
         className="flex min-h-12 items-center justify-center gap-2 rounded-lg bg-accent-green px-6 text-base font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
       >
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-        {busy ? "Работаю…" : cta}
+        {busy ? t("simple.tzInput.working") : (cta ?? t("simple.tzInput.cta"))}
       </button>
       {estimate ? <p className="-mt-3 text-center text-xs text-muted-foreground">{estimate}</p> : null}
     </div>

@@ -31,6 +31,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useT } from "@/lib/i18n";
 
 import {
   DropdownMenu,
@@ -70,6 +71,7 @@ const KEY = (id: string) => `dw:landingProject:${id}`;
 const langLabel = (code: string) => LANDING_LANGS.find((l) => l.code === code)?.short ?? code.toUpperCase();
 
 export function LandingEditor({ id }: { id: string }) {
+  const tr = useT();
   const router = useRouter();
   const confirm = useConfirm();
   const { isAuthenticated, loading } = useAuth();
@@ -99,7 +101,7 @@ export function LandingEditor({ id }: { id: string }) {
   useEffect(() => {
     if (initedRef.current) return;
     initedRef.current = true;
-    document.title = "Редактор лендинга — GenGO";
+    document.title = tr("landing.editor.docTitle");
     try {
       const raw = typeof window !== "undefined" ? window.localStorage.getItem(KEY(id)) : null;
       if (!raw) {
@@ -144,7 +146,7 @@ export function LandingEditor({ id }: { id: string }) {
   const html = useMemo(() => {
     if (!activeInput) return "";
     return buildLandingHtml(activeInput, overridesByLang[activeLang] || {}, stylesByField);
-    // regenNonce forces a rebuild+reload on "Перегенерировать"
+    // regenNonce forces a rebuild+reload on tr("landing.common.regen")
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeInput, overridesByLang, activeLang, stylesByField, regenNonce]);
 
@@ -177,7 +179,7 @@ export function LandingEditor({ id }: { id: string }) {
     }
     setLanguages((prev) => [...prev, code]);
     setActiveLang(code);
-    toast.success(`Добавлена версия: ${LANDING_LANGS.find((l) => l.code === code)?.label ?? code}`);
+    toast.success(tr("landing.editor.versionAdded", { lang: LANDING_LANGS.find((l) => l.code === code)?.label ?? code }));
   };
 
   const download = () => {
@@ -191,16 +193,16 @@ export function LandingEditor({ id }: { id: string }) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast.success("Лендинг скачан (HTML)");
+    toast.success(tr("landing.editor.downloaded"));
   };
 
   const getLink = async () => {
     const url = `https://share.dreamweaver.studio/l/${id}-${activeLang}`;
     try {
       await navigator.clipboard.writeText(url);
-      toast.success("Ссылка на лендинг скопирована");
+      toast.success(tr("landing.editor.linkCopied"));
     } catch {
-      toast("Ссылка на лендинг", { description: url });
+      toast(tr("landing.editor.link"), { description: url });
     }
   };
 
@@ -209,9 +211,9 @@ export function LandingEditor({ id }: { id: string }) {
     if (
       hasEdits &&
       !(await confirm({
-        title: "Перегенерировать лендинг?",
-        body: "Ручные правки текстов этого языка будут сброшены.",
-        confirmLabel: "Перегенерировать",
+        title: tr("landing.editor.regenTitle"),
+        body: tr("landing.editor.regenBody"),
+        confirmLabel: tr("landing.common.regen"),
       }))
     ) {
       return;
@@ -221,7 +223,7 @@ export function LandingEditor({ id }: { id: string }) {
     setTimeout(() => {
       setRegenNonce((n) => n + 1);
       setRegenBusy(false);
-      toast.success("Лендинг перегенерирован");
+      toast.success(tr("landing.editor.regenerated"));
     }, 900);
   };
 
@@ -230,7 +232,7 @@ export function LandingEditor({ id }: { id: string }) {
   if (loading || !isAuthenticated) {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
-        Загрузка…
+        {tr("landing.common.loading")}
       </div>
     );
   }
@@ -238,22 +240,22 @@ export function LandingEditor({ id }: { id: string }) {
   if (missing) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-6 text-center text-foreground">
-        <p className="ds-h4">Проект не найден</p>
+        <p className="ds-h4">{tr("landing.editor.notFound")}</p>
         <p className="max-w-sm ds-caption">
-          Данные лендинга не найдены (возможно, ссылка устарела). Вернитесь и сгенерируйте заново.
+          {tr("landing.editor.notFoundBody")}
         </p>
         <button
           type="button"
           onClick={goBack}
           className="rounded-lg bg-accent-green px-5 py-2.5 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
         >
-          К настройкам
+          {tr("landing.editor.toSettings")}
         </button>
       </div>
     );
   }
 
-  const projectName = input?.brandName?.trim() || "Лендинг без названия";
+  const projectName = input?.brandName?.trim() || tr("landing.editor.untitled");
   const showOrientation = device === "mobile";
 
   const frame =
@@ -272,12 +274,12 @@ export function LandingEditor({ id }: { id: string }) {
           className="inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-white/5 hover:text-foreground max-sm:min-h-11"
         >
           <ArrowLeft className="h-4 w-4" />
-          Назад
+          {tr("landing.editor.back")}
         </button>
         <span className="mx-1 h-5 w-px bg-border" />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{projectName}</p>
-          <p className="ds-micro text-muted-foreground max-sm:hidden">Редактор лендинга</p>
+          <p className="ds-micro text-muted-foreground max-sm:hidden">{tr("landing.editor.editorName")}</p>
         </div>
         <div className="ml-auto hidden items-center gap-2 lg:flex">
           <button
@@ -286,7 +288,7 @@ export function LandingEditor({ id }: { id: string }) {
             className="inline-flex items-center gap-1.5 rounded-lg bg-accent-green px-4 py-2 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
           >
             <Download className="h-4 w-4" />
-            Скачать
+            {tr("landing.editor.download")}
           </button>
           <button
             type="button"
@@ -294,9 +296,9 @@ export function LandingEditor({ id }: { id: string }) {
             className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm transition hover:bg-white/5"
           >
             <Link2 className="h-4 w-4" />
-            Получить ссылку
+            {tr("landing.editor.getLink")}
             <span className="rounded-full bg-white/10 px-1.5 py-0.5 ds-micro text-muted-foreground">
-              Скоро
+              {tr("landing.editor.soon")}
             </span>
           </button>
         </div>
@@ -310,31 +312,31 @@ export function LandingEditor({ id }: { id: string }) {
           <PillGroup>
             <Pill active={device === "desktop"} onClick={() => setDevice("desktop")}>
               <Monitor className="h-4 w-4" />
-              <span>Десктоп</span>
+              <span>{tr("landing.common.desktop")}</span>
             </Pill>
             <Pill active={device === "mobile"} onClick={() => setDevice("mobile")}>
               <Smartphone className="h-4 w-4" />
-              <span>Мобайл</span>
+              <span>{tr("landing.editor.mobile")}</span>
             </Pill>
           </PillGroup>
         </div>
         <button
           type="button"
           onClick={() => setDesktopFull(true)}
-          aria-label="Открыть десктоп-версию"
+          aria-label={tr("landing.editor.openDesktop")}
           className="inline-flex items-center gap-2 rounded-lg border border-border bg-background p-1 pr-2.5 text-sm transition hover:bg-white/5 lg:hidden"
         >
           <DesktopThumb html={html} />
-          <span className="text-muted-foreground">Десктоп</span>
+          <span className="text-muted-foreground">{tr("landing.common.desktop")}</span>
         </button>
 
         {showOrientation ? (
           <PillGroup>
             <Pill active={orientation === "portrait"} onClick={() => setOrientation("portrait")}>
-              Портрет
+              {tr("landing.editor.portrait")}
             </Pill>
             <Pill active={orientation === "landscape"} onClick={() => setOrientation("landscape")}>
-              Пейзаж
+              {tr("landing.editor.landscape")}
             </Pill>
           </PillGroup>
         ) : null}
@@ -369,7 +371,7 @@ export function LandingEditor({ id }: { id: string }) {
             ) : (
               <RefreshCw className="h-4 w-4" />
             )}
-            <span className="max-sm:hidden">Перегенерировать</span>
+            <span className="max-sm:hidden">{tr("landing.common.regen")}</span>
           </button>
 
           <button
@@ -382,7 +384,7 @@ export function LandingEditor({ id }: { id: string }) {
             }`}
           >
             <Type className="h-4 w-4" />
-            <span className="max-sm:hidden">Тексты</span>
+            <span className="max-sm:hidden">{tr("landing.editor.texts")}</span>
           </button>
         </div>
       </div>
@@ -413,7 +415,7 @@ export function LandingEditor({ id }: { id: string }) {
             <iframe
               key={`${activeLang}-${device}-${orientation}-${regenNonce}`}
               srcDoc={html}
-              title="Превью лендинга"
+              title={tr("landing.editor.previewTitle")}
               sandbox="allow-same-origin allow-popups"
               className="block h-full w-full"
               style={{ border: 0 }}
@@ -444,7 +446,7 @@ export function LandingEditor({ id }: { id: string }) {
           className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-green px-4 py-3 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
         >
           <Download className="h-4 w-4" />
-          Скачать
+          {tr("landing.editor.download")}
         </button>
         <button
           type="button"
@@ -452,7 +454,7 @@ export function LandingEditor({ id }: { id: string }) {
           className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border px-4 py-3 text-sm transition hover:bg-white/5"
         >
           <Link2 className="h-4 w-4" />
-          Ссылка
+          {tr("landing.editor.linkShort")}
         </button>
       </div>
 
@@ -524,19 +526,20 @@ function AddLanguageMenu({
   languages: string[];
   onAdd: (code: string) => void;
 }) {
+  const tr = useT();
   const addable = LANDING_LANGS.filter((l) => !languages.includes(l.code));
   return (
     <DropdownMenu scrimIntensity="light">
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label="Добавить язык"
-          title="Добавить язык"
+          aria-label={tr("landing.editor.addLang")}
+          title={tr("landing.editor.addLang")}
           disabled={addable.length === 0}
           className="ml-0.5 inline-flex min-h-8 items-center gap-1 rounded-md px-2 text-sm text-accent-green transition hover:bg-white/5 disabled:opacity-40"
         >
           <Plus className="h-4 w-4" />
-          <span className="max-sm:hidden">Язык</span>
+          <span className="max-sm:hidden">{tr("landing.editor.lang")}</span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -545,7 +548,7 @@ function AddLanguageMenu({
         className="w-52 rounded-xl border-border bg-popover p-1.5 text-foreground"
       >
         {addable.length === 0 ? (
-          <div className="px-2.5 py-2 ds-caption">Все языки добавлены</div>
+          <div className="px-2.5 py-2 ds-caption">{tr("landing.editor.allLangs")}</div>
         ) : (
           addable.map((l) => (
             <DropdownMenuItem
@@ -564,16 +567,17 @@ function AddLanguageMenu({
 }
 
 function TextPanelHeader({ lang, onClose }: { lang: string; onClose: () => void }) {
+  const tr = useT();
   return (
     <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-3">
       <div>
-        <p className="ds-h4">Тексты лендинга</p>
-        <p className="ds-caption">Версия · {langLabel(lang)}</p>
+        <p className="ds-h4">{tr("landing.editor.textsTitle")}</p>
+        <p className="ds-caption">{tr("landing.editor.version", { lang: langLabel(lang) })}</p>
       </div>
       <button
         type="button"
         onClick={onClose}
-        aria-label="Закрыть"
+        aria-label={tr("landing.editor.close")}
         className="rounded-md p-2 text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
       >
         <X className="h-4 w-4" />
@@ -595,17 +599,18 @@ function TextFields({
   onReset: (field: LandingTextField) => void;
   onEditStyle: (field: LandingTextField) => void;
 }) {
+  const tr = useT();
   if (!activeInput) return null;
   return (
     <div className="flex flex-col gap-4">
-      <p className="ds-caption">Правки применяются к превью в реальном времени и к этой языковой версии.</p>
+      <p className="ds-caption">{tr("landing.editor.liveHint")}</p>
       {LANDING_TEXT_FIELDS.map((f) => {
         const edited = overrides[f.key] !== undefined;
         const value = edited ? (overrides[f.key] as string) : defaultTextFor(activeInput, f.key);
         return (
           <div key={f.key}>
             <div className="mb-1.5 flex items-center justify-between gap-2">
-              <label className="ds-label">{f.label}</label>
+              <label className="ds-label">{tr(`landing.editor.field.${f.key}`)}</label>
               <div className="flex items-center gap-2.5">
                 {edited ? (
                   <button
@@ -614,14 +619,14 @@ function TextFields({
                     className="inline-flex items-center gap-1 ds-micro text-muted-foreground transition hover:text-foreground"
                   >
                     <RotateCcw className="h-3 w-3" />
-                    Сбросить
+                    {tr("landing.common.reset")}
                   </button>
                 ) : null}
                 <button
                   type="button"
                   onClick={() => onEditStyle(f.key)}
-                  aria-label="Стиль текста"
-                  title="Стиль текста"
+                  aria-label={tr("landing.editor.textStyle")}
+                  title={tr("landing.editor.textStyle")}
                   className="relative flex h-7 w-7 items-center justify-center rounded-md bg-white/5 text-muted-foreground transition hover:bg-white/10 hover:text-foreground after:absolute after:-inset-1.5 after:content-['']"
                 >
                   <span className="text-[13px] font-semibold leading-none">Aa</span>
@@ -676,16 +681,17 @@ function TextStylePanel({
   onReset: () => void;
   onClose: () => void;
 }) {
-  const label = LANDING_TEXT_FIELDS.find((f) => f.key === field)?.label ?? "";
+  const tr = useT();
+  const label = tr(`landing.editor.field.${field}`);
   const size = style.fontSize ?? DEFAULT_SIZE[field];
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-panel px-3 py-2.5 sm:px-4">
       <span className="text-sm font-medium">
-        Стиль текста: <span className="text-accent-green">{label}</span>
+        {tr("landing.editor.textStyleOf")} <span className="text-accent-green">{label}</span>
       </span>
 
       <label className="flex items-center gap-1.5">
-        <span className="ds-micro text-muted-foreground">Шрифт</span>
+        <span className="ds-micro text-muted-foreground">{tr("landing.editor.font")}</span>
         <select
           value={style.fontFamily ?? ""}
           onChange={(e) => onChange({ fontFamily: e.target.value })}
@@ -693,14 +699,14 @@ function TextStylePanel({
         >
           {LANDING_FONTS.map((f) => (
             <option key={f.label} value={f.value}>
-              {f.label}
+              {f.value === "" ? tr("landing.editor.fontDefault") : f.label}
             </option>
           ))}
         </select>
       </label>
 
       <label className="flex items-center gap-2">
-        <span className="ds-micro text-muted-foreground">Размер</span>
+        <span className="ds-micro text-muted-foreground">{tr("landing.editor.size")}</span>
         <input
           type="range"
           min={LANDING_FONT_SIZE.min}
@@ -722,7 +728,7 @@ function TextStylePanel({
       </label>
 
       <div className="flex items-center gap-1.5">
-        <span className="ds-micro text-muted-foreground">Начертание</span>
+        <span className="ds-micro text-muted-foreground">{tr("landing.editor.weight")}</span>
         <div className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-background p-0.5">
           {LANDING_WEIGHTS.map((w) => (
             <button
@@ -748,12 +754,12 @@ function TextStylePanel({
           className="inline-flex items-center gap-1 ds-micro text-muted-foreground transition hover:text-foreground"
         >
           <RotateCcw className="h-3 w-3" />
-          Сбросить
+          {tr("landing.common.reset")}
         </button>
         <button
           type="button"
           onClick={onClose}
-          aria-label="Закрыть"
+          aria-label={tr("landing.editor.close")}
           className="rounded-md p-1.5 text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
         >
           <X className="h-4 w-4" />
@@ -764,6 +770,7 @@ function TextStylePanel({
 }
 
 function DesktopThumb({ html }: { html: string }) {
+  const tr = useT();
   const W = 1280;
   const H = 800;
   const THUMB = 60;
@@ -775,7 +782,7 @@ function DesktopThumb({ html }: { html: string }) {
     >
       <iframe
         srcDoc={html}
-        title="Десктоп-миниатюра"
+        title={tr("landing.editor.desktopThumb")}
         sandbox="allow-same-origin"
         aria-hidden
         tabIndex={-1}
@@ -787,6 +794,7 @@ function DesktopThumb({ html }: { html: string }) {
 }
 
 function DesktopZoomViewer({ html, onClose }: { html: string; onClose: () => void }) {
+  const tr = useT();
   const W = 1280;
   const H = 2600;
   const vpRef = useRef<HTMLDivElement>(null);
@@ -853,12 +861,12 @@ function DesktopZoomViewer({ html, onClose }: { html: string; onClose: () => voi
   return (
     <div className="fixed inset-0 z-[60] flex flex-col bg-[var(--bg-void)]">
       <div className="flex h-12 shrink-0 items-center justify-between px-3 text-white">
-        <span className="text-sm font-medium">Десктоп-версия · {Math.round(t.s * 100)}%</span>
+        <span className="text-sm font-medium">{tr("landing.editor.desktopVersion")} · {Math.round(t.s * 100)}%</span>
         <div className="flex items-center gap-1">
           <button
             type="button"
             onClick={() => btnZoom(1 / 1.3)}
-            aria-label="Уменьшить"
+            aria-label={tr("landing.editor.zoomOut")}
             className="flex items-center justify-center rounded-md p-2 transition hover:bg-white/10 max-sm:h-11 max-sm:w-11"
           >
             <Minus className="h-4 w-4" />
@@ -866,7 +874,7 @@ function DesktopZoomViewer({ html, onClose }: { html: string; onClose: () => voi
           <button
             type="button"
             onClick={() => btnZoom(1.3)}
-            aria-label="Увеличить"
+            aria-label={tr("landing.editor.zoomIn")}
             className="flex items-center justify-center rounded-md p-2 transition hover:bg-white/10 max-sm:h-11 max-sm:w-11"
           >
             <Plus className="h-4 w-4" />
@@ -874,7 +882,7 @@ function DesktopZoomViewer({ html, onClose }: { html: string; onClose: () => voi
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть"
+            aria-label={tr("landing.editor.close")}
             className="ml-1 flex items-center justify-center rounded-md p-2 transition hover:bg-white/10 max-sm:h-11 max-sm:w-11"
           >
             <X className="h-5 w-5" />
@@ -894,7 +902,7 @@ function DesktopZoomViewer({ html, onClose }: { html: string; onClose: () => voi
         >
           <iframe
             srcDoc={html}
-            title="Десктоп-версия"
+            title={tr("landing.editor.desktopVersion")}
             sandbox="allow-same-origin allow-popups"
             className="pointer-events-none block bg-white"
             style={{ width: W, height: H, border: 0 }}
@@ -902,7 +910,7 @@ function DesktopZoomViewer({ html, onClose }: { html: string; onClose: () => voi
         </div>
       </div>
       <p className="shrink-0 bg-black py-2 text-center text-xs text-white/60">
-        Двумя пальцами — масштаб, одним — прокрутка
+        {tr("landing.editor.pinchHint")}
       </p>
     </div>
   );

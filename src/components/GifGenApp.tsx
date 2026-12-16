@@ -69,7 +69,8 @@ import {
 } from "@/lib/tz/client";
 import { takeTzHandoff } from "@/lib/tz/handoff";
 import { normalizeGifPlan } from "@/lib/tz/plans/gif";
-import { WeightField } from "@/components/gif/WeightField";
+import { checkText, netText, WeightField } from "@/components/gif/WeightField";
+import { useLocale, useT } from "@/lib/i18n";
 import { isWeightOnly, limitFor, parseGifWeight, parseKb, type GifWeight } from "@/lib/gifWeight";
 
 type Source = GifSource;
@@ -116,6 +117,8 @@ const TZ_TEMPLATES = PRESETS.filter((p) => p.id !== "preset4").map((p) => ({
 /** Модель мастер-баннера — та же, что по умолчанию в баннер-генераторе (MODEL_IDS.gpt). */
 const BANNER_MODEL = "openai/gpt-5.4-image-2";
 const GIF_CATALOG = new Set(GIF_SIZE_GROUPS.flatMap((g) => g.sizes));
+/** Заголовок группы размеров из lib → ключ словаря. */
+const SIZE_GROUP_KEY: Record<string, string> = { "Дисплей": "display", "Соцсети и нативка": "social" };
 
 /** Движение из плана → режим сборки; что сеть или слои не позволяют — по плану сети. */
 function modeFor(m: GifMode | undefined, net: GifNetwork, layers?: LayerSource): GifMode | undefined {
@@ -147,6 +150,9 @@ async function fileToDataUrl(file: Blob): Promise<{ src: string; w: number; h: n
 }
 
 export function GifGenApp() {
+  const t = useT();
+  const { locale } = useLocale();
+  const nt = (n: GifNetwork) => netText(t, n, locale);
   const [cards, setCards] = useState<CardItem[] | null>(null);
   const [source, setSource] = useState<Source | null>(null);
   const [netId, setNetId] = useState<GifNetworkId>("google");
@@ -155,7 +161,7 @@ export function GifGenApp() {
   // Лимит веса из поля — главнее ТЗ и ориентира сети.
   const [weightText, setWeightText] = useState("");
   // Под что собраны GIF на экране: сеть и лимит могли потом поменять.
-  const [ranAs, setRanAs] = useState<{ label: string; rules: string } | null>(null);
+  const [ranAs, setRanAs] = useState<GifNetwork | null>(null);
   const [sizes, setSizes] = useState<Set<string>>(new Set(GIF_DEFAULT_SIZES));
   // Есть ли у карточки сохранённые слои (тогда сборка бесплатна): null — ещё не знаем.
   const [savedReady, setSavedReady] = useState<boolean | null>(null);
@@ -191,7 +197,7 @@ export function GifGenApp() {
         ]);
         next = { kind: "card", id: r.card_id, name: r.name, image: img.src };
       } catch (e) {
-        toast.warning("Не удалось сохранить баннер в Историю — слои будут только до перезагрузки", {
+        toast.warning(t("gif.toast.saveHistoryFail"), {
           description: e instanceof Error ? e.message : String(e),
         });
         next = { kind: "upload", name: file.name, image: img.src };
@@ -199,7 +205,7 @@ export function GifGenApp() {
       setSource(next);
       return next;
     } catch {
-      toast.error("Не удалось открыть картинку");
+      toast.error(t("gif.toast.openImageFail"));
       return null;
     } finally {
       setUploading(false);
@@ -314,7 +320,7 @@ export function GifGenApp() {
     const flat = opts?.mode === "flat";
     setRunning(true);
     const common = withLimit(net, fieldKb ?? opts?.weight?.maxKb);
-    setRanAs({ label: common.label, rules: common.rules });
+    setRanAs(common);
     setResults(new Map(list.map((k) => [k, { status: "queued" } as Result])));
     try {
       const ctx = await ctxFor(source);
@@ -352,7 +358,7 @@ export function GifGenApp() {
       }
       if (!flat) setSavedReady(source.kind === "card" ? true : savedReady);
     } catch (e) {
-      toast.error("Не удалось собрать GIF", {
+      toast.error(t("gif.toast.buildFail"), {
         description: e instanceof Error ? e.message : String(e),
       });
     } finally {
@@ -391,7 +397,7 @@ export function GifGenApp() {
   async function adopt(src: string, name: string): Promise<Source> {
     const blob = await (await fetch(await toDataUrl(src))).blob();
     const s = await upload(new File([blob], `${name}.jpg`, { type: blob.type || "image/jpeg" }));
-    if (!s) throw new Error("Не удалось открыть баннер");
+    if (!s) throw new Error(t("gif.err.openBanner"));
     return s;
   }
 
@@ -410,10 +416,10 @@ export function GifGenApp() {
     const flat = plan.motion === "flat";
     const cost = (attached ? 0 : BANNER_CREDITS) + (flat ? 0 : FIRST_BUILD_CREDITS);
     const costNote = [
-      attached ? "баннер из ТЗ — бесплатно" : `новый баннер ≈ ${BANNER_CREDITS} кр.`,
-      flat ? "блик поверх — без слоёв" : `слои GIF ≈ ${FIRST_BUILD_CREDITS} кр.`,
-      "сборка GIF — бесплатно",
-      attached ? "" : `не пройдёт проверку по ТЗ — ещё одна генерация ≈ ${BANNER_CREDITS} кр.`,
+      attached ? t("gif.cost.fromTz") : t("gif.cost.newBanner", { n: BANNER_CREDITS }),
+      flat ? t("gif.cost.flat") : t("gif.cost.layers", { n: FIRST_BUILD_CREDITS }),
+      t("gif.cost.build"),
+      attached ? "" : t("gif.cost.recheck", { n: BANNER_CREDITS }),
     ]
       .filter(Boolean)
       .join(" · ");
@@ -450,10 +456,10 @@ export function GifGenApp() {
   async function planBanner(u: TzUnderstood): Promise<GeneratePayload> {
     const { job } = u;
     const b = job.banners[0];
-    if (!b) throw new Error("Движок ТЗ не описал баннер");
+    if (!b) throw new Error(t("gif.err.noBanner"));
     const tpl = PRESETS.find((p) => p.id === b.presetId) ?? PRESETS[0];
     patchAuto({ phase: "planning", templateName: tpl.name });
-    say(`Шаблон «${tpl.name}» — пишу описание баннера`);
+    say(t("gif.log.template", { name: tpl.name }));
     const brief = await apiJson<{ prompt: string; bannerText: string; buttonText: string; ideas: string[] }>(
       "/api/tz/banner-brief",
       {
@@ -500,7 +506,7 @@ export function GifGenApp() {
   /** Одна генерация баннера → карточка Истории. */
   async function genBanner(payload: GeneratePayload): Promise<Source> {
     const g = await generateImage(payload);
-    const name = autoRef.current?.u?.job.banners[0]?.name || "Баннер для GIF";
+    const name = autoRef.current?.u?.job.banners[0]?.name || t("gif.names.bannerForGif");
     // Карточка не создалась — сохраняем сами, чтобы слои GIF было куда положить.
     if (!g.card_id) return adopt(g.image, name);
     const next: Source = { kind: "card", id: g.card_id, name, image: g.image };
@@ -519,19 +525,19 @@ export function GifGenApp() {
     const u = autoRef.current!.u!;
     const reqs = bannerReqs(u);
     patchAuto({ phase: "generating", payload: base, reqs, check: null, accepted: false, built: undefined });
-    say("Генерирую баннер");
+    say(t("gif.log.generating"));
     let src = await genBanner(o.prompt ? { ...base, prompt: o.prompt } : base);
     patchAuto({ phase: "checking", source: src, image: src.image });
-    say("Проверяю баннер по требованиям ТЗ");
+    say(t("gif.log.checking"));
     let check = await checkByTz(src.image, reqs, u.job).catch(() => null);
     patchAuto({ check });
     if (o.autoFix && check && needsFix(check, reqs)) {
       const bad = failedCritical(check, reqs).length + (check.faceCovered ? 1 : 0) + extraOf(check).length;
       patchAuto({ phase: "fixing", retried: true });
-      say(`Не прошло пунктов: ${bad} — перегенерирую с исправлениями`);
+      say(t("gif.log.failedFix", { n: bad }));
       src = await genBanner({ ...base, prompt: fixPrompt(base.prompt, check, reqs) });
       patchAuto({ phase: "checking", source: src, image: src.image });
-      say("Проверяю исправленный баннер");
+      say(t("gif.log.checkingFixed"));
       check = await checkByTz(src.image, reqs, u.job).catch(() => null);
       patchAuto({ check });
     }
@@ -556,7 +562,7 @@ export function GifGenApp() {
       fieldKb: a.fieldKb ?? null,
     };
     patchAuto({ phase: "gif", source: src, image: src.image, run, built: undefined });
-    say(`Собираю GIF под «${GIF_NETWORK_BY_ID.get(plan.network)!.label}»`);
+    say(t("gif.log.building", { net: nt(GIF_NETWORK_BY_ID.get(plan.network)!).label }));
     setNetId(plan.network);
     setSizes(new Set(run.sizes.filter((k) => GIF_CATALOG.has(k))));
     setSource(src);
@@ -569,10 +575,13 @@ export function GifGenApp() {
     const u = a.u!;
     if (a.attached) {
       patchAuto({ phase: "checking", image: a.attached });
-      say("Сохраняю баннер из ТЗ в Историю");
-      const src = await adopt(a.attached, u.job.brand.name ? `${u.job.brand.name} — баннер из ТЗ` : "Баннер из ТЗ");
+      say(t("gif.log.savingTz"));
+      const src = await adopt(
+        a.attached,
+        u.job.brand.name ? t("gif.names.brandFromTz", { brand: u.job.brand.name }) : t("gif.names.fromTz"),
+      );
       patchAuto({ source: src, image: src.image });
-      say("Проверяю баннер по требованиям ТЗ");
+      say(t("gif.log.checking"));
       // Готовый баннер клиента не перерисовываем — только показываем, что не прошло.
       const check = await checkByTz(src.image, u.job.requirements, u.job).catch(() => null);
       patchAuto({ check, reqs: u.job.requirements });
@@ -591,7 +600,7 @@ export function GifGenApp() {
     autoRef.current = init;
     setAuto(init);
     setAutoGif(null);
-    void rememberLastTz(input, "gif", "GIF-баннеры").catch(() => undefined);
+    void rememberLastTz(input, "gif", t("gif.names.tool")).catch(() => undefined);
     try {
       const u = understood ?? (await understandTz(input, "gif", TZ_TEMPLATES, say));
       const d = decide(u, input.options.useAttached !== false, image);
@@ -602,7 +611,7 @@ export function GifGenApp() {
       }
       await execute();
     } catch (e) {
-      fail(e, "Не удалось выполнить ТЗ");
+      fail(e, t("gif.err.runFail"));
     }
   }
 
@@ -620,7 +629,7 @@ export function GifGenApp() {
       }
       await execute();
     } catch (e) {
-      fail(e, "Не удалось выполнить ТЗ");
+      fail(e, t("gif.err.runFail"));
     }
   }
 
@@ -647,7 +656,7 @@ export function GifGenApp() {
         // Баннер уже есть — только проверяем заново, не генерируем.
         const reqs = a.reqs ?? bannerReqs(a.u);
         patchAuto({ phase: "checking" });
-        say("Проверяю баннер по требованиям ТЗ");
+        say(t("gif.log.checking"));
         const check = await checkByTz(a.source.image, reqs, a.u?.job).catch(() => null);
         patchAuto({ check, reqs });
         if (needsFix(check, reqs)) patchAuto({ phase: "verdict" });
@@ -656,7 +665,7 @@ export function GifGenApp() {
       }
       await execute();
     } catch (e) {
-      fail(e, "Не удалось продолжить");
+      fail(e, t("gif.err.continueFail"));
     }
   }
 
@@ -665,10 +674,10 @@ export function GifGenApp() {
     const a = autoRef.current;
     if (!a?.payload || !a.check || !a.reqs) return;
     try {
-      say("Ещё одна попытка с исправлениями");
+      say(t("gif.log.retry"));
       await bannerRound(a.payload, { autoFix: false, prompt: fixPrompt(a.payload.prompt, a.check, a.reqs) });
     } catch (e) {
-      fail(e, "Не удалось перегенерировать баннер");
+      fail(e, t("gif.err.regenFail"));
     }
   }
 
@@ -695,13 +704,13 @@ export function GifGenApp() {
       patchAuto({ fieldKb: tweakKb });
     }
     if (isWeightOnly(text)) {
-      say(`Правка: ${text} — пересобираю GIF, баннер не трогаю`);
+      say(t("gif.log.tweakWeight", { text }));
       gifStage(a.source);
       return;
     }
     try {
       if (a.from === "generated" && a.payload) {
-        say(`Правка: ${text}`);
+        say(t("gif.log.tweak", { text }));
         const base = {
           ...a.payload,
           prompt: `${a.payload.prompt}\n\nПРАВКА КЛИЕНТА (обязательно учесть): ${text}`,
@@ -714,13 +723,13 @@ export function GifGenApp() {
         `Правка после результата (готовый баннер не менять — только анимация, сеть, размеры, повторы): ${text}`,
       );
       patchAuto({ phase: "reading", input });
-      say(`Правка: ${text}`);
+      say(t("gif.log.tweak", { text }));
       const u = await understandTz(input, "gif", TZ_TEMPLATES, say);
       const d = decide(u, false);
       patchAuto({ u, plan: d.plan, sizes: d.sizes, skipped: d.skipped });
       gifStage(a.source);
     } catch (e) {
-      fail(e, "Не удалось применить правку");
+      fail(e, t("gif.err.tweakFail"));
     }
   }
 
@@ -735,7 +744,7 @@ export function GifGenApp() {
       plays: go.plays,
       weight: go.weight,
       fieldKb: go.fieldKb,
-      onSize: (k) => say(`Собираю GIF ${k.replace("x", "×")}…`),
+      onSize: (k) => say(t("gif.log.buildSize", { size: k.replace("x", "×") })),
     }).then((res) => {
       if (!autoRef.current) return;
       const all = [...res.values()];
@@ -750,7 +759,7 @@ export function GifGenApp() {
           phase: "error",
           failedAt: "gif",
           built,
-          error: all.find((r) => r.error)?.error || "Не удалось собрать GIF",
+          error: all.find((r) => r.error)?.error || t("gif.toast.buildFail"),
         });
       else patchAuto({ phase: "done", built });
     });
@@ -782,7 +791,7 @@ export function GifGenApp() {
       const snap = await loadAutoSnapshot<GifAutoState>("gif").catch(() => null);
       if (!snap || autoRef.current) return;
       const restored: GifAutoState = GIF_WORKING.has(snap.phase)
-        ? { ...snap, phase: "error", failedAt: snap.phase, error: "Прервано перезагрузкой", interrupted: true }
+        ? { ...snap, phase: "error", failedAt: snap.phase, error: t("gif.err.interrupted"), interrupted: true }
         : snap;
       autoRef.current = restored;
       if (restored.fieldKb) setWeightText(String(restored.fieldKb));
@@ -795,15 +804,16 @@ export function GifGenApp() {
     const done = [...results.entries()].filter(([, r]) => r.status === "done" && r.bytes);
     if (!done.length) return;
     const zip = new JSZip();
-    const report = [`GIF под «${(ranAs ?? net).label}» — ${(ranAs ?? net).rules}`, ""];
+    const ran = nt(ranAs ?? net);
+    const report = [t("gif.zip.header", { net: ran.label, rules: ran.rules }), ""];
     for (const [k, r] of done) {
       zip.file(`banner-${k}.gif`, r.bytes!);
       const ok = r.checks!.every((c) => c.ok);
       report.push(
-        `${ok ? "✓" : "✗"} banner-${k}.gif — ${r.checks!.map((c) => (c.ok ? "" : "НЕ: ") + c.label).join("; ")}`,
+        `${ok ? "✓" : "✗"} banner-${k}.gif — ${r.checks!.map((c) => (c.ok ? "" : t("gif.zip.not")) + checkText(t, c)).join("; ")}`,
       );
     }
-    zip.file("ТТ.txt", report.join("\n"));
+    zip.file(t("gif.zip.reportName"), report.join("\n"));
     const blob = await zip.generateAsync({ type: "blob" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -815,7 +825,7 @@ export function GifGenApp() {
       URL.revokeObjectURL(url);
       a.remove();
     }, 5000);
-    toast.success(`Скачали ZIP · ${done.length} GIF`);
+    toast.success(t("gif.toast.zipDone", { n: done.length }));
   }
 
   const doneCount = [...results.values()].filter((r) => r.status === "done").length;
@@ -827,12 +837,9 @@ export function GifGenApp() {
       <div className="flex flex-col gap-5">
         <div>
           <h1 className="ds-h3 flex items-center gap-2">
-            <ImagePlay className="h-6 w-6 text-accent-green" /> GIF-баннеры
+            <ImagePlay className="h-6 w-6 text-accent-green" /> {t("gif.ui.title")}
           </h1>
-          <p className="ds-caption mt-1 text-muted-foreground">
-            Из готового баннера — анимированные GIF под рекламную сеть: фон, персонаж и надписи
-            отдельными слоями, движение и вес — под требования сети.
-          </p>
+          <p className="ds-caption mt-1 text-muted-foreground">{t("gif.ui.intro")}</p>
         </div>
 
         <ModeSwitch mode={toolMode} onChange={setToolMode} />
@@ -842,12 +849,14 @@ export function GifGenApp() {
             auto={auto}
             busy={autoBusy || running || uploading}
             hasResults={results.size > 0}
-            estimate={`Новый баннер ≈ ${BANNER_CREDITS} кр. (если в ТЗ нет готового), слои GIF ≈ ${FIRST_BUILD_CREDITS} кр., сборка GIF — бесплатно. Не пройдёт проверку по ТЗ — одна перегенерация баннера. Дороже ${REVIEW_CREDITS} кр. — сначала покажу план.`}
+            estimate={t("gif.cost.estimate", { banner: BANNER_CREDITS, layers: FIRST_BUILD_CREDITS, review: REVIEW_CREDITS })}
             retryCost={BANNER_CREDITS}
             tweakCost={
               auto?.from === "generated"
-                ? `≈ ${BANNER_CREDITS + (auto.plan?.motion === "flat" ? 0 : FIRST_BUILD_CREDITS)} кр.: новый баннер${auto.plan?.motion === "flat" ? "" : " и его слои"}`
-                : "Баннер не трогаю — GIF пересоберу по правке (слои в Истории — бесплатно)"
+                ? auto.plan?.motion === "flat"
+                  ? t("gif.cost.tweakNew", { n: BANNER_CREDITS })
+                  : t("gif.cost.tweakNewLayers", { n: BANNER_CREDITS + FIRST_BUILD_CREDITS })
+                : t("gif.cost.tweakKeep")
             }
             onRun={(i) => void runAuto(i)}
             onGate={(c) => void confirmPlan(c)}
@@ -862,12 +871,12 @@ export function GifGenApp() {
             }}
             onAccept={acceptCheck}
             onRetryCheck={() => void retryCheck()}
-            onTweak={(t) => void tweak(t)}
+            onTweak={(text) => void tweak(text)}
           />
         ) : (
         <>
         <section>
-          <div className="ds-caption mb-2 text-muted-foreground">1. Баннер</div>
+          <div className="ds-caption mb-2 text-muted-foreground">{t("gif.ui.step1")}</div>
           {source ? (
             <div className="flex items-center gap-3 rounded-xl border border-border p-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -877,11 +886,11 @@ export function GifGenApp() {
                 <div className="ds-caption text-muted-foreground">
                   {source.kind === "card"
                     ? savedReady
-                      ? "Слои уже в Истории"
+                      ? t("gif.ui.layersSaved")
                       : savedReady === null
-                        ? "Проверяем слои…"
-                        : "Слои соберём при первой сборке"
-                    : "Свой файл"}
+                        ? t("gif.ui.layersChecking")
+                        : t("gif.ui.layersLater")
+                    : t("gif.ui.ownFile")}
                 </div>
               </div>
               <button
@@ -890,7 +899,7 @@ export function GifGenApp() {
                 onClick={() => setSource(null)}
                 disabled={running}
               >
-                Сменить
+                {t("gif.ui.change")}
               </button>
             </div>
           ) : (
@@ -906,7 +915,7 @@ export function GifGenApp() {
                 ) : (
                   <Upload className="h-4 w-4" />
                 )}
-                {uploading ? "Сохраняем в Историю…" : "Загрузить свой баннер"}
+                {uploading ? t("gif.ui.saving") : t("gif.ui.upload")}
               </button>
               <input
                 ref={fileRef}
@@ -919,12 +928,12 @@ export function GifGenApp() {
                   if (f) void upload(f);
                 }}
               />
-              <div className="ds-caption text-muted-foreground">или из Истории:</div>
+              <div className="ds-caption text-muted-foreground">{t("gif.ui.orHistory")}</div>
               {cards === null ? (
                 <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
               ) : cards.length === 0 ? (
                 <p className="ds-caption text-muted-foreground">
-                  В Истории пока нет баннеров — создайте его в разделе «Баннеры».
+                  {t("gif.ui.emptyHistory")}
                 </p>
               ) : (
                 <div className="grid max-h-72 grid-cols-4 gap-2 overflow-y-auto pr-1">
@@ -959,23 +968,23 @@ export function GifGenApp() {
         </section>
 
         <section>
-          <div className="ds-caption mb-2 text-muted-foreground">2. Куда пойдёт</div>
+          <div className="ds-caption mb-2 text-muted-foreground">{t("gif.ui.step2")}</div>
           <div className="flex flex-wrap gap-2">
             {GIF_NETWORKS.map((n) => (
               <button
                 key={n.id}
                 type="button"
-                title={n.hint}
+                title={nt(n).hint}
                 className={chip(netId === n.id)}
                 onClick={() => pickNet(n.id)}
                 disabled={running}
               >
-                {n.label}
+                {nt(n).label}
               </button>
             ))}
           </div>
           <p className="ds-caption mt-2 text-muted-foreground">
-            {net.hint}. {withLimit(net, parseKb(weightText)).rules}
+            {nt(net).hint}. {nt(withLimit(net, parseKb(weightText))).rules}
           </p>
           <div className="mt-3">
             <WeightField
@@ -983,16 +992,18 @@ export function GifGenApp() {
               onChange={setWeightText}
               net={net}
               disabled={running}
-              placeholder={net.maxBytes === Infinity ? "без лимита" : String(net.maxBytes / 1024)}
+              placeholder={net.maxBytes === Infinity ? t("gif.ui.noLimit") : String(net.maxBytes / 1024)}
             />
           </div>
         </section>
 
         <section>
-          <div className="ds-caption mb-2 text-muted-foreground">3. Размеры</div>
+          <div className="ds-caption mb-2 text-muted-foreground">{t("gif.ui.step3")}</div>
           {GIF_SIZE_GROUPS.map((g) => (
             <div key={g.title} className="mb-2">
-              <div className="ds-caption mb-1 text-muted-foreground/70">{g.title}</div>
+              <div className="ds-caption mb-1 text-muted-foreground/70">
+                {SIZE_GROUP_KEY[g.title] ? t(`gif.sizeGroup.${SIZE_GROUP_KEY[g.title]}`) : g.title}
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {g.sizes.map((k) => {
                   const ok = accepts(k);
@@ -1001,7 +1012,7 @@ export function GifGenApp() {
                       key={k}
                       type="button"
                       disabled={!ok || running}
-                      title={ok ? undefined : `${net.label} такой размер не принимает`}
+                      title={ok ? undefined : t("gif.ui.sizeRejected", { net: nt(net).label })}
                       onClick={() => toggle(k)}
                       className={`${chip(ok && sizes.has(k))} ${ok ? "" : "cursor-not-allowed line-through opacity-40"} px-2.5 py-1 text-xs`}
                     >
@@ -1025,18 +1036,17 @@ export function GifGenApp() {
           ) : (
             <ImagePlay className="h-4 w-4" />
           )}
-          {running ? "Собираем GIF…" : `Собрать ${chosen.length} GIF`}
+          {running ? t("gif.ui.building") : t("gif.ui.build", { n: chosen.length })}
           {!running && source ? (
             <span className="rounded-full bg-black/10 px-2 py-0.5 text-xs font-semibold">
-              {price ? `≈ ${price} кр.` : "бесплатно"}
+              {price ? t("gif.ui.price", { n: price }) : t("gif.ui.free")}
             </span>
           ) : null}
         </button>
         {source && price ? (
           <p className="ds-caption -mt-3 text-muted-foreground">
-            Первая сборка: персонаж и надписи в стиле баннера (по ≈ 23 кр.) и фон. Дальше —
-            бесплатно
-            {source.kind === "card" ? ": слои сохранятся в карточку Истории." : " до перезагрузки страницы."}
+            {t("gif.ui.firstBuild")}
+            {source.kind === "card" ? t("gif.ui.firstBuildCard") : t("gif.ui.firstBuildUpload")}
           </p>
         ) : null}
         </>
@@ -1057,25 +1067,25 @@ export function GifGenApp() {
             )}
             <div className="ds-caption max-w-xs">
               {!simpleMode
-                ? "Выберите баннер, сеть и размеры — здесь появятся GIF с проверкой по требованиям сети."
+                ? t("gif.empty.advanced")
                 : auto?.phase === "review"
-                  ? "Проверьте план слева и запустите — GIF появятся здесь."
+                  ? t("gif.empty.review")
                   : auto?.phase === "verdict"
-                    ? "Баннер готов, но не во всём по ТЗ — решите слева: ещё попытка или принять. Потом соберу GIF."
+                    ? t("gif.empty.verdict")
                     : auto?.phase === "done" && auto.source
-                      ? "GIF не сохраняются при перезагрузке — соберите их снова кнопкой слева, слои уже в Истории."
+                      ? t("gif.empty.doneReload")
                       : autoBusy
                         ? auto?.image
-                          ? "Баннер готов — собираю из него GIF, они появятся здесь."
-                          : "Готовлю баннер — GIF появятся здесь."
-                        : "Опишите задачу или приложите ТЗ — здесь появятся GIF с проверкой по требованиям сети."}
+                          ? t("gif.empty.busyImage")
+                          : t("gif.empty.busy")
+                        : t("gif.empty.simple")}
             </div>
           </div>
         ) : (
           <>
             <div className="mb-3 flex items-center justify-between gap-3">
               <div className="text-sm text-muted-foreground">
-                Готово {doneCount} из {results.size} · под «{(ranAs ?? net).label}»
+                {t("gif.results.summary", { done: doneCount, total: results.size, net: nt(ranAs ?? net).label })}
               </div>
               <button
                 type="button"
@@ -1083,7 +1093,7 @@ export function GifGenApp() {
                 disabled={!doneCount || running}
                 className="ds-btn ds-btn-secondary flex items-center gap-2 px-4 py-2 text-sm"
               >
-                <FileArchive className="h-4 w-4" /> Скачать всё ZIP
+                <FileArchive className="h-4 w-4" /> {t("gif.results.zip")}
               </button>
             </div>
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -1101,7 +1111,7 @@ export function GifGenApp() {
                           className={`flex items-center gap-1 text-xs ${ok ? "text-accent-green" : "text-[color:var(--status-error)]"}`}
                         >
                           {ok ? <Check className="h-3.5 w-3.5" /> : <X className="h-3.5 w-3.5" />}
-                          {r.kb!.toFixed(0)} КБ · {ok ? "подходит" : "не проходит"}
+                          {t("gif.units.kb", { n: r.kb!.toFixed(0) })} · {ok ? t("gif.results.fits") : t("gif.results.fails")}
                         </span>
                       ) : null}
                     </div>
@@ -1120,7 +1130,7 @@ export function GifGenApp() {
                       ) : r.status === "running" ? (
                         <Loader2 className="h-6 w-6 animate-spin text-accent-green" />
                       ) : (
-                        <span className="ds-caption text-muted-foreground">в очереди</span>
+                        <span className="ds-caption text-muted-foreground">{t("gif.results.queued")}</span>
                       )}
                     </div>
                     {r.status === "done" && r.checks && !ok ? (
@@ -1128,7 +1138,7 @@ export function GifGenApp() {
                         {r.checks
                           .filter((c) => !c.ok)
                           .map((c) => (
-                            <li key={c.label}>✗ {c.label}</li>
+                            <li key={c.label}>✗ {checkText(t, c)}</li>
                           ))}
                       </ul>
                     ) : null}
@@ -1139,7 +1149,7 @@ export function GifGenApp() {
                           download={`banner-${k}-${netId}.gif`}
                           className="ds-btn ds-btn-primary flex flex-1 items-center justify-center gap-1.5 px-3 py-1.5 text-sm"
                         >
-                          <Download className="h-4 w-4" /> Скачать
+                          <Download className="h-4 w-4" /> {t("gif.results.download")}
                         </a>
                         {/* Без слоёв (простой режим, «только блик») настраивать нечего. */}
                         {r.layers ? (
@@ -1147,9 +1157,9 @@ export function GifGenApp() {
                             type="button"
                             onClick={() => setTune(k)}
                             className="ds-btn ds-btn-secondary flex items-center gap-1.5 px-3 py-1.5 text-sm"
-                            title="Сценарий, повторы, эффекты"
+                            title={t("gif.results.tuneTitle")}
                           >
-                            <Settings2 className="h-4 w-4" /> Настроить
+                            <Settings2 className="h-4 w-4" /> {t("gif.results.tune")}
                           </button>
                         ) : null}
                       </div>

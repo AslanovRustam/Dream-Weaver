@@ -84,7 +84,7 @@ export function WorkspaceSwitcher({
           className="gap-2.5 rounded-lg px-2 py-2 text-sm font-medium text-[color:var(--violet-400)] focus:bg-white/10 focus:text-foreground max-sm:py-3 max-sm:text-base"
         >
           <Plus className="h-4 w-4 shrink-0" />
-          Создать пространство
+          {t("shared.ui.createWorkspace")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

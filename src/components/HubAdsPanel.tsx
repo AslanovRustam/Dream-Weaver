@@ -13,8 +13,10 @@ import {
   getConnectedAccounts,
   getStats,
 } from "@/lib/ads";
+import { useT } from "@/lib/i18n";
 
 export function HubAdsPanel() {
+  const t = useT();
   const [accounts, setAccounts] = useState<AdAccount[]>([]);
   const [ready, setReady] = useState(false);
 
@@ -36,14 +38,14 @@ export function HubAdsPanel() {
           <Megaphone className="h-4 w-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <p className="ds-overline ds-overline-accent">Реклама</p>
-          <h2 className="mt-0.5 text-lg font-semibold">Реклама и аналитика</h2>
+          <p className="ds-overline ds-overline-accent">{t("pages.ads.hub.overline")}</p>
+          <h2 className="mt-0.5 text-lg font-semibold">{t("pages.ads.hub.title")}</h2>
         </div>
         <Link
           href="/ads"
           className="hidden shrink-0 items-center gap-1 text-sm font-medium text-accent-green transition hover:text-[var(--accent-hover)] sm:inline-flex"
         >
-          Все кабинеты
+          {t("pages.ads.hub.allAccounts")}
           <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
@@ -56,11 +58,11 @@ export function HubAdsPanel() {
           >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="ds-caption">За 30 дней · {accounts.length} каб.</p>
+                <p className="ds-caption">{t("pages.ads.hub.last30", { n: accounts.length })}</p>
                 <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
-                  <Metric label="Расход" value={fmtMoney(stats.totals.spend)} />
-                  <Metric label="Клики" value={fmtInt(stats.totals.clicks)} />
-                  <Metric label="Конверсии" value={fmtInt(stats.totals.conversions)} />
+                  <Metric label={t("pages.ads.hub.spend")} value={fmtMoney(stats.totals.spend)} />
+                  <Metric label={t("pages.ads.hub.clicks")} value={fmtInt(stats.totals.clicks)} />
+                  <Metric label={t("pages.ads.hub.conversions")} value={fmtInt(stats.totals.conversions)} />
                 </div>
               </div>
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-green/15 text-accent-green">
@@ -69,7 +71,7 @@ export function HubAdsPanel() {
             </div>
             <Sparkline values={stats.series.map((p) => p.spend)} />
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent-green">
-              Открыть статистику
+              {t("pages.ads.hub.openStats")}
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </span>
           </Link>
@@ -79,8 +81,8 @@ export function HubAdsPanel() {
             className="group flex flex-col justify-between gap-4 rounded-2xl border border-border bg-[var(--bg-surface)] p-5 transition-all hover:-translate-y-0.5 hover:border-accent-green/60 hover:shadow-[0_18px_54px_-18px_rgba(198,255,61,0.35)]"
           >
             <div>
-              <p className="text-base font-semibold">Кабинеты</p>
-              <p className="ds-caption mt-0.5">Подключено {accounts.length} из {AD_PLATFORMS.length}</p>
+              <p className="text-base font-semibold">{t("pages.ads.hub.accounts")}</p>
+              <p className="ds-caption mt-0.5">{t("pages.ads.hub.connectedOf", { n: accounts.length, total: AD_PLATFORMS.length })}</p>
             </div>
             <ul className="flex flex-col gap-2">
               {accounts.slice(0, 3).map((a) => {
@@ -100,7 +102,7 @@ export function HubAdsPanel() {
               })}
             </ul>
             <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-accent-green">
-              Управлять
+              {t("pages.ads.hub.manage")}
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </span>
           </Link>
@@ -112,9 +114,9 @@ export function HubAdsPanel() {
               <Megaphone className="h-5 w-5" />
             </span>
             <div className="min-w-0">
-              <p className="text-base font-semibold">Подключите рекламные кабинеты</p>
+              <p className="text-base font-semibold">{t("pages.ads.hub.emptyTitle")}</p>
               <p className="mt-0.5 text-sm text-muted-foreground">
-                Meta, Google и TikTok — статистика расхода, кликов и конверсий в одном месте.
+                {t("pages.ads.hub.emptyBody")}
               </p>
             </div>
           </div>
@@ -135,7 +137,7 @@ export function HubAdsPanel() {
               className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] hover:shadow-glow-lime"
             >
               <Plug className="h-4 w-4" />
-              Подключить
+              {t("pages.ads.connect")}
             </Link>
           </div>
         </div>

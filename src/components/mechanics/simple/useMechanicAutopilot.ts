@@ -26,6 +26,7 @@ import {
   type TzUnderstood,
 } from "@/lib/tz/client";
 import { takeTzHandoff } from "@/lib/tz/handoff";
+import { translate } from "@/lib/i18n";
 import type { ToolMode } from "@/components/simple/useToolMode";
 import {
   buildMechanicPlan,
@@ -154,7 +155,7 @@ export function useMechanicAutopilot(o: {
 
   const go = async (input: TzRunInput, pre?: { u: TzUnderstood; decided?: Record<string, unknown> }) => {
     if (isGuest) {
-      openGate("Простой режим разбирает ТЗ и рисует графику — войдите, чтобы продолжить");
+      openGate(translate("simple.mechanic.gate"));
       return;
     }
     set({
@@ -163,14 +164,14 @@ export function useMechanicAutopilot(o: {
       handoff: !!pre,
       input,
       decided: pre?.decided,
-      log: pre ? ["ТЗ разобрано на странице лендинга — беру его решения"] : [],
+      log: pre ? [translate("simple.mechanic.log.fromHub")] : [],
     });
     void rememberLastTz(input, opts.current.mechanic, opts.current.label).catch(() => {});
     try {
       const u = pre?.u ?? (await understandTz(input, "landing", [], say));
       await planFrom(u, true);
     } catch (e) {
-      fail(e, "Не удалось разобрать ТЗ");
+      fail(e, translate("simple.common.tzFail"));
     }
   };
 
@@ -183,11 +184,11 @@ export function useMechanicAutopilot(o: {
       return;
     }
     const input = withClarifications(a.input ?? EMPTY_INPUT, clarifications);
-    patch({ phase: "reading", input, log: ["Учитываю ответы и перечитываю ТЗ"] });
+    patch({ phase: "reading", input, log: [translate("simple.mechanic.log.answers")] });
     try {
       await planFrom(await understandTz(input, "landing", [], say), false);
     } catch (e) {
-      fail(e, "Не удалось разобрать ТЗ");
+      fail(e, translate("simple.common.tzFail"));
     }
   };
 
@@ -201,7 +202,7 @@ export function useMechanicAutopilot(o: {
       else if (a.u) await planFrom(a.u, a.failed !== "review");
       else if (a.input) await go(a.input);
     } catch (e) {
-      fail(e, "Не удалось продолжить");
+      fail(e, translate("simple.common.continueFail"));
     }
   };
 
@@ -210,7 +211,7 @@ export function useMechanicAutopilot(o: {
     const a = autoRef.current;
     if (!a?.plan || !a.u) return;
     const t = editTargets(text);
-    patch({ phase: "planning", editing: text, error: undefined, log: [`Правка: «${text}»`] });
+    patch({ phase: "planning", editing: text, error: undefined, log: [translate("simple.mechanic.log.edit", { text })] });
     try {
       let p = a.plan;
       if (t.texts) {
@@ -237,10 +238,17 @@ export function useMechanicAutopilot(o: {
       };
       const iconIds = opts.current.art(p).map((x) => x.id);
       const only = [...(t.bg ? ["bg"] : []), ...(t.chars ? ["char-"] : []), ...(t.icon ? iconIds : [])];
-      if (only.length) say(`Перерисовываю: ${[t.bg && "фон", t.chars && "персонажей", t.icon && "иконки"].filter(Boolean).join(", ")}`);
+      if (only.length)
+        say(
+          translate("simple.mechanic.log.redrawing", {
+            what: [t.bg && translate("simple.mechanic.art.bg"), t.chars && translate("simple.mechanic.art.chars"), t.icon && translate("simple.mechanic.art.icons")]
+              .filter(Boolean)
+              .join(", "),
+          }),
+        );
       launch(p, only);
     } catch (e) {
-      fail(e, "Не удалось внести правку");
+      fail(e, translate("simple.common.editFail"));
     }
   };
 
@@ -253,7 +261,7 @@ export function useMechanicAutopilot(o: {
         await opts.current.startArt(artOnly.current);
         patch({ phase: "done", editing: undefined });
       } catch (e) {
-        patch({ phase: "error", failed: "drawing", error: e instanceof Error ? e.message : "Не удалось запустить сборку графики" });
+        patch({ phase: "error", failed: "drawing", error: e instanceof Error ? e.message : translate("simple.mechanic.artFail") });
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -276,7 +284,7 @@ export function useMechanicAutopilot(o: {
       const snap = await loadAutoSnapshot<MechanicAuto>(o.mechanic).catch(() => null);
       if (snap && !autoRef.current) {
         const running = ["reading", "planning", "filling", "drawing"].includes(snap.phase);
-        set(running ? { ...snap, phase: "error", failed: snap.phase, error: "Прервано перезагрузкой", interrupted: true, editing: undefined } : snap);
+        set(running ? { ...snap, phase: "error", failed: snap.phase, error: translate("simple.common.interrupted"), interrupted: true, editing: undefined } : snap);
       }
       setLoaded(true);
     })();
@@ -293,7 +301,11 @@ export function useMechanicAutopilot(o: {
   const busy = !!auto && !["done", "error", "review"].includes(auto.phase);
   // Цена правки: тексты бесплатно, картинка — по своей цене.
   const editParts = auto?.plan ? planArt(auto.plan, o.art(auto.plan)).filter((x) => !x.id.startsWith("x-") && x.id !== "char-right") : [];
-  const editCost = editParts.length ? `Тексты — бесплатно; ${editParts.map((x) => `${x.label.replace(" слева", "")} ≈ ${x.credits}`).join(", ")} кр.` : "";
+  const editCost = editParts.length
+    ? translate("simple.mechanic.editCost", {
+        parts: editParts.map((x) => `${x.id === "char-left" ? translate("simple.mechanic.art.character") : x.label} ≈ ${x.credits}`).join(", "),
+      })
+    : "";
   return {
     auto,
     busy,

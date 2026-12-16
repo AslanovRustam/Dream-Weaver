@@ -2,6 +2,7 @@
 
 import { AlertTriangle, Loader2 } from "lucide-react";
 
+import { useT } from "@/lib/i18n";
 import { MAX_MASTER_VARIANTS, type MasterVariant } from "@/lib/generation-context";
 
 /**
@@ -20,9 +21,10 @@ export function VariantCount({
   onChange: (n: number) => void;
   disabled?: boolean;
 }) {
+  const t = useT();
   return (
     <div className="flex items-center justify-between gap-2">
-      <span className="ds-caption">Вариантов за раз</span>
+      <span className="ds-caption">{t("banner.variants.count")}</span>
       <div className="flex rounded-lg border border-border p-0.5">
         {Array.from({ length: MAX_MASTER_VARIANTS }, (_, i) => i + 1).map((n) => (
           <button
@@ -62,11 +64,12 @@ export function VariantStrip({
   activeId: string | null;
   onPick: (id: string) => void;
 }) {
+  const t = useT();
   if (variants.length < 2) return null;
 
   return (
     <div>
-      <p className="mb-1.5 ds-caption">Варианты · выберите тот, с которым работаем дальше</p>
+      <p className="mb-1.5 ds-caption">{t("banner.variants.pick")}</p>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {variants.map((v, i) => {
           const active = v.id === activeId;
@@ -77,12 +80,12 @@ export function VariantStrip({
                 type="button"
                 onClick={() => onPick(v.id)}
                 aria-pressed={active}
-                title={`Вариант ${i + 1}`}
+                title={t("banner.variants.n", { n: i + 1 })}
                 className={`aspect-square overflow-hidden rounded-xl border-2 transition ${
                   active ? "border-accent-green" : "border-border hover:border-accent-green/50"
                 }`}
               >
-                <img src={v.imageUrl} alt={`Вариант ${i + 1}`} className="h-full w-full object-cover" />
+                <img src={v.imageUrl} alt={t("banner.variants.n", { n: i + 1 })} className="h-full w-full object-cover" />
               </button>
             );
           }
@@ -96,11 +99,11 @@ export function VariantStrip({
               ) : (
                 <>
                   <AlertTriangle className="h-5 w-5 text-amber-400" aria-hidden="true" />
-                  <span className="ds-caption line-clamp-4">{v.error || "Не получилось"}</span>
+                  <span className="ds-caption line-clamp-4">{v.error || t("banner.variants.failed")}</span>
                   {/* Списание идёт только за удавшуюся генерацию, поэтому
                       возвращать нечего — но человеку надо это сказать, иначе он
                       считает, что заплатил за пустую плитку. */}
-                  <span className="ds-caption text-accent-green">Кредиты не списаны</span>
+                  <span className="ds-caption text-accent-green">{t("banner.variants.notCharged")}</span>
                 </>
               )}
             </div>

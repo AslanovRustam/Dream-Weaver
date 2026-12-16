@@ -50,6 +50,8 @@ import { applyTemplate, type EmailTemplate } from "@/lib/emailTemplates";
 import { useConfirm } from "@/components/ui/confirm";
 import { listDrafts, loadDraft, persistDraft, removeDraft, type DraftMeta } from "@/lib/emailDraftsStore";
 import { toast } from "sonner";
+import { useT, useTx } from "@/lib/i18n";
+import { emailTemplateName } from "@/lib/i18n/labels";
 import { EmailGammaPicker } from "@/components/email/EmailGammaPicker";
 import { HeroRules } from "@/components/email/HeroRules";
 import { ModeSwitch } from "@/components/simple/ModeSwitch";
@@ -73,6 +75,8 @@ import { takeTzHandoff } from "@/lib/tz/handoff";
 import { lookupBrand } from "@/lib/brandLookup";
 
 export function EmailGenApp() {
+  const t = useT();
+  const tx = useTx();
   const [draft, setDraft] = useState<EmailDraft>(() => newDraft());
   const [saved, setSaved] = useState(false);
 
@@ -116,8 +120,8 @@ export function EmailGenApp() {
   const blockProps = (id: EmailBlockId) => {
     const meta = blockMeta(id);
     return {
-      title: meta.label,
-      hint: meta.hint,
+      title: tx(`email.block.${id}.label`, meta.label),
+      hint: tx(`email.block.${id}.hint`, meta.hint),
       enabled: draft.blocks?.[id] ?? true,
       onToggle: (next: boolean) => setBlock(id, next),
     };
@@ -152,15 +156,15 @@ export function EmailGenApp() {
   const openDraft = async (id: string, ask = true) => {
     if (ask && id !== draft.id && isDirty()) {
       const ok = await confirm({
-        title: "Открыть другое письмо?",
-        body: "Несохранённые изменения в текущем письме пропадут.",
-        confirmLabel: "Открыть",
+        title: t("email.confirm.openTitle"),
+        body: t("email.confirm.unsaved"),
+        confirmLabel: t("email.confirm.open"),
       });
       if (!ok) return;
     }
     const d = await loadDraft(id, !guest);
     if (!d) {
-      toast.error("Письмо не найдено");
+      toast.error(t("email.toast.notFound"));
       return;
     }
     setDraft(d);
@@ -175,26 +179,26 @@ export function EmailGenApp() {
    * платёжки остаются: это данные бренда, а не повода. Если письмо уже правили,
    * спрашиваем — иначе один промах по карточке стирает час работы.
    */
-  const pickTemplate = async (t: EmailTemplate) => {
+  const pickTemplate = async (tpl: EmailTemplate) => {
     const touched = isDirty() || !!(draft.heroTitle || draft.body || draft.subject);
     if (touched) {
       const ok = await confirm({
-        title: `Применить шаблон «${t.name}»?`,
-        body: "Тексты, состав блоков и цвета письма заменятся. Бренд, лого, баннер и ссылки останутся.",
-        confirmLabel: "Применить",
+        title: t("email.confirm.applyTitle", { name: emailTemplateName(tpl.id, tpl.name) }),
+        body: t("email.confirm.applyBody"),
+        confirmLabel: t("email.confirm.apply"),
       });
       if (!ok) return;
     }
-    setDraft((d) => ({ ...applyTemplate(d, t), name: emailNameFromSubject(t.fields.subject) }));
+    setDraft((d) => ({ ...applyTemplate(d, tpl), name: emailNameFromSubject(tpl.fields.subject) }));
     setSaved(false);
   };
 
   const startNew = async () => {
     if (isDirty()) {
       const ok = await confirm({
-        title: "Начать новое письмо?",
-        body: "Несохранённые изменения в текущем письме пропадут.",
-        confirmLabel: "Начать новое",
+        title: t("email.confirm.newTitle"),
+        body: t("email.confirm.unsaved"),
+        confirmLabel: t("email.confirm.newConfirm"),
       });
       if (!ok) return;
     }
@@ -209,10 +213,10 @@ export function EmailGenApp() {
   const deleteDraftById = async (id: string) => {
     const meta = drafts.find((d) => d.id === id);
     const ok = await confirm({
-      title: "Удалить письмо?",
-      body: `«${meta?.subject || meta?.name || "Без темы"}» пропадёт из списка насовсем.`,
+      title: t("email.confirm.deleteTitle"),
+      body: t("email.confirm.deleteBody", { name: meta?.subject || meta?.name || t("email.noSubject") }),
       destructive: true,
-      confirmLabel: "Удалить",
+      confirmLabel: t("email.confirm.delete"),
     });
     if (!ok) return;
     await removeDraft(id, !guest);
@@ -241,9 +245,9 @@ export function EmailGenApp() {
     setSaved(true);
     rememberInUrl(draft.id);
     if (guest) {
-      toast.info("Сохранено в этом браузере. Войдите — и письма будут доступны с любого устройства.");
+      toast.info(t("email.toast.savedGuest"));
     } else if (where === "local") {
-      toast.warning("Сохранено только в этом браузере: база недоступна. Попробуйте сохранить ещё раз позже.");
+      toast.warning(t("email.toast.savedLocal"));
     }
     void refreshDrafts();
   };
@@ -269,14 +273,14 @@ export function EmailGenApp() {
     const hasImages = Object.keys(emailImages(draft)).length > 0;
     if (!hasImages) return html;
     if (isGuest) {
-      toast.warning("Картинки встроены в письмо — Gmail и Outlook их не покажут. Войдите, и мы разместим их по ссылке.");
+      toast.warning(t("email.toast.imagesInline"));
       return html;
     }
     try {
       return buildEmailHtml(draft, await hostEmailImages(draft));
     } catch (e) {
       toast.error(
-        `${e instanceof Error ? e.message : "Не удалось разместить картинки"}. Письмо выгружено с картинками внутри — в Gmail и Outlook они не откроются.`,
+        t("email.toast.hostFailTail", { error: e instanceof Error ? e.message : t("email.toast.hostFail") }),
       );
       return html;
     }
@@ -332,7 +336,7 @@ export function EmailGenApp() {
       });
       const data = await res.json();
       if (!res.ok || !data.fields) {
-        setGenError([data?.error || "Не удалось сгенерировать", data?.detail].filter(Boolean).join(" — "));
+        setGenError([data?.error || t("email.toast.genFail"), data?.detail].filter(Boolean).join(" — "));
         return;
       }
       if (typeof data.costUsd === "number") setCostUsd((c) => c + data.costUsd);
@@ -362,7 +366,7 @@ export function EmailGenApp() {
       }));
       setSaved(false);
     } catch (e) {
-      setGenError(e instanceof Error ? e.message : "Ошибка запроса");
+      setGenError(e instanceof Error ? e.message : t("email.toast.requestError"));
     } finally {
       setAutofilling(false);
     }
@@ -465,7 +469,7 @@ export function EmailGenApp() {
       if (file.name.toLowerCase().endsWith(".svg")) src = src.replace(/^data:[^;,]*/, "data:image/svg+xml");
       prepareLogo(src)
         .then((url) => set("logo", url))
-        .catch(() => toast.error("Не удалось прочитать картинку"));
+        .catch(() => toast.error(t("email.toast.readFail")));
     };
     reader.readAsDataURL(file);
   };
@@ -496,7 +500,7 @@ export function EmailGenApp() {
     });
     const data = await res.json().catch(() => null);
     if (!res.ok || !data?.imageUrl) {
-      throw new Error([data?.error || "Не удалось сгенерировать", data?.detail].filter(Boolean).join(" — "));
+      throw new Error([data?.error || t("email.toast.genFail"), data?.detail].filter(Boolean).join(" — "));
     }
     if (typeof data.costUsd === "number") setCostUsd((c) => c + data.costUsd);
     return String(data.imageUrl);
@@ -519,7 +523,7 @@ export function EmailGenApp() {
       }
       await putHero(await requestHero(draft, { presetTemplate }));
     } catch (e) {
-      setGenError(e instanceof Error ? e.message : "Ошибка запроса");
+      setGenError(e instanceof Error ? e.message : t("email.toast.requestError"));
     } finally {
       setGenning(false);
     }
@@ -603,11 +607,11 @@ export function EmailGenApp() {
         return null; // проверка недоступна — картинку всё равно отдаём
       }
     };
-    say("Рисую картинку письма");
+    say(t("email.log.drawHero"));
     let hc = await draw(prompt);
     const failed = (hc?.results ?? []).filter((r) => !r.ok);
     if (autoFix && failed.length) {
-      say("Картинка не прошла проверку по ТЗ — перерисовываю");
+      say(t("email.log.redraw"));
       const fixes = failed
         .map((r) => reqs.find((q) => q.id === r.id))
         .map((q) => (q?.exact ? `The image MUST clearly show: "${q.exact}".` : q ? `The image MUST satisfy: ${q.text}` : ""))
@@ -628,25 +632,25 @@ export function EmailGenApp() {
     const wantHero = autoRef.current?.wantHero ?? true;
     const fromTz = keepHero ? "" : tzImage(u, plan.heroFromImageId);
     patchAuto({ phase: "building", heroFromTz: !!fromTz, check: undefined, accepted: false, heroError: undefined });
-    say(`Пишу письмо: шаблон «${templateOf(plan).name}»${plan.subject ? `, тема «${plan.subject}»` : ""}`);
+    say(t("email.log.writing", { name: emailTemplateName(templateOf(plan).id, templateOf(plan).name) }) + (plan.subject ? t("email.log.writingSubject", { subject: plan.subject }) : ""));
 
     let d = draftFromTz(u, plan);
     if (d.logo) d = { ...d, logo: await prepareLogo(d.logo).catch(() => d.logo) };
     else if (u.job.brand.site) {
       // Лого в ТЗ нет, но есть сайт бренда — лого и цвет берём с сайта.
-      say(`Беру лого и цвет с сайта ${u.job.brand.site}`);
+      say(t("email.log.siteLogo", { site: u.job.brand.site }));
       try {
         const r = await lookupBrand(u.job.brand.site);
         if (r.logo_data_url) d = { ...d, logo: await prepareLogo(r.logo_data_url).catch(() => r.logo_data_url), brandMode: "logo" };
         if (!d.brand && r.brand_name) d = { ...d, brand: r.brand_name };
         if (!plan.accent && !u.job.brand.colors.length && /^#[0-9a-f]{6}$/i.test(r.accent_color_hex)) d = { ...d, accent: r.accent_color_hex };
       } catch {
-        say("Сайт не отдал лого — в шапке будет название бренда");
+        say(t("email.log.siteNoLogo"));
       }
     }
     const fixed = ensureExact(d, u.job.requirements, plan.heroRequirementIds);
     d = fixed.draft;
-    if (fixed.added.length) say(`Дописал обязательное из ТЗ: ${fixed.added.join(", ")}`);
+    if (fixed.added.length) say(t("email.log.added", { list: fixed.added.join(", ") }));
     if (keepHero) d = { ...d, heroSource: keepHero.src };
     if (keepHero || fromTz || (wantHero && plan.heroPrompt)) d = { ...d, blocks: { ...d.blocks, hero: true } };
     setDraft(d);
@@ -661,18 +665,18 @@ export function EmailGenApp() {
     let heroError: string | undefined;
     if (fromTz) {
       patchAuto({ phase: "hero" });
-      say("Ставлю картинку из ТЗ");
+      say(t("email.log.heroFromTz"));
       await putHero(fromTz, d);
     } else if (!keepHero && wantHero && plan.heroPrompt) {
       patchAuto({ phase: "hero" });
       try {
         heroCheck = await drawAutoHero(d, u, plan, true);
       } catch (e) {
-        heroError = e instanceof Error ? e.message : "ошибка генерации";
+        heroError = e instanceof Error ? e.message : t("email.toast.heroGenError");
       }
     }
     patchAuto({ phase: "checking", heroError });
-    say("Сверяю тексты письма с требованиями ТЗ");
+    say(t("email.log.checking"));
     const copy = checkCopy(d, u.job.requirements, plan.heroRequirementIds);
     patchAuto({ phase: "done", check: mergeCheck(copy, heroCheck, keepHero?.results) });
   };
@@ -687,9 +691,9 @@ export function EmailGenApp() {
     }
     if (!opts.skipConfirm && isDirty() && (draft.subject || draft.heroTitle || draft.body)) {
       const ok = await confirm({
-        title: "Собрать новое письмо?",
-        body: "Несохранённые изменения в текущем письме пропадут.",
-        confirmLabel: "Собрать",
+        title: t("email.confirm.buildTitle"),
+        body: t("email.confirm.unsaved"),
+        confirmLabel: t("email.confirm.build"),
       });
       if (!ok) return;
     }
@@ -707,7 +711,7 @@ export function EmailGenApp() {
       }
       await buildAuto(u, plan, opts.keepHero);
     } catch (e) {
-      failAuto(e, "Не удалось разобрать ТЗ");
+      failAuto(e, t("email.toast.tzFail"));
     }
   };
 
@@ -722,7 +726,7 @@ export function EmailGenApp() {
     try {
       await buildAuto(a.u, a.plan);
     } catch (e) {
-      failAuto(e, "Не удалось собрать письмо");
+      failAuto(e, t("email.toast.buildFail"));
     }
   };
 
@@ -735,7 +739,7 @@ export function EmailGenApp() {
       try {
         await buildAuto(a.u, a.plan);
       } catch (e) {
-        failAuto(e, "Не удалось собрать письмо");
+        failAuto(e, t("email.toast.buildFail"));
       }
     } else if (a.input) await runAuto(a.input, { skipConfirm: true });
   };
@@ -754,7 +758,7 @@ export function EmailGenApp() {
       const hc = await drawAutoHero(d, a.u, plan, false);
       patchAuto({ phase: "done", check: mergeCheck(copy, hc) });
     } catch (e) {
-      patchAuto({ phase: "done", heroError: e instanceof Error ? e.message : "ошибка генерации" });
+      patchAuto({ phase: "done", heroError: e instanceof Error ? e.message : t("email.toast.heroGenError") });
     }
   };
 
@@ -796,7 +800,7 @@ export function EmailGenApp() {
       const snap = fromUrl ? null : await loadAutoSnapshot<EmailSnapshot>("email").catch(() => null);
       if (snap?.auto) {
         const live = snap.auto.phase !== "done" && snap.auto.phase !== "error" && snap.auto.phase !== "gate";
-        setAutoState(live ? { ...snap.auto, phase: "error", errorAt: snap.auto.phase, error: "Прервано перезагрузкой страницы" } : snap.auto);
+        setAutoState(live ? { ...snap.auto, phase: "error", errorAt: snap.auto.phase, error: t("email.toast.interrupted") } : snap.auto);
         if (snap.draft) {
           setDraft(snap.draft);
           baselineRef.current = "";
@@ -827,7 +831,7 @@ export function EmailGenApp() {
           className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] hover:shadow-glow-lime"
         >
           {saved ? <Check className="h-4 w-4" /> : <Save className="h-4 w-4" />}
-          {saved ? "Сохранено" : "Сохранить письмо"}
+          {saved ? t("email.export.saved") : t("email.export.save")}
         </button>
         <button
           type="button"
@@ -840,7 +844,7 @@ export function EmailGenApp() {
           ) : (
             <Download className="h-4 w-4 text-accent-green" />
           )}
-          {exporting ? "Размещаем картинки…" : "Скачать HTML"}
+          {exporting ? t("email.export.hosting") : t("email.export.download")}
         </button>
         <button
           type="button"
@@ -849,18 +853,18 @@ export function EmailGenApp() {
           className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium transition hover:border-white/25 hover:bg-white/10 disabled:opacity-60"
         >
           {copied ? <Check className="h-4 w-4 text-accent-green" /> : <Copy className="h-4 w-4 text-accent-green" />}
-          {copied ? "Скопировано" : "Скопировать HTML"}
+          {copied ? t("email.export.copied") : t("email.export.copy")}
         </button>
         <Link
           href="/mailing"
           className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-4 text-sm font-medium transition hover:border-white/25 hover:bg-white/10"
         >
           <Send className="h-4 w-4 text-accent-green" />
-          В рассылки
+          {t("email.export.toMailing")}
         </Link>
       </div>
       {saved ? (
-        <p className="ds-caption">Письмо сохранено — доступно в кабинете рассылок для отправки.</p>
+        <p className="ds-caption">{t("email.export.savedNote")}</p>
       ) : null}
     </>
   );
@@ -870,9 +874,9 @@ export function EmailGenApp() {
       <div className="flex flex-col gap-5">
         <header>
           <p className="ds-overline text-accent-green">Email</p>
-          <h1 className="ds-h1 mt-1">Генератор писем</h1>
+          <h1 className="ds-h1 mt-1">{t("email.gen.h1")}</h1>
           <p className="ds-body mt-2 text-muted-foreground">
-            Соберите письмо для рассылки — сохраните и отправьте из кабинета.
+            {t("email.gen.lead")}
           </p>
         </header>
 
@@ -882,7 +886,7 @@ export function EmailGenApp() {
           <SimpleEmailPanel
             auto={auto}
             busy={autoBusy || genning || heroBusy}
-            estimate={`Разбор ТЗ и тексты — без списания кредитов. Картинка письма ≈ ${EMAIL_HERO_PRICE_CREDITS} кр.`}
+            estimate={t("email.gen.estimate", { n: EMAIL_HERO_PRICE_CREDITS })}
             heroPrice={EMAIL_HERO_PRICE_CREDITS}
             heroImage={draft.heroSource}
             result={exportBar}
@@ -916,7 +920,7 @@ export function EmailGenApp() {
           ) : (
             <Sparkles className="h-4 w-4 text-accent-green" />
           )}
-          {autofilling ? "Генерирую…" : "Заполнить автоматически с помощью ИИ"}
+          {autofilling ? t("email.gen.autofilling") : t("email.gen.autofill")}
         </button>
 
         <BriefUploader
@@ -934,10 +938,10 @@ export function EmailGenApp() {
           <TemplatePicker onPick={(t) => void pickTemplate(t)} />
         </div>
 
-        <Field label="Тема письма">
+        <Field label={t("email.gen.subject")}>
           <input className={inputCls} value={draft.subject} onChange={(e) => setSubject(e.target.value)} />
         </Field>
-        <Field label="Прехедер">
+        <Field label={t("email.gen.preheader")}>
           <input className={inputCls} value={draft.preheader} onChange={(e) => set("preheader", e.target.value)} />
         </Field>
 
@@ -961,12 +965,12 @@ export function EmailGenApp() {
             />
             <div>
               <div className="mb-2 flex items-center justify-between gap-2">
-                <label className="ds-h4">Бренд</label>
+                <label className="ds-h4">{t("email.gen.brand")}</label>
                 <div className="flex rounded-md border border-border p-0.5 text-[11px]">
                   {(
                     [
-                      ["text", "Текст"],
-                      ["logo", "Лого"],
+                      ["text", t("email.gen.brandText")],
+                      ["logo", t("email.gen.brandLogo")],
                     ] as const
                   ).map(([m, l]) => (
                     <button
@@ -997,12 +1001,12 @@ export function EmailGenApp() {
                       onClick={() => set("logo", "")}
                       className="text-xs text-muted-foreground transition hover:text-foreground"
                     >
-                      Убрать
+                      {t("email.gen.remove")}
                     </button>
                   </div>
                 ) : (
                   <label className="flex h-12 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-border bg-elevated px-3 text-sm text-muted-foreground transition hover:border-accent-green/50 hover:text-foreground">
-                    <Upload className="h-4 w-4" /> Загрузить лого
+                    <Upload className="h-4 w-4" /> {t("email.gen.uploadLogo")}
                     <input
                       type="file"
                       accept="image/*,.svg"
@@ -1016,14 +1020,14 @@ export function EmailGenApp() {
                   className={inputCls}
                   value={draft.brand}
                   onChange={(e) => set("brand", e.target.value)}
-                  placeholder="Ваш бренд"
+                  placeholder={t("email.gen.brandPlaceholder")}
                 />
               )}
             </div>
           </div>
 
           <div>
-            <label className="mb-2 block ds-h4">Hero-картинка</label>
+            <label className="mb-2 block ds-h4">{t("email.gen.hero")}</label>
             {draft.heroSource ? (
               <div className="flex items-center gap-2">
                 <img
@@ -1039,12 +1043,12 @@ export function EmailGenApp() {
                   }}
                   className="text-xs text-muted-foreground transition hover:text-foreground"
                 >
-                  Убрать
+                  {t("email.gen.remove")}
                 </button>
               </div>
             ) : (
               <label className="flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-border bg-elevated px-3 text-sm text-muted-foreground transition hover:border-accent-green/50 hover:text-foreground">
-                <Upload className="h-4 w-4" /> Загрузить баннер
+                <Upload className="h-4 w-4" /> {t("email.gen.uploadBanner")}
                 <input
                   type="file"
                   accept="image/*"
@@ -1057,13 +1061,13 @@ export function EmailGenApp() {
           </div>
 
         <div className="rounded-xl border border-accent-green/25 bg-accent-green/[0.05] p-3">
-          <label className="mb-1.5 block ds-label">Шаблон баннера</label>
+          <label className="mb-1.5 block ds-label">{t("email.gen.bannerTemplate")}</label>
           <select
             className="mb-2 h-11 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
             value={heroPreset}
             onChange={(e) => setHeroPreset(e.target.value)}
           >
-            <option value="">Авто (ИИ подберёт стиль)</option>
+            <option value="">{t("email.gen.autoPreset")}</option>
             {PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -1078,18 +1082,16 @@ export function EmailGenApp() {
           >
             {genning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             {genning
-              ? "Генерирую баннер…"
-              : `${draft.heroSource ? "Перегенерировать баннер" : "Сгенерировать баннер"} · ${IMG_PRICE}`}
+              ? t("email.gen.genningBanner")
+              : `${draft.heroSource ? t("email.gen.regenBanner") : t("email.gen.genBanner")} · ${IMG_PRICE}`}
           </button>
           <p className="mt-2 ds-caption">
-            Баннер заполняется автоматически по полям письма. На картинке не будет текста — только
-            цифры и, если выбран режим «Референс», логотип: остальное не переводится вместе с
-            письмом. Не понравился — смените шаблон или поля и перегенерируйте.
+            {t("email.gen.bannerNote")}
           </p>
 
           <div className="mt-3 grid grid-cols-[1fr_auto] gap-3">
             <div>
-              <label className="mb-1.5 block ds-label">Логотип бренда</label>
+              <label className="mb-1.5 block ds-label">{t("email.gen.brandLogoLabel")}</label>
               {draft.logo ? (
                 <div className="flex h-10 items-center gap-2">
                   <img
@@ -1097,21 +1099,21 @@ export function EmailGenApp() {
                     alt=""
                     className="h-10 w-16 rounded-md border border-border bg-white object-contain p-1"
                   />
-                  <span className="ds-caption">в генерации</span>
+                  <span className="ds-caption">{t("email.gen.inGeneration")}</span>
                 </div>
               ) : (
                 <p className="flex h-10 items-center ds-caption">
-                  Загрузите выше — лого пойдёт и в письмо, и в баннер.
+                  {t("email.gen.uploadAbove")}
                 </p>
               )}
             </div>
             <div>
-              <label className="mb-1.5 block ds-label">Лого как</label>
+              <label className="mb-1.5 block ds-label">{t("email.gen.logoAs")}</label>
               <div className="flex rounded-lg border border-border p-0.5 text-xs">
                 {(
                   [
-                    ["reference", "Референс"],
-                    ["overlay", "Поверх"],
+                    ["reference", t("email.gen.reference")],
+                    ["overlay", t("email.gen.overlay")],
                   ] as const
                 ).map(([m, label]) => (
                   <button
@@ -1130,8 +1132,8 @@ export function EmailGenApp() {
               </div>
               <p className="mt-1.5 ds-caption">
                 {draft.logoMode === "reference"
-                  ? "Лого встанет на картинку из файла, без перерисовки — место подберётся само."
-                  : "Лого ляжет медальоном на верхнюю кромку баннера — форма не пострадает."}
+                  ? t("email.gen.refNote")
+                  : t("email.gen.overlayNote")}
               </p>
             </div>
           </div>
@@ -1143,7 +1145,7 @@ export function EmailGenApp() {
         </OptionalBlock>
 
         {/* Заголовок обязателен: письмо без него не имеет первого экрана. */}
-        <Field label="Заголовок (hero)">
+        <Field label={t("email.gen.heroTitle")}>
           <input className={inputCls} value={draft.heroTitle} onChange={(e) => set("heroTitle", e.target.value)} />
         </Field>
 
@@ -1152,7 +1154,7 @@ export function EmailGenApp() {
             className={inputCls}
             value={draft.heroSubtitle}
             onChange={(e) => set("heroSubtitle", e.target.value)}
-            placeholder="Строка под заголовком"
+            placeholder={t("email.gen.subtitlePh")}
           />
         </OptionalBlock>
 
@@ -1164,7 +1166,7 @@ export function EmailGenApp() {
             onChange={(e) => set("body", e.target.value)}
           />
           <p className="mt-1.5 ds-caption">
-            Выделяйте акцентом через <span className="font-mono">**двойные звёздочки**</span>.
+            {t("email.gen.bodyNoteBefore")}<span className="font-mono">{t("email.gen.bodyNoteMono")}</span>.
           </p>
         </OptionalBlock>
 
@@ -1173,8 +1175,8 @@ export function EmailGenApp() {
             className={inputCls}
             value={draft.stepsTitle ?? ""}
             onChange={(e) => set("stepsTitle", e.target.value)}
-            placeholder="Заголовок над шагами — пусто, если не нужен"
-            aria-label="Заголовок над шагами"
+            placeholder={t("email.gen.stepsTitlePh")}
+            aria-label={t("email.gen.stepsTitleAria")}
           />
           <div className="flex flex-col gap-2">
             {[0, 1, 2].map((i) => (
@@ -1183,7 +1185,7 @@ export function EmailGenApp() {
                 className={inputCls}
                 value={draft.steps?.[i] ?? ""}
                 onChange={(e) => setStep(i, e.target.value)}
-                placeholder={`Шаг ${i + 1}`}
+                placeholder={t("email.gen.step", { n: i + 1 })}
               />
             ))}
           </div>
@@ -1194,7 +1196,7 @@ export function EmailGenApp() {
             className={inputCls}
             value={draft.ctaText}
             onChange={(e) => set("ctaText", e.target.value)}
-            placeholder="ЗАБРАТЬ БОНУС"
+            placeholder={t("email.gen.ctaPh")}
           />
         </OptionalBlock>
 
@@ -1208,14 +1210,13 @@ export function EmailGenApp() {
         </OptionalBlock>
 
         {/* Ссылка общая для обеих кнопок, поэтому живёт вне их блоков. */}
-        <Field label="Ссылка кнопки">
+        <Field label={t("email.gen.ctaUrl")}>
           <input className={inputCls} value={draft.ctaUrl} onChange={(e) => set("ctaUrl", e.target.value)} />
         </Field>
 
         <OptionalBlock {...blockProps("apps")}>
           <p className="ds-caption">
-            Чёрные кнопки «App Store» и «Google Play» со значками магазинов. Настроек нет — блок
-            либо есть, либо нет.
+            {t("email.gen.appsNote")}
           </p>
         </OptionalBlock>
 
@@ -1227,14 +1228,13 @@ export function EmailGenApp() {
             placeholder="VISA, Mastercard, Skrill"
           />
           <p className="mt-1.5 ds-caption">
-            Через запятую. В письме встанут тегами в том же порядке; в ряд помещается до
-            двенадцати.
+            {t("email.gen.paymentsNote")}
           </p>
         </OptionalBlock>
 
         <OptionalBlock {...blockProps("footer")}>
           <div className="flex flex-col gap-3">
-            <Field label="Текст футера">
+            <Field label={t("email.gen.footerText")}>
               <textarea
                 className={`${inputCls} min-h-[64px] resize-y py-2.5`}
                 rows={2}
@@ -1242,7 +1242,7 @@ export function EmailGenApp() {
                 onChange={(e) => set("footer", e.target.value)}
               />
             </Field>
-            <Field label="Ссылка отписки">
+            <Field label={t("email.gen.unsubscribe")}>
               <input
                 className={inputCls}
                 value={draft.unsubscribeUrl}
@@ -1279,6 +1279,7 @@ const EMAIL_WIDTH = 600;
 const PHONE_WIDTH = 375;
 
 function EmailPreview({ draft, html }: { draft: EmailDraft; html: string }) {
+  const t = useT();
   const [narrow, setNarrow] = useState(false);
   const [darkClient, setDarkClient] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -1313,13 +1314,13 @@ function EmailPreview({ draft, html }: { draft: EmailDraft; html: string }) {
     <div>
       <div className="mb-2 flex items-center justify-between gap-2">
         <span className="flex items-center gap-2 ds-caption">
-          <Mail className="h-4 w-4" /> Предпросмотр письма
+          <Mail className="h-4 w-4" /> {t("email.preview.title")}
         </span>
         <div className="flex items-center gap-2">
         <div className="flex rounded-lg border border-border p-0.5">
           {[
-            { id: "light", label: "Светлая тема почтовика", icon: Sun, on: !darkClient },
-            { id: "dark", label: "Тёмная тема почтовика", icon: Moon, on: darkClient },
+            { id: "light", label: t("email.preview.lightTheme"), icon: Sun, on: !darkClient },
+            { id: "dark", label: t("email.preview.darkTheme"), icon: Moon, on: darkClient },
           ].map((m) => {
             const Icon = m.icon;
             return (
@@ -1341,8 +1342,8 @@ function EmailPreview({ draft, html }: { draft: EmailDraft; html: string }) {
         </div>
         <div className="flex rounded-lg border border-border p-0.5">
           {[
-            { id: "wide", label: "Десктоп", icon: Monitor, on: !narrow },
-            { id: "narrow", label: "Телефон", icon: Smartphone, on: narrow },
+            { id: "wide", label: t("email.preview.desktop"), icon: Monitor, on: !narrow },
+            { id: "narrow", label: t("email.preview.phone"), icon: Smartphone, on: narrow },
           ].map((m) => {
             const Icon = m.icon;
             return (
@@ -1376,7 +1377,7 @@ function EmailPreview({ draft, html }: { draft: EmailDraft; html: string }) {
             до того, как откроет письмо. */}
         <div className="mb-3 px-1">
           <p className={`truncate text-sm font-semibold ${darkClient ? "text-[#e8eaed]" : "text-[#111827]"}`}>
-            {draft.subject || "Без темы"}
+            {draft.subject || t("email.noSubject")}
           </p>
           <p className={`truncate text-xs ${darkClient ? "text-[#9aa0a6]" : "text-[#4b5563]"}`}>
             {draft.preheader}
@@ -1389,7 +1390,7 @@ function EmailPreview({ draft, html }: { draft: EmailDraft; html: string }) {
           >
             <iframe
               ref={frameRef}
-              title="Предпросмотр письма"
+              title={t("email.preview.title")}
               sandbox="allow-same-origin"
               srcDoc={shown}
               onLoad={onLoad}
@@ -1409,19 +1410,14 @@ function EmailPreview({ draft, html }: { draft: EmailDraft; html: string }) {
       <p className="mt-2 ds-caption">
         {darkClient ? (
           <>
-            Так письмо покажет клиент, который перекрашивает его целиком, — Gmail на Android.
-            Apple Mail и Gmail в вебе оставят ваши цвета: об этом им говорят мета-теги
-            color-scheme в письме. Outlook.com перекрасит только фон и текст, бренд не тронет.
-            Картинки не перекрашиваются нигде — если в баннере впечатан текст, здесь видно, как
-            он останется от прошлой темы. Экспорт от переключателя не меняется.
+            {t("email.preview.darkNote")}
           </>
         ) : (
           <>
-            Это ровно тот HTML, который скачивается кнопкой «Скачать HTML»: таблицы, инлайн-стили,
-            фиксированные 600 пикселей — так письмо собирают по нашему своду правил вёрстки.
+            {t("email.preview.lightNote")}
           </>
         )}
-        {scale < 1 ? " Показан в уменьшенном масштабе, чтобы поместиться в колонку." : ""}
+        {scale < 1 ? t("email.preview.scaled") : ""}
       </p>
     </div>
   );

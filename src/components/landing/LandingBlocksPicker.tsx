@@ -6,6 +6,7 @@
 // тексты блока — в «Блоки под механикой» ниже.
 
 import type { LandingExtras, LandingKind } from "@/lib/landingKit";
+import { translate, useT } from "@/lib/i18n";
 
 export type BlockId =
   | "timer" | "bonuses" | "jackpot" | "express" | "promo" | "games" | "features" | "trust"
@@ -13,22 +14,22 @@ export type BlockId =
 
 /** Блоки в порядке на странице; only — только для казино или спорта. */
 export const LANDING_BLOCKS: { id: BlockId; label: (k: LandingKind) => string; only?: LandingKind }[] = [
-  { id: "timer", label: () => "Таймер бонуса" },
-  { id: "bonuses", label: () => "Бонусы" },
-  { id: "jackpot", label: (k) => (k === "sport" ? "Призовой фонд" : "Джекпот") },
-  { id: "express", label: () => "Экспресс дня", only: "sport" },
-  { id: "promo", label: () => "Промокод" },
-  { id: "games", label: (k) => (k === "sport" ? "Топ-матчи" : "Популярные игры") },
-  { id: "features", label: () => "Преимущества" },
-  { id: "trust", label: () => "Доверие и платежи" },
-  { id: "steps", label: () => "Как получить бонус" },
-  { id: "winners", label: () => "Лента выигрышей" },
-  { id: "tournament", label: () => "Турнир" },
-  { id: "vip", label: () => "VIP-уровни" },
-  { id: "reviews", label: () => "Отзывы" },
-  { id: "app", label: () => "Приложение" },
+  { id: "timer", label: () => translate("landing.blocks.timer") },
+  { id: "bonuses", label: () => translate("landing.blocks.bonuses") },
+  { id: "jackpot", label: (k) => translate(k === "sport" ? "landing.blocks.prizePool" : "landing.blocks.jackpot") },
+  { id: "express", label: () => translate("landing.blocks.express"), only: "sport" },
+  { id: "promo", label: () => translate("landing.blocks.promo") },
+  { id: "games", label: (k) => translate(k === "sport" ? "landing.blocks.topMatches" : "landing.blocks.games") },
+  { id: "features", label: () => translate("landing.blocks.features") },
+  { id: "trust", label: () => translate("landing.blocks.trust") },
+  { id: "steps", label: () => translate("landing.blocks.steps") },
+  { id: "winners", label: () => translate("landing.blocks.winners") },
+  { id: "tournament", label: () => translate("landing.blocks.tournament") },
+  { id: "vip", label: () => translate("landing.blocks.vip") },
+  { id: "reviews", label: () => translate("landing.blocks.reviews") },
+  { id: "app", label: () => translate("landing.blocks.app") },
   { id: "faq", label: () => "FAQ" },
-  { id: "final", label: () => "Финальный призыв" },
+  { id: "final", label: () => translate("landing.blocks.final") },
 ];
 
 export const blocksFor = (kind: LandingKind) => LANDING_BLOCKS.filter((b) => !b.only || b.only === kind);
@@ -36,6 +37,7 @@ export const blocksFor = (kind: LandingKind) => LANDING_BLOCKS.filter((b) => !b.
 export const enabledBlocks = (x: LandingExtras, kind: LandingKind): BlockId[] => blocksFor(kind).filter((b) => x[b.id].on).map((b) => b.id);
 
 export function LandingBlocksPicker({ value: x, onChange, kind }: { value: LandingExtras; onChange: (next: LandingExtras) => void; kind: LandingKind }) {
+  const t = useT();
   const list = blocksFor(kind);
   const on = list.filter((b) => x[b.id].on).length;
   const set = (id: BlockId, v: boolean) => onChange({ ...x, [id]: { ...x[id], on: v } } as LandingExtras);
@@ -44,11 +46,11 @@ export function LandingBlocksPicker({ value: x, onChange, kind }: { value: Landi
     <fieldset>
       <div className="mb-2 flex items-center justify-between gap-2">
         <legend className="ds-h4">
-          Блоки лендинга <span className="ds-caption">· {on} из {list.length}</span>
+          {t("landing.blocks.title")} <span className="ds-caption">{t("landing.blocks.count", { on, total: list.length })}</span>
         </legend>
         <div className="flex gap-3 text-xs text-muted-foreground">
-          <button type="button" onClick={() => all(true)} className="hover:text-foreground">Все</button>
-          <button type="button" onClick={() => all(false)} className="hover:text-foreground">Ни одного</button>
+          <button type="button" onClick={() => all(true)} className="hover:text-foreground">{t("landing.blocks.all")}</button>
+          <button type="button" onClick={() => all(false)} className="hover:text-foreground">{t("landing.blocks.none")}</button>
         </div>
       </div>
       <div className="grid grid-cols-2 gap-1.5">
@@ -62,7 +64,7 @@ export function LandingBlocksPicker({ value: x, onChange, kind }: { value: Landi
           </label>
         ))}
       </div>
-      <p className="mt-1.5 ds-caption">Под первым экраном — в этом порядке. «Применить тему» перепишет тексты отмеченных блоков под тематику.</p>
+      <p className="mt-1.5 ds-caption">{t("landing.blocks.hint")}</p>
     </fieldset>
   );
 }

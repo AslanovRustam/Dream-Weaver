@@ -3,6 +3,8 @@
 import { useState, type ReactNode } from "react";
 import { Check, ChevronDown } from "lucide-react";
 
+import { useT } from "@/lib/i18n";
+
 /**
  * Необязательный блок письма: выключатель в заголовке и сворачиваемое тело.
  *
@@ -28,6 +30,7 @@ export function OptionalBlock({
   onToggle: (next: boolean) => void;
   children: ReactNode;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(enabled);
 
   const toggleEnabled = (next: boolean) => {
@@ -46,7 +49,7 @@ export function OptionalBlock({
           type="button"
           role="checkbox"
           aria-checked={enabled}
-          aria-label={`${title} — включить блок в письмо`}
+          aria-label={t("email.optional.enableAria", { title })}
           onClick={() => toggleEnabled(!enabled)}
           className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-[6px] border transition ${
             enabled
@@ -79,7 +82,7 @@ export function OptionalBlock({
         >
           {children}
           {!enabled ? (
-            <p className="mt-2 ds-caption">Блок выключен — в письмо не попадёт, текст сохранится.</p>
+            <p className="mt-2 ds-caption">{t("email.optional.off")}</p>
           ) : null}
         </div>
       ) : null}

@@ -24,6 +24,7 @@ import { ModeSwitch } from "@/components/simple/ModeSwitch";
 import { useToolMode } from "@/components/simple/useToolMode";
 import { ApiError, apiFetch, apiJson } from "@/lib/api-client";
 import { toDataUrl } from "@/lib/gifRender";
+import { useT } from "@/lib/i18n";
 import { takeTzHandoff } from "@/lib/tz/handoff";
 import { composeVideoAd, loadImage } from "@/lib/videoAd/compose";
 import {
@@ -79,6 +80,7 @@ function download(url: string, name: string) {
 }
 
 export function VideoAdApp() {
+  const t = useT();
   const { requireAuth } = useAuthGate();
   const params = useSearchParams();
   const [toolMode, setToolMode, showToolMode] = useToolMode("videoAd");
@@ -147,7 +149,7 @@ export function VideoAdApp() {
       const j = h.understood.job;
       const b = [j.summary, j.offer ? `Оффер: ${j.offer}` : "", j.style?.direction ? `Стиль: ${j.style.direction}` : ""].filter(Boolean).join("\n");
       showToolMode("simple");
-      const src: Source = { kind: "upload", name: j.brand?.name || "Баннер из ТЗ", image: img };
+      const src: Source = { kind: "upload", name: j.brand?.name || t("video.ad.names.fromTz"), image: img };
       setSource(src);
       setBrief(b);
       void runSimple(src, b);
@@ -190,7 +192,7 @@ export function VideoAdApp() {
       }
       setPlan(null);
     } catch {
-      toast.error("Не удалось открыть картинку");
+      toast.error(t("video.ad.err.openImage"));
     } finally {
       setUploading(false);
     }
@@ -225,14 +227,15 @@ export function VideoAdApp() {
   async function waitClip(j: VideoAdJob, my: number): Promise<VideoAdJob> {
     let cur = j;
     while (!cur.ready) {
-      if (cur.status === "failed") throw new Error(`${cur.error || "Видео не получилось"}. Кредиты возвращены.`);
+      if (cur.status === "failed")
+        throw new Error(t("video.ad.err.failed", { error: cur.error || t("video.ad.err.failedDefault") }));
       await new Promise((r) => setTimeout(r, POLL_MS));
       if (runId.current !== my) throw new DOMException("Отменено", "AbortError");
       try {
         cur = (await apiJson<{ job: VideoAdJob }>(`/api/video-ad/${cur.id}`)).job;
         setJob(cur);
       } catch (e) {
-        if (e instanceof ApiError && e.status === 404) throw new Error("Задание не найдено");
+        if (e instanceof ApiError && e.status === 404) throw new Error(t("video.ad.err.notFound"));
         // сеть мигнула — спросим ещё раз
       }
     }
@@ -268,7 +271,7 @@ export function VideoAdApp() {
 
   async function fetchClip(id: string): Promise<Blob> {
     const res = await apiFetch(`/api/video-ad/${id}/clip`);
-    if (!res.ok) throw new Error("Не удалось забрать клип");
+    if (!res.ok) throw new Error(t("video.ad.err.clipFail"));
     return res.blob();
   }
 
@@ -328,7 +331,7 @@ export function VideoAdApp() {
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") return;
       if (runId.current !== my) return;
-      const msg = e instanceof ApiError && e.status === 402 ? "Не хватает кредитов — пополните баланс" : e instanceof Error ? e.message : String(e);
+      const msg = e instanceof ApiError && e.status === 402 ? t("video.ad.err.noCredits") : e instanceof Error ? e.message : String(e);
       setError(msg);
       setPhase("error");
       refreshMe();
@@ -380,11 +383,12 @@ export function VideoAdApp() {
     setError(null);
     setJob(j);
     setOuts(new Map());
-    setSource({ kind: j.card_id ? "card" : "upload", id: j.card_id ?? undefined, name: j.title || "Баннер", image: j.image_url });
+    setSource({ kind: j.card_id ? "card" : "upload", id: j.card_id ?? undefined, name: j.title || t("video.ad.names.banner"), image: j.image_url });
     try {
       let cur = j;
       if (!cur.ready) {
-        if (cur.status === "failed") throw new Error(`${cur.error || "Видео не получилось"}. Кредиты возвращены.`);
+        if (cur.status === "failed")
+          throw new Error(t("video.ad.err.failed", { error: cur.error || t("video.ad.err.failedDefault") }));
         setElapsed((Date.now() - Date.parse(cur.created_at)) / 1000);
         setPhase("generating");
         cur = await waitClip(cur, my);
@@ -435,14 +439,14 @@ export function VideoAdApp() {
   // ---- вёрстка ----
   const picker = (
     <section>
-      <div className="ds-caption mb-2 text-muted-foreground">1. Креатив</div>
+      <div className="ds-caption mb-2 text-muted-foreground">{t("video.ad.step1")}</div>
       {source ? (
         <div className="flex items-center gap-3 rounded-xl border border-border p-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src={source.image} alt="" className="h-16 w-16 rounded-lg object-cover" />
           <div className="min-w-0 flex-1">
             <div className="truncate text-sm font-medium">{source.name}</div>
-            <div className="ds-caption text-muted-foreground">{source.kind === "card" ? "Из Истории" : "Свой файл"}</div>
+            <div className="ds-caption text-muted-foreground">{source.kind === "card" ? t("video.ad.fromHistory") : t("video.ad.ownFile")}</div>
           </div>
           <button
             type="button"
@@ -454,7 +458,7 @@ export function VideoAdApp() {
             }}
             disabled={busy}
           >
-            Сменить
+            {t("video.ad.change")}
           </button>
         </div>
       ) : (
@@ -466,7 +470,7 @@ export function VideoAdApp() {
             className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-border px-3 py-3 text-sm text-muted-foreground hover:bg-white/5"
           >
             {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-            {uploading ? "Сохраняем в Историю…" : "Загрузить свой баннер"}
+            {uploading ? t("video.ad.saving") : t("video.ad.upload")}
           </button>
           <input
             ref={fileRef}
@@ -479,11 +483,11 @@ export function VideoAdApp() {
               if (f) void upload(f);
             }}
           />
-          <div className="ds-caption text-muted-foreground">или из Истории:</div>
+          <div className="ds-caption text-muted-foreground">{t("video.ad.orHistory")}</div>
           {cards === null ? (
             <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
           ) : cards.length === 0 ? (
-            <p className="ds-caption text-muted-foreground">В Истории пока нет баннеров — создайте его в разделе «Баннеры».</p>
+            <p className="ds-caption text-muted-foreground">{t("video.ad.emptyHistory")}</p>
           ) : (
             <div className="grid max-h-72 grid-cols-4 gap-2 overflow-y-auto pr-1">
               {cards.map((c) => (
@@ -511,24 +515,24 @@ export function VideoAdApp() {
 
   const formatPicker = (
     <section>
-      <div className="ds-caption mb-2 text-muted-foreground">2. Где будет крутиться</div>
+      <div className="ds-caption mb-2 text-muted-foreground">{t("video.ad.step2")}</div>
       <div className="flex flex-col gap-1.5">
         {VIDEO_AD_FORMATS.map((f) => (
           <label key={f.id} className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm hover:bg-white/5">
             <input type="checkbox" checked={formats.has(f.id)} onChange={() => toggleFormat(f.id)} disabled={busy} className="accent-[var(--accent-green)]" />
-            <span className="font-medium">{f.label}</span>
-            <span className="ds-caption ml-auto text-muted-foreground">{f.where}</span>
+            <span className="font-medium">{t(`video.lib.format.${f.id}.label`)}</span>
+            <span className="ds-caption ml-auto text-muted-foreground">{t(`video.lib.format.${f.id}.where`)}</span>
           </label>
         ))}
       </div>
-      <p className="ds-caption mt-1.5 text-muted-foreground">Форматы собираются из одного ролика — за каждый лишний платить не нужно.</p>
+      <p className="ds-caption mt-1.5 text-muted-foreground">{t("video.ad.formatsHint")}</p>
     </section>
   );
 
   const steps = [
-    { id: "planning", label: "Смотрю баннер и решаю, что оживить" },
-    { id: "generating", label: "ИИ оживляет баннер (обычно 1–3 минуты)" },
-    { id: "composing", label: "Собираю форматы и концовку с баннером" },
+    { id: "planning", label: t("video.ad.steps.planning") },
+    { id: "generating", label: t("video.ad.steps.generating") },
+    { id: "composing", label: t("video.ad.steps.composing") },
   ];
   const stepNow = phase === "starting" ? "generating" : phase === "planning" || phase === "generating" || phase === "composing" ? phase : null;
 
@@ -537,12 +541,9 @@ export function VideoAdApp() {
       <div className="flex flex-col gap-5">
         <div>
           <h1 className="ds-h3 flex items-center gap-2">
-            <Clapperboard className="h-6 w-6 text-accent-green" /> Видеореклама
+            <Clapperboard className="h-6 w-6 text-accent-green" /> {t("video.ad.title")}
           </h1>
-          <p className="ds-caption mt-1 text-muted-foreground">
-            Короткие ролики для Reels, TikTok и Shorts из ваших баннеров: ИИ оживляет креатив, а в конце — сам баннер, чтобы
-            оффер и кнопка читались точно.
-          </p>
+          <p className="ds-caption mt-1 text-muted-foreground">{t("video.ad.intro")}</p>
         </div>
 
         <ModeSwitch mode={toolMode} onChange={setToolMode} />
@@ -553,16 +554,16 @@ export function VideoAdApp() {
         {simple ? (
           <>
             <section>
-              <div className="ds-caption mb-2 text-muted-foreground">3. Что должно происходить — необязательно</div>
+              <div className="ds-caption mb-2 text-muted-foreground">{t("video.ad.wishTitle")}</div>
               <textarea
                 value={wish}
                 onChange={(e) => setWish(e.target.value)}
                 disabled={busy}
                 rows={3}
-                placeholder="Например: монеты сыплются, персонаж подмигивает, камера медленно наезжает"
+                placeholder={t("video.ad.wishPh")}
                 className="w-full rounded-xl border border-border bg-background/40 p-3 text-sm outline-none focus:border-accent-green/60"
               />
-              {brief ? <p className="ds-caption mt-1 text-muted-foreground">Учту ТЗ из прошлого инструмента.</p> : null}
+              {brief ? <p className="ds-caption mt-1 text-muted-foreground">{t("video.ad.briefNote")}</p> : null}
             </section>
             <button
               type="button"
@@ -571,55 +572,57 @@ export function VideoAdApp() {
               className="ds-btn ds-btn-primary flex items-center justify-center gap-2 px-5 py-3"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-              {busy ? "Делаю видео…" : "Создать видео"}
-              {!busy && source ? <span className="rounded-full bg-black/10 px-2 py-0.5 text-xs font-semibold">≈ {simpleCredits} кр.</span> : null}
+              {busy ? t("video.ad.making") : t("video.ad.create")}
+              {!busy && source ? (
+                <span className="rounded-full bg-black/10 px-2 py-0.5 text-xs font-semibold">{t("video.ad.credits", { n: simpleCredits })}</span>
+              ) : null}
             </button>
             <p className="ds-caption -mt-3 text-muted-foreground">
-              10 секунд со звуком, концовка — ваш баннер. Если видео не получится, кредиты вернутся.
+              {t("video.ad.simpleNote")}
             </p>
           </>
         ) : (
           <>
             <section>
-              <div className="ds-caption mb-2 text-muted-foreground">3. Как оживить</div>
+              <div className="ds-caption mb-2 text-muted-foreground">{t("video.ad.howTitle")}</div>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={chip(engine === "ai")} onClick={() => setEngine("ai")} disabled={busy}>
-                  ИИ-оживление
+                  {t("video.ad.engineAi")}
                 </button>
                 <button type="button" className={chip(engine === "motion")} onClick={() => setEngine("motion")} disabled={busy}>
-                  Моушн без ИИ · бесплатно
+                  {t("video.ad.engineMotion")}
                 </button>
               </div>
               {engine === "ai" ? (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {(Object.keys(VIDEO_AD_MODELS) as VideoAdQuality[]).map((q) => (
-                    <button key={q} type="button" title={VIDEO_AD_MODELS[q].hint} className={chip(quality === q)} onClick={() => setQuality(q)} disabled={busy}>
-                      {VIDEO_AD_MODELS[q].label} <span className="text-xs opacity-70">· {VIDEO_AD_MODELS[q].hint}</span>
+                    <button key={q} type="button" title={t(`video.lib.model.${q}.hint`)} className={chip(quality === q)} onClick={() => setQuality(q)} disabled={busy}>
+                      {t(`video.lib.model.${q}.label`)} <span className="text-xs opacity-70">· {t(`video.lib.model.${q}.hint`)}</span>
                     </button>
                   ))}
                 </div>
               ) : (
-                <p className="ds-caption mt-2 text-muted-foreground">Наезд камеры, вспышка на старте, блик и искры по баннеру — собирается прямо в браузере.</p>
+                <p className="ds-caption mt-2 text-muted-foreground">{t("video.ad.motionHint")}</p>
               )}
             </section>
 
             <section>
-              <div className="ds-caption mb-2 text-muted-foreground">4. Длина и концовка</div>
+              <div className="ds-caption mb-2 text-muted-foreground">{t("video.ad.lengthTitle")}</div>
               <div className="flex flex-wrap gap-2">
                 {VIDEO_AD_DURATIONS.map((d) => (
                   <button key={d} type="button" className={chip(total === d)} onClick={() => setTotal(d)} disabled={busy}>
-                    {d} с
+                    {t("video.ad.seconds", { n: d })}
                   </button>
                 ))}
               </div>
               <label className="mt-2 flex items-center gap-2 text-sm">
                 <input type="checkbox" checked={endCard} onChange={(e) => setEndCard(e.target.checked)} disabled={busy} />
-                Концовка 2 с — исходный баннер (оффер и кнопка без искажений)
+                {t("video.ad.endCard")}
               </label>
               {engine === "ai" ? (
                 <label className="mt-1 flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={audio} onChange={(e) => setAudio(e.target.checked)} disabled={busy} />
-                  Звук: музыка и эффекты от ИИ
+                  {t("video.ad.audio")}
                 </label>
               ) : null}
             </section>
@@ -627,14 +630,14 @@ export function VideoAdApp() {
             {engine === "ai" ? (
               <section>
                 <div className="ds-caption mb-2 flex items-center justify-between text-muted-foreground">
-                  <span>5. Движение</span>
+                  <span>{t("video.ad.motionTitle")}</span>
                   <button
                     type="button"
                     onClick={() => requireAuth(() => void suggest())}
                     disabled={!source || planning || busy}
                     className="flex items-center gap-1 text-xs text-accent-green hover:underline disabled:opacity-50"
                   >
-                    {planning ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />} Придумать по баннеру
+                    {planning ? <Loader2 className="h-3 w-3 animate-spin" /> : <Wand2 className="h-3 w-3" />} {t("video.ad.suggest")}
                   </button>
                 </div>
                 {plan ? (
@@ -647,7 +650,7 @@ export function VideoAdApp() {
                   onChange={(e) => setPrompt(e.target.value)}
                   disabled={busy}
                   rows={5}
-                  placeholder="Пусто — придумаю сам по баннеру. Можно по-русски: что движется, как едет камера."
+                  placeholder={t("video.ad.promptPh")}
                   className="w-full rounded-xl border border-border bg-background/40 p-3 text-sm outline-none focus:border-accent-green/60"
                 />
               </section>
@@ -660,9 +663,13 @@ export function VideoAdApp() {
               className="ds-btn ds-btn-primary flex items-center justify-center gap-2 px-5 py-3"
             >
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Clapperboard className="h-4 w-4" />}
-              {busy ? "Делаю видео…" : `Создать ${orderedFormats.length > 1 ? `${orderedFormats.length} формата` : "видео"}`}
+              {busy
+                ? t("video.ad.making")
+                : orderedFormats.length > 1
+                  ? t("video.ad.createN", { n: orderedFormats.length })
+                  : t("video.ad.create")}
               {!busy && source ? (
-                <span className="rounded-full bg-black/10 px-2 py-0.5 text-xs font-semibold">{advCredits ? `≈ ${advCredits} кр.` : "бесплатно"}</span>
+                <span className="rounded-full bg-black/10 px-2 py-0.5 text-xs font-semibold">{advCredits ? t("video.ad.credits", { n: advCredits }) : t("video.ad.free")}</span>
               ) : null}
             </button>
           </>
@@ -677,11 +684,14 @@ export function VideoAdApp() {
             error={error ?? undefined}
             log={
               phase === "generating"
-                ? [`Прошло ${fmtTime(elapsed)}${job ? ` · ${job.seconds} с видео, ${job.credits} кр.` : ""}`]
+                ? [
+                    t("video.ad.log.elapsed", { time: fmtTime(elapsed) }) +
+                      (job ? t("video.ad.log.job", { sec: job.seconds, credits: job.credits }) : ""),
+                  ]
                 : phase === "composing"
                   ? orderedFormats.map((f) => {
                       const o = outs.get(f.id);
-                      return `${f.label}: ${o?.status === "done" ? "готово" : o?.status === "running" ? `${Math.round((o.p ?? 0) * 100)}%` : o?.status === "error" ? "ошибка" : "в очереди"}`;
+                      return `${t(`video.lib.format.${f.id}.label`)}: ${o?.status === "done" ? t("video.ad.log.done") : o?.status === "running" ? `${Math.round((o.p ?? 0) * 100)}%` : o?.status === "error" ? t("video.ad.log.error") : t("video.ad.log.queued")}`;
                     })
                   : []
             }
@@ -697,7 +707,7 @@ export function VideoAdApp() {
             ) : (
               <Clapperboard className="h-10 w-10" />
             )}
-            <p className="text-sm">{source ? (busy ? "Скоро здесь будет видео" : "Нажмите «Создать видео»") : "Выберите баннер — сделаем из него ролик"}</p>
+            <p className="text-sm">{source ? (busy ? t("video.ad.soon") : t("video.ad.pressCreate")) : t("video.ad.pickBanner")}</p>
           </div>
         ) : null}
 
@@ -714,7 +724,7 @@ export function VideoAdApp() {
                 return (
                   <div key={f} className="flex flex-col gap-2 rounded-2xl border border-border p-2">
                     <div className="flex items-center justify-between text-sm">
-                      <span className="font-medium">{spec.label}</span>
+                      <span className="font-medium">{t(`video.lib.format.${f}.label`)}</span>
                       <span className="ds-caption text-muted-foreground">{spec.w}×{spec.h}</span>
                     </div>
                     <div className="flex items-center justify-center overflow-hidden rounded-lg bg-black/40" style={{ aspectRatio: `${spec.w} / ${spec.h}`, maxHeight: 520 }}>
@@ -725,7 +735,7 @@ export function VideoAdApp() {
                       ) : (
                         <div className="flex flex-col items-center gap-1 text-xs text-muted-foreground">
                           <Loader2 className="h-6 w-6 animate-spin" />
-                          {o.status === "running" ? `${Math.round((o.p ?? 0) * 100)}%` : "в очереди"}
+                          {o.status === "running" ? `${Math.round((o.p ?? 0) * 100)}%` : t("video.ad.log.queued")}
                         </div>
                       )}
                     </div>
@@ -735,7 +745,7 @@ export function VideoAdApp() {
                         onClick={() => download(o.url!, `video-${f.replace(":", "x")}.mp4`)}
                         className="ds-btn ds-btn-secondary flex items-center justify-center gap-1.5 px-3 py-1.5 text-sm"
                       >
-                        <Download className="h-4 w-4" /> MP4 · {((o.blob?.size ?? 0) / 1024 / 1024).toFixed(1)} МБ
+                        <Download className="h-4 w-4" /> MP4 · {t("video.ad.mb", { n: ((o.blob?.size ?? 0) / 1024 / 1024).toFixed(1) })}
                       </button>
                     ) : null}
                   </div>
@@ -744,7 +754,7 @@ export function VideoAdApp() {
             </div>
             {[...outs.values()].filter((o) => o.blob).length > 1 ? (
               <button type="button" onClick={() => void zipAll()} className="ds-btn ds-btn-secondary mt-3 flex items-center gap-1.5 px-4 py-2 text-sm">
-                <Download className="h-4 w-4" /> Скачать все ZIP
+                <Download className="h-4 w-4" /> {t("video.ad.zip")}
               </button>
             ) : null}
           </div>
@@ -753,9 +763,9 @@ export function VideoAdApp() {
         {jobs.length ? (
           <section className="mt-2">
             <div className="ds-caption mb-2 flex items-center justify-between text-muted-foreground">
-              <span>Мои видео — пересборка форматов бесплатна</span>
+              <span>{t("video.ad.myVideos")}</span>
               <button type="button" onClick={loadJobs} className="flex items-center gap-1 hover:text-foreground">
-                <RefreshCw className="h-3 w-3" /> Обновить
+                <RefreshCw className="h-3 w-3" /> {t("video.ad.refresh")}
               </button>
             </div>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-6">
@@ -771,9 +781,13 @@ export function VideoAdApp() {
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={j.image_url} alt="" className="aspect-square w-full object-cover" loading="lazy" />
                   <div className="p-1.5">
-                    <div className="truncate font-medium">{j.title || "Видео"}</div>
+                    <div className="truncate font-medium">{j.title || t("video.ad.names.video")}</div>
                     <div className="text-muted-foreground">
-                      {j.status === "done" ? `${j.recipe.total} с · ${j.recipe.formats.join(", ")}` : j.status === "failed" ? "не вышло · кредиты вернули" : "делается…"}
+                      {j.status === "done"
+                        ? `${t("video.ad.seconds", { n: j.recipe.total })} · ${j.recipe.formats.join(", ")}`
+                        : j.status === "failed"
+                          ? t("video.ad.jobFailed")
+                          : t("video.ad.jobRunning")}
                     </div>
                   </div>
                 </button>

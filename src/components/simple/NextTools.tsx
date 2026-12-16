@@ -10,19 +10,20 @@ import { ArrowRight } from "lucide-react";
 import type { TzRunInput, TzUnderstood } from "@/lib/tz/client";
 import { isSectionHidden } from "@/lib/mvp";
 import { putTzHandoff, type TzHandoffTarget } from "@/lib/tz/handoff";
+import { useT } from "@/lib/i18n";
 
-type Next = { target: TzHandoffTarget; route: string; label: string };
+type Next = { target: TzHandoffTarget; route: string };
 
 const ALL: Next[] = [
   isSectionHidden("banner")
-    ? { target: "bannerLayers", route: "/banner-layers", label: "Баннер" }
-    : { target: "banner", route: "/banner", label: "Баннер" },
-  { target: "gif", route: "/gif", label: "GIF из этого баннера" },
-  { target: "videoAd", route: "/video-ads", label: "Видео из этого баннера" },
-  { target: "landing", route: "/landing", label: "Лендинг в этом стиле" },
-  { target: "playable", route: "/playable", label: "Плейбл" },
-  { target: "email", route: "/email", label: "Письмо под эту акцию" },
-  { target: "campaign", route: "/campaign", label: "Вся кампания" },
+    ? { target: "bannerLayers", route: "/banner-layers" }
+    : { target: "banner", route: "/banner" },
+  { target: "gif", route: "/gif" },
+  { target: "videoAd", route: "/video-ads" },
+  { target: "landing", route: "/landing" },
+  { target: "playable", route: "/playable" },
+  { target: "email", route: "/email" },
+  { target: "campaign", route: "/campaign" },
 ];
 
 export function NextTools({
@@ -42,11 +43,12 @@ export function NextTools({
   only?: TzHandoffTarget[];
 }) {
   const router = useRouter();
+  const t = useT();
   const list = ALL.filter((n) => n.target !== from && (!only || only.includes(n.target)) && ((n.target !== "gif" && n.target !== "videoAd") || !!image));
   if (!list.length) return null;
   return (
     <div>
-      <div className="mb-1.5 text-xs text-muted-foreground">Дальше по этому ТЗ</div>
+      <div className="mb-1.5 text-xs text-muted-foreground">{t("simple.next.title")}</div>
       <div className="flex flex-wrap gap-1.5">
         {list.map((n) => (
           <button
@@ -58,7 +60,7 @@ export function NextTools({
             }}
             className="flex items-center gap-1 rounded-lg border border-border px-2.5 py-1.5 text-xs transition hover:border-accent-green/60 hover:bg-accent-green/5"
           >
-            {n.label} <ArrowRight className="h-3 w-3" />
+            {t(`simple.next.${n.target}`)} <ArrowRight className="h-3 w-3" />
           </button>
         ))}
       </div>

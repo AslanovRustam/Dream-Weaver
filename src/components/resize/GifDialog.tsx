@@ -12,8 +12,9 @@ import { toast } from "sonner";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { type GifEffects } from "@/lib/bannerGif";
-import { type LayerSource, type SlideName } from "@/lib/bannerLayers";
-import { WeightField } from "@/components/gif/WeightField";
+import { type LayerSource } from "@/lib/bannerLayers";
+import { checkText, kbText, netText, WeightField } from "@/components/gif/WeightField";
+import { useLocale, useT } from "@/lib/i18n";
 import { parseKb } from "@/lib/gifWeight";
 import { buildGif, slidesOf } from "@/lib/gifRender";
 import {
@@ -23,7 +24,9 @@ import {
   planGif,
   type GifCheck,
   type GifMode,
+  type GifNetwork,
   type GifNetworkId,
+  type GifPlan,
 } from "@/lib/gifNetworks";
 
 type Props = {
@@ -55,21 +58,21 @@ const GIF_SIZES = [
   "320x100",
   "1200x628",
 ];
-const SLIDE_LABEL: Record<SlideName, string> = {
-  headline: "заголовок",
-  offer: "оффер",
-  note: "условия",
-  sub: "доп-текст",
-  brand: "лого",
-};
+// Подписи кадров (SlideName) — banner.gif.slide.<name>.
 const NET_KEY = "gengo.gif.network";
-/** 1 показ, 3 показа, 7 показов. */
-const showsWord = (n: number) =>
-  n % 10 === 1 && n % 100 !== 11
-    ? "показ"
-    : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)
-      ? "показа"
-      : "показов";
+type Tr = (path: string, vars?: Record<string, string | number>) => string;
+
+/** plan.why из lib/gifNetworks на языке интерфейса — по сценарию и сети. */
+function whyText(tr: Tr, plan: GifPlan, net: GifNetwork, locale: string): string {
+  const kb = kbText(tr, Math.round(net.maxBytes / 1024), locale);
+  if (net.id === "google") return tr(`banner.gif.why.google_${plan.mode === "slides" || plan.mode === "build" ? plan.mode : "flat"}`);
+  if (plan.mode === "flat") return tr("banner.gif.why.flat");
+  if (plan.mode === "slides") return tr("banner.gif.why.small");
+  if (plan.mode === "light") return tr("banner.gif.why.light", { kb });
+  return tr("banner.gif.why.scene", {
+    limit: net.maxBytes !== Infinity ? tr("banner.gif.why.upTo", { kb }) : tr("banner.gif.why.free"),
+  });
+}
 
 /** Последняя выбранная сеть — удобство на этом устройстве; без хранилища — Google. */
 function savedNetwork(): GifNetworkId {
@@ -86,6 +89,8 @@ const chip = (on: boolean) =>
   `rounded-full border px-3 py-1.5 text-sm transition ${on ? "border-accent-green bg-accent-green/15 text-foreground" : "border-border text-muted-foreground hover:bg-white/5"}`;
 
 export function GifDialog({ open, onOpenChange, src, size, layers: given, buildLayers, maxKb, startNet }: Props) {
+  const tr = useT();
+  const { locale } = useLocale();
   // Размер: у ресайза — его; у мастера — из ходовых дисплейных.
   const [pick, setPick] = useState("300x250");
   const dims = useMemo(() => {
@@ -109,7 +114,7 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
     try {
       setBuilt({ key: dimsKey, layers: await buildLayers(dims) });
     } catch (e) {
-      toast.error("Не удалось собрать слои", {
+      toast.error(tr("banner.gif.layersFail"), {
         description: e instanceof Error ? e.message : String(e),
       });
     } finally {
@@ -185,7 +190,7 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
         });
       } catch (e) {
         if (!off)
-          toast.error("Не удалось собрать GIF", {
+          toast.error(tr("banner.resize.gifFail"), {
             description: e instanceof Error ? e.message : String(e),
           });
       } finally {
@@ -201,18 +206,18 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
   const none = mode === "flat" && !fx.shine && !fx.sparkles && !fx.zoom;
   const allOk = !!gif && gif.checks.every((c) => c.ok);
   const MODES: { id: GifMode; label: string; show: boolean }[] = [
-    { id: "scene", label: "Элементы", show: !!layers },
-    { id: "build", label: "Сборка", show: !!layers },
-    { id: "slides", label: "Кадры", show: canSlides },
-    { id: "light", label: "Лёгкая", show: !!layers },
-    { id: "flat", label: "Блик поверх", show: true },
+    { id: "scene", label: tr("banner.gif.mode.scene"), show: !!layers },
+    { id: "build", label: tr("banner.gif.mode.build"), show: !!layers },
+    { id: "slides", label: tr("banner.gif.mode.slides"), show: canSlides },
+    { id: "light", label: tr("banner.gif.mode.light"), show: !!layers },
+    { id: "flat", label: tr("banner.gif.mode.flat"), show: true },
   ];
   const modeNote: Record<GifMode, string> = {
-    scene: "Надписи влетают по словам, оффер «бьётся», кнопка выскакивает, по ней бежит блик.",
-    build: "Заголовок и кнопка стоят, остальные надписи добавляются по одной, в конце — весь баннер.",
-    slides: `По очереди: ${slideNames.map((n) => SLIDE_LABEL[n]).join(" → ")}. Фон и кнопка стоят, меняется текст.`,
-    light: "Надписи стоят; кнопка выскакивает и толкается, по ней бежит блик, мерцают искры.",
-    flat: "Блик и искры поверх готовой картинки.",
+    scene: tr("banner.gif.note.scene"),
+    build: tr("banner.gif.note.build"),
+    slides: tr("banner.gif.note.slides", { list: slideNames.map((n) => tr(`banner.gif.slide.${n}`)).join(" → ") }),
+    light: tr("banner.gif.note.light"),
+    flat: tr("banner.gif.note.flat"),
   };
 
   return (
@@ -220,7 +225,7 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
       <DialogContent className="max-h-[92svh] max-w-3xl overflow-y-auto border-border bg-popover p-0 text-foreground">
         <DialogHeader className="border-b border-border px-5 py-4">
           <DialogTitle className="ds-h4 text-left">
-            GIF-баннер · {dims.w}×{dims.h}
+            {tr("banner.gif.title")} · {dims.w}×{dims.h}
           </DialogTitle>
         </DialogHeader>
         <div className="grid gap-5 p-5 md:grid-cols-[1fr_260px]">
@@ -243,16 +248,11 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
             {!fresh && buildLayers ? (
               <div className="rounded-lg border border-accent-green/40 bg-accent-green/5 px-3 py-2.5 text-sm">
                 <div className="mb-1 font-semibold">
-                  {given ? "Персонаж отдельно от фона" : "GIF лучше собрать из слоёв"}
+                  {given ? tr("banner.gif.charApart") : tr("banner.gif.betterLayers")}
                 </div>
                 <p className="ds-caption mb-2 text-muted-foreground">
-                  Фон без текста и без персонажа, персонаж отдельным слоем — код ставит его с учётом
-                  надписей, — надписи и кнопка в стиле баннера. Персонаж и надписи — по генерации
-                  один раз на баннер, фон — один на ориентацию; всё сохраняется в карточку Истории и
-                  потом берётся оттуда без генераций.{" "}
-                  {given
-                    ? "Сейчас персонаж нарисован в подложке."
-                    : "Сейчас в превью — блик поверх картинки."}
+                  {tr("banner.gif.layersExplain")}{" "}
+                  {given ? tr("banner.gif.nowInPlate") : tr("banner.gif.nowFlat")}
                 </p>
                 <button
                   type="button"
@@ -265,7 +265,7 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
                   ) : (
                     <Layers className="h-4 w-4" />
                   )}
-                  {building ? "Собираем слои…" : "Собрать из слоёв"}
+                  {building ? tr("banner.gif.building") : tr("banner.gif.build")}
                 </button>
               </div>
             ) : null}
@@ -274,7 +274,7 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
                 className={`rounded-lg px-3 py-2 text-sm ${allOk ? "bg-accent-green/10" : "bg-[color:var(--status-warning,#f59e0b)]/15"}`}
               >
                 <div className="mb-1 font-semibold">
-                  {allOk ? `Подходит для «${net.label}»` : `Не проходит требования «${net.label}»`}
+                  {allOk ? tr("banner.gif.fits", { net: netText(tr, net, locale).label }) : tr("banner.gif.notFits", { net: netText(tr, net, locale).label })}
                 </div>
                 <ul className="space-y-0.5">
                   {gif.checks.map((c) => (
@@ -284,54 +284,54 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
                       ) : (
                         <X className="h-3.5 w-3.5 text-[color:var(--status-error)]" />
                       )}
-                      {c.label}
+                      {checkText(tr, c)}
                     </li>
                   ))}
                 </ul>
                 <div className="ds-caption mt-1 text-muted-foreground">
-                  {gif.fps} кадр/с · {gif.colors} цветов ·{" "}
+                  {tr("banner.gif.stats", { fps: gif.fps, colors: gif.colors })} ·{" "}
                   {gif.mode === "light" && mode === "scene"
-                    ? "влёт надписей не влез в вес — двигаются кнопка и блик · "
+                    ? `${tr("banner.gif.fallbackLight")} · `
                     : ""}
                   {gif.mode === "slides" && mode !== "slides"
-                    ? "весь текст сразу не поместился — показан по кадрам · "
+                    ? `${tr("banner.gif.fallbackSlides")} · `
                     : ""}
-                  {gif.stepped ? "плавное движение не влезло в вес — собран шагами · " : ""}
-                  {gif.plays > 0 ? `${gif.plays} ${showsWord(gif.plays)}` : "бесконечно"}
+                  {gif.stepped ? `${tr("banner.gif.fallbackStepped")} · ` : ""}
+                  {gif.plays > 0 ? tr("banner.gif.plays", { n: gif.plays }) : tr("banner.gif.infiniteLower")}
                 </div>
               </div>
             ) : null}
           </div>
           <div className="flex flex-col gap-4">
             <div>
-              <div className="ds-caption mb-2 text-muted-foreground">Куда пойдёт</div>
+              <div className="ds-caption mb-2 text-muted-foreground">{tr("banner.gif.whereTo")}</div>
               <div className="flex flex-wrap gap-2">
                 {GIF_NETWORKS.map((n) => (
                   <button
                     key={n.id}
                     type="button"
-                    title={n.hint}
+                    title={netText(tr, n, locale).hint}
                     className={chip(netId === n.id)}
                     onClick={() => pickNet(n.id)}
                   >
-                    {n.label}
+                    {netText(tr, n, locale).label}
                   </button>
                 ))}
               </div>
               <p className="ds-caption mt-2 text-muted-foreground">
-                {net.hint}. {net.rules}
+                {netText(tr, net, locale).hint}. {netText(tr, net, locale).rules}
               </p>
               <div className="mt-3">
                 <WeightField
                   value={weight}
                   onChange={setWeight}
                   net={baseNet}
-                  placeholder={baseNet.maxBytes === Infinity ? "без лимита" : String(baseNet.maxBytes / 1024)}
+                  placeholder={baseNet.maxBytes === Infinity ? tr("banner.gif.noLimit") : String(baseNet.maxBytes / 1024)}
                 />
               </div>
             </div>
             <div>
-              <div className="ds-caption mb-2 text-muted-foreground">Анимация</div>
+              <div className="ds-caption mb-2 text-muted-foreground">{tr("banner.gif.animation")}</div>
               <div className="flex flex-wrap gap-2">
                 {MODES.filter((m) => m.show).map((m) => (
                   <button
@@ -346,66 +346,66 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
                 ))}
               </div>
               <p className="ds-caption mt-2 text-muted-foreground">
-                {modeNote[mode]} {mode === plan.mode ? `★ ${plan.why}` : ""}
+                {modeNote[mode]} {mode === plan.mode ? `★ ${whyText(tr, plan, net, locale)}` : ""}
               </p>
             </div>
             {mode === "flat" ? (
               <div>
-                <div className="ds-caption mb-2 text-muted-foreground">Эффекты</div>
+                <div className="ds-caption mb-2 text-muted-foreground">{tr("banner.gif.effects")}</div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     className={chip(fx.shine)}
                     onClick={() => setFx({ ...fx, shine: !fx.shine })}
                   >
-                    Блик
+                    {tr("banner.gif.shine")}
                   </button>
                   <button
                     type="button"
                     className={chip(fx.sparkles)}
                     onClick={() => setFx({ ...fx, sparkles: !fx.sparkles })}
                   >
-                    Искры
+                    {tr("banner.gif.sparkles")}
                   </button>
                   <button
                     type="button"
                     className={chip(fx.zoom)}
                     onClick={() => setFx({ ...fx, zoom: !fx.zoom })}
                   >
-                    Наезд
+                    {tr("banner.gif.zoom")}
                   </button>
                 </div>
                 {fx.zoom ? (
                   <p className="ds-caption mt-2 text-muted-foreground">
-                    Наезд меняет каждый пиксель — GIF станет в разы тяжелее.
+                    {tr("banner.gif.zoomHint")}
                   </p>
                 ) : null}
               </div>
             ) : null}
             {net.maxSeconds === null ? (
               <div>
-                <div className="ds-caption mb-2 text-muted-foreground">Повторы</div>
+                <div className="ds-caption mb-2 text-muted-foreground">{tr("banner.gif.repeats")}</div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     className={chip(wantPlays === 0)}
                     onClick={() => setWantPlays(0)}
                   >
-                    Бесконечно
+                    {tr("banner.gif.infinite")}
                   </button>
                   <button
                     type="button"
                     className={chip(wantPlays === 3)}
                     onClick={() => setWantPlays(3)}
                   >
-                    3 раза
+                    {tr("banner.gif.times3")}
                   </button>
                 </div>
               </div>
             ) : null}
             {!size ? (
               <div>
-                <div className="ds-caption mb-2 text-muted-foreground">Размер GIF</div>
+                <div className="ds-caption mb-2 text-muted-foreground">{tr("banner.gif.size")}</div>
                 <div className="flex flex-wrap gap-2">
                   {GIF_SIZES.map((k) => (
                     <button
@@ -423,15 +423,15 @@ export function GifDialog({ open, onOpenChange, src, size, layers: given, buildL
             <a
               href={gif && !none ? gif.url : undefined}
               download={`banner-${dims.w}x${dims.h}-${netId}.gif`}
-              onClick={() => gif && toast.success("GIF скачан")}
+              onClick={() => gif && toast.success(tr("banner.gif.downloaded"))}
               aria-disabled={!gif || busy || none}
               className={`ds-btn ds-btn-primary flex items-center justify-center gap-2 px-5 py-2.5 ${!gif || busy || none ? "pointer-events-none opacity-50" : ""}`}
             >
               <Download className="h-4 w-4" />
-              Скачать GIF
+              {tr("banner.gif.download")}
             </a>
             {none ? (
-              <p className="ds-caption text-muted-foreground">Включите хотя бы один эффект.</p>
+              <p className="ds-caption text-muted-foreground">{tr("banner.gif.needEffect")}</p>
             ) : null}
           </div>
         </div>

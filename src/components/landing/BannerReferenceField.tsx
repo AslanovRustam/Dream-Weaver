@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Loader2, Upload } from "lucide-react";
 
 import { compressImage } from "@/lib/imageCompress";
+import { useT } from "@/lib/i18n";
 
 /**
  * Свой баннер как основа лендинга.
@@ -35,6 +36,7 @@ export function BannerReferenceField({
   onPick: (dataUrl: string) => void;
   onClear: () => void;
 }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
 
   const onFile = (file: File | null) => {
@@ -57,9 +59,9 @@ export function BannerReferenceField({
 
   return (
     <div className="rounded-xl border border-border bg-background/40 p-3">
-      <label className="mb-1 block ds-h4">Или загрузите свой баннер</label>
+      <label className="mb-1 block ds-h4">{t("landing.ref.title")}</label>
       <p className="mb-2 ds-caption">
-        Не хотите описывать тематику — дайте готовый креатив, остальное ИИ подберёт по нему.
+        {t("landing.ref.lead")}
       </p>
 
       {value ? (
@@ -74,18 +76,18 @@ export function BannerReferenceField({
             onClick={onClear}
             className="text-xs text-muted-foreground transition hover:text-foreground"
           >
-            Убрать
+            {t("landing.ref.remove")}
           </button>
           {analyzing ? (
             <span className="flex items-center gap-1.5 ds-caption">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" /> Разбираем…
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> {t("landing.ref.analyzing")}
             </span>
           ) : null}
         </div>
       ) : (
         <label className="flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-border bg-elevated px-3 text-sm text-muted-foreground transition hover:border-accent-green/50 hover:text-foreground">
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
-          {busy ? "Готовим картинку…" : "Загрузить баннер"}
+          {busy ? t("landing.ref.preparing") : t("landing.ref.upload")}
           <input
             type="file"
             accept="image/*"
@@ -96,8 +98,7 @@ export function BannerReferenceField({
       )}
 
       <p className="mt-1.5 ds-caption">
-        Разберём тексты, цвет и сюжет, заполним поля и будем рисовать фон с персонажем от этого
-        баннера. Разбор бесплатный; генерацию ассетов запустите кнопкой ниже.
+        {t("landing.ref.hint")}
       </p>
     </div>
   );

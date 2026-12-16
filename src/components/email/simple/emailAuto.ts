@@ -9,6 +9,7 @@ import { emailNameFromSubject, newDraft, type EmailDraft } from "@/lib/mailing";
 import { tzImage, type TzCheck, type TzUnderstood } from "@/lib/tz/client";
 import type { TzRequirement } from "@/lib/tz/understand";
 import { normalizeEmailPlan, type EmailPlan } from "@/lib/tz/plans/email";
+import { translate } from "@/lib/i18n";
 
 export type { EmailPlan };
 
@@ -121,6 +122,6 @@ export function checkCopy(d: EmailDraft, reqs: TzRequirement[], skipIds: string[
     .filter((r) => r.exact && r.kind !== "format" && !skipIds.includes(r.id))
     .map((r) => {
       const ok = text.includes(plain(r.exact!));
-      return { id: r.id, ok, note: ok ? "есть в тексте письма" : "нет в тексте письма" };
+      return { id: r.id, ok, note: ok ? translate("simple.email.inCopy") : translate("simple.email.notInCopy") };
     });
 }

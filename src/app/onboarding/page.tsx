@@ -21,6 +21,7 @@ import { AppShell } from "@/components/AppShell";
 import { BackButton } from "@/components/BackButton";
 import { BANNER_TEMPLATES_ROUTE } from "@/components/PresetSidebar";
 import { useTour } from "@/components/tour/TourProvider";
+import { useT } from "@/lib/i18n";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Быстрый старт — a walk-through of the three things a new account does in
@@ -35,197 +36,86 @@ import { useTour } from "@/components/tour/TourProvider";
 
 const STORAGE_KEY = "dw_onboarding_v1";
 
+type T = (path: string, vars?: Record<string, string | number>) => string;
+
 type Step = {
   id: string;
-  title: string;
-  body: string;
   /** Short aside: a concrete example, or the thing people get wrong. */
-  hint?: string;
+  hasHint?: boolean;
 };
 
 type Chapter = {
   id: string;
   n: number;
   icon: LucideIcon;
-  overline: string;
-  title: string;
-  lead: string;
   preview: string;
   href: string;
-  cta: string;
   steps: Step[];
 };
 
+// Copy lives in pages.onboarding.* (chapters.<id>.*, steps.<id>.*).
 const CHAPTERS: Chapter[] = [
   {
     id: "template",
     n: 1,
     icon: LayoutGrid,
-    overline: "Шаг 1",
-    title: "Выберите шаблон",
-    lead: "Шаблон задаёт визуальный стиль креатива и набор полей под него. Содержимое — бренд, оффер, команды — вы зададите сами на следующем шаге.",
     preview: "/previews/preset20.webp",
     href: BANNER_TEMPLATES_ROUTE,
-    cta: "Открыть каталог шаблонов",
-    steps: [
-      {
-        id: "t1",
-        title: "Откройте каталог",
-        body: "Пункт «Баннеры» в меню слева открывает каталог шаблонов. С экрана генератора сюда возвращает кнопка «К шаблонам» над списком настроек.",
-      },
-      {
-        id: "t2",
-        title: "Сузьте выбор",
-        body: "Поиск ищет по названию шаблона. Иконка воронки справа от поиска фильтрует по категории: казино, слоты, спорт, ставки.",
-        hint: "Не знаете категорию — листайте разделы как есть, плитки грузятся сразу.",
-      },
-      {
-        id: "t3",
-        title: "Посмотрите превью",
-        body: "На плитке — пример готового креатива в этом стиле. Бренды и тексты на превью выдуманы: это образец оформления, а не то, что получите вы.",
-      },
-      {
-        id: "t4",
-        title: "Нажмите на шаблон",
-        body: "Откроется генератор с этим шаблоном. Набор полей подстроится: у спортивных появятся стороны матча, коэффициенты и дата, у слотовых — название игры.",
-        hint: "Шаблон можно сменить в любой момент, настройки при этом сохранятся.",
-      },
-    ],
+    steps: [{ id: "t1" }, { id: "t2", hasHint: true }, { id: "t3" }, { id: "t4", hasHint: true }],
   },
   {
     id: "banner",
     n: 2,
     icon: ImageIcon,
-    overline: "Шаг 2",
-    title: "Соберите баннер",
-    lead: "Генератор рисует мастер-макет по вашему описанию, а затем пересобирает его под каждый рекламный формат.",
     preview: "/previews/preset1.webp",
     href: "/banner-layers",
-    cta: "Открыть «Баннеры»",
     steps: [
-      {
-        id: "b1",
-        title: "Опишите оффер",
-        body: "Поле «Описание» — главное. Пишите по-человечески, одним предложением, что рекламируем и на что ловим.",
-        hint: "Например: «200% на первый депозит и 500 фриспинов для нового казино».",
-      },
-      {
-        id: "b2",
-        title: "Добавьте бренд",
-        body: "Название проекта и PNG-лого. Прозрачность лого сохраняется, оно встаёт в макет, а не поверх него прямоугольником.",
-      },
-      {
-        id: "b3",
-        title: "Задайте акцентный цвет",
-        body: "Цвет из брендбука в поле рядом с палитрой. Генератор строит вокруг него всю гамму креатива.",
-      },
-      {
-        id: "b4",
-        title: "Проверьте текст кнопки",
-        body: "Пустое поле означает, что текст придумает ИИ. Если у вас есть утверждённая формулировка, впишите её.",
-        hint: "«Играть», «Получить бонус», «Сделать ставку».",
-      },
-      {
-        id: "b5",
-        title: "Нажмите «Сгенерировать»",
-        body: "На кнопке написано, сколько кредитов спишется. Первым приходит мастер-макет — большой горизонтальный баннер.",
-        hint: "Результат не понравился — «Сгенерировать заново» даст другой вариант по тому же описанию.",
-      },
-      {
-        id: "b6",
-        title: "Соберите пакет форматов",
-        body: "После мастера открывается панель ресайзов: отметьте нужные размеры и запустите пакет. Каждый формат перерисовывается под свой холст, а не обрезается.",
-      },
-      {
-        id: "b7",
-        title: "Заберите результат",
-        body: "Скачайте отдельный формат с его карточки или весь пакет архивом. Проект сам сохраняется в «Историю», к нему можно вернуться и догенерировать форматы позже.",
-      },
+      { id: "b1", hasHint: true },
+      { id: "b2" },
+      { id: "b3" },
+      { id: "b4", hasHint: true },
+      { id: "b5", hasHint: true },
+      { id: "b6" },
+      { id: "b7" },
     ],
   },
   {
     id: "landing",
     n: 3,
     icon: Layout,
-    overline: "Шаг 3",
-    title: "Соберите лендинг",
-    lead: "Лендинг-генератор отдаёт готовый HTML-файл: картинки внутри файла, внешних зависимостей нет. Его можно лить сразу.",
     preview: "/previews/hero-wheel.webp",
     href: "/landing",
-    cta: "Открыть лендинг-генератор",
     steps: [
-      {
-        id: "l1",
-        title: "Выберите механику",
-        body: "Колесо фортуны, слот-машина, crash, матч-прогноз или классический беттинг-лендинг. Механика определяет, что будет в центре экрана и чем занят пользователь.",
-        hint: "Пришли из баннера — бренд, цвет и оффер подставятся из него автоматически.",
-      },
-      {
-        id: "l2",
-        title: "Заполните тематику",
-        body: "Поле «Тематика» обязательное: по нему собирается весь текст страницы. Кнопка со звёздочкой рядом предложит варианты, если не знаете, с чего начать.",
-      },
-      {
-        id: "l3",
-        title: "Бренд и заголовок",
-        body: "Название, PNG-лого и заголовок первого экрана. Заголовок можно оставить пустым — тогда его напишет ИИ по тематике.",
-      },
-      {
-        id: "l4",
-        title: "Фон и персонажи",
-        body: "Фон рисуется по описанию сцены. Персонажи по бокам генерируются отдельно и обрезаются по прозрачному краю, поэтому встают на любой фон.",
-      },
-      {
-        id: "l5",
-        title: "Кнопка и ссылка перехода",
-        body: "Текст кнопки и CTA-ссылка. Макросы трекера вроде {clickurl} подставляются как есть, генератор их не трогает.",
-        hint: "Все кнопки лендинга ведут на одну эту ссылку.",
-      },
-      {
-        id: "l6",
-        title: "Посмотрите «На весь экран»",
-        body: "Кнопка открывает настоящий экспорт в рамке. Ширину и высоту можно тянуть мышью, кнопка «Повернуть» меняет ориентацию — так видно, как страница поведёт себя на разных экранах.",
-      },
-      {
-        id: "l7",
-        title: "Скачайте HTML",
-        body: "«Скачать HTML» отдаёт один самодостаточный файл. Заливайте на свой хостинг или в партнёрскую программу — ничего дополнительно подключать не нужно.",
-      },
+      { id: "l1", hasHint: true },
+      { id: "l2" },
+      { id: "l3" },
+      { id: "l4" },
+      { id: "l5", hasHint: true },
+      { id: "l6" },
+      { id: "l7" },
     ],
   },
 ];
 
 const ALL_STEP_IDS = CHAPTERS.flatMap((c) => c.steps.map((s) => s.id));
 
-const NEXT_LINKS: { href: string; icon: LucideIcon; title: string; body: string }[] = [
-  {
-    href: "/history",
-    icon: Clock,
-    title: "История",
-    body: "Все проекты со всеми форматами. Открывается на редактирование, ничего не теряется.",
-  },
-  {
-    href: "/billing",
-    icon: Coins,
-    title: "Тарифы",
-    body: "Кредиты и планы. Баланс всегда виден в шапке рядом с профилем.",
-  },
-  {
-    href: "/help",
-    icon: HelpCircle,
-    title: "Помощь",
-    body: "Частые вопросы и форма в поддержку, если что-то пошло не так.",
-  },
+const NEXT_LINKS: { id: string; href: string; icon: LucideIcon }[] = [
+  { id: "history", href: "/history", icon: Clock },
+  { id: "billing", href: "/billing", icon: Coins },
+  { id: "help", href: "/help", icon: HelpCircle },
 ];
+
+const stepTitle = (t: T, id: string) => t(`pages.onboarding.steps.${id}.title`);
 
 export default function OnboardingPage() {
   const tour = useTour();
+  const t = useT();
   const [done, setDone] = useState<Set<string>>(new Set());
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    document.title = "Быстрый старт — GenGO";
-  }, []);
+    document.title = t("pages.onboarding.docTitle");
+  }, [t]);
 
   // localStorage can throw (private mode, blocked site data) — the page has to
   // render either way, just without remembered progress.
@@ -287,11 +177,10 @@ export default function OnboardingPage() {
           <BackButton />
 
           <header className="mt-4">
-            <p className="ds-overline ds-overline-accent">Быстрый старт</p>
-            <h1 className="ds-h2 mt-2">Первый креатив за три шага</h1>
+            <p className="ds-overline ds-overline-accent">{t("pages.onboarding.overline")}</p>
+            <h1 className="ds-h2 mt-2">{t("pages.onboarding.title")}</h1>
             <p className="mt-3 max-w-2xl text-sm text-muted-foreground sm:text-base">
-              Шаблон, баннер, лендинг — в этом порядке. Отмечайте пункты по ходу дела, страница
-              запомнит, где вы остановились.
+              {t("pages.onboarding.lead")}
             </p>
           </header>
 
@@ -301,11 +190,10 @@ export default function OnboardingPage() {
             </span>
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium">
-                {tour.completed ? "Интерактивный тур пройден" : "Пройти прямо в интерфейсе"}
+                {tour.completed ? t("pages.onboarding.tour.done") : t("pages.onboarding.tour.title")}
               </p>
               <p className="mt-1 ds-caption">
-                Подсветим нужную кнопку на самой странице и подождём, пока вы её нажмёте. Выйти
-                можно в любой момент.
+                {t("pages.onboarding.tour.body")}
               </p>
             </div>
             <button
@@ -313,7 +201,11 @@ export default function OnboardingPage() {
               onClick={tour.start}
               className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] hover:shadow-glow-lime"
             >
-              {tour.active ? "Начать заново" : tour.completed ? "Пройти ещё раз" : "Запустить тур"}
+              {tour.active
+                ? t("pages.onboarding.tour.restart")
+                : tour.completed
+                  ? t("pages.onboarding.tour.again")
+                  : t("pages.onboarding.tour.start")}
               <ArrowRight className="h-4 w-4" />
             </button>
           </div>
@@ -322,12 +214,14 @@ export default function OnboardingPage() {
           <div className="mt-6 rounded-2xl border border-border bg-card p-5 shadow-card">
             <div className="flex items-end justify-between gap-4">
               <div>
-                <p className="ds-overline">Прогресс</p>
+                <p className="ds-overline">{t("pages.onboarding.progress.label")}</p>
                 <p className="mt-1 text-sm text-muted-foreground">
                   <span className="font-mono tabular-nums text-base font-semibold text-foreground">
                     {ready ? doneCount : 0}
                   </span>{" "}
-                  из <span className="font-mono tabular-nums">{total}</span> пунктов
+                  {t("pages.onboarding.progress.of")}{" "}
+                  <span className="font-mono tabular-nums">{total}</span>{" "}
+                  {t("pages.onboarding.progress.items")}
                 </p>
               </div>
               {doneCount > 0 ? (
@@ -337,7 +231,7 @@ export default function OnboardingPage() {
                   className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-medium text-muted-foreground transition hover:border-accent-green/40 hover:text-foreground"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Сбросить
+                  {t("pages.onboarding.progress.reset")}
                 </button>
               ) : null}
             </div>
@@ -347,7 +241,7 @@ export default function OnboardingPage() {
               aria-valuemin={0}
               aria-valuemax={100}
               aria-valuenow={ready ? pct : 0}
-              aria-label="Пройдено пунктов быстрого старта"
+              aria-label={t("pages.onboarding.progress.aria")}
             >
               <div
                 className="h-full rounded-full bg-accent-green transition-[width] duration-500"
@@ -383,11 +277,11 @@ export default function OnboardingPage() {
                         <span className="ds-feature-icon h-7 w-7 shrink-0">
                           <Icon className="h-3.5 w-3.5" />
                         </span>
-                        <p className="ds-overline">{chapter.overline}</p>
+                        <p className="ds-overline">{t("pages.onboarding.stepN", { n: chapter.n })}</p>
                         {complete ? (
                           <span className="inline-flex items-center gap-1 rounded-full bg-accent-green/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent-green">
                             <Check className="h-3 w-3" />
-                            Готово
+                            {t("pages.onboarding.done")}
                           </span>
                         ) : (
                           <span className="ds-caption font-mono tabular-nums">
@@ -395,8 +289,8 @@ export default function OnboardingPage() {
                           </span>
                         )}
                       </div>
-                      <h2 className="ds-h3 mt-2">{chapter.title}</h2>
-                      <p className="mt-2 text-sm text-muted-foreground">{chapter.lead}</p>
+                      <h2 className="ds-h3 mt-2">{t(`pages.onboarding.chapters.${chapter.id}.title`)}</h2>
+                      <p className="mt-2 text-sm text-muted-foreground">{t(`pages.onboarding.chapters.${chapter.id}.lead`)}</p>
                     </div>
                   </div>
 
@@ -415,8 +309,8 @@ export default function OnboardingPage() {
                               aria-pressed={checked}
                               aria-label={
                                 checked
-                                  ? `Снять отметку: ${step.title}`
-                                  : `Отметить выполненным: ${step.title}`
+                                  ? t("pages.onboarding.uncheck", { title: stepTitle(t, step.id) })
+                                  : t("pages.onboarding.check", { title: stepTitle(t, step.id) })
                               }
                               className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border font-mono text-xs tabular-nums transition ${
                                 checked
@@ -432,12 +326,12 @@ export default function OnboardingPage() {
                                   checked ? "text-muted-foreground line-through" : "text-foreground"
                                 }`}
                               >
-                                {step.title}
+                                {stepTitle(t, step.id)}
                               </p>
-                              <p className="mt-1 text-sm text-muted-foreground">{step.body}</p>
-                              {step.hint ? (
+                              <p className="mt-1 text-sm text-muted-foreground">{t(`pages.onboarding.steps.${step.id}.body`)}</p>
+                              {step.hasHint ? (
                                 <p className="mt-2 border-l-2 border-accent-green/30 pl-3 ds-caption">
-                                  {step.hint}
+                                  {t(`pages.onboarding.steps.${step.id}.hint`)}
                                 </p>
                               ) : null}
                             </div>
@@ -454,7 +348,7 @@ export default function OnboardingPage() {
                         isActive ? "border-accent-green/50" : "border-border"
                       }`}
                     >
-                      {chapter.cta}
+                      {t(`pages.onboarding.chapters.${chapter.id}.cta`)}
                       <ArrowRight className="h-4 w-4" />
                     </Link>
                   </div>
@@ -465,8 +359,8 @@ export default function OnboardingPage() {
 
           {/* What next */}
           <section className="mt-10">
-            <p className="ds-overline ds-overline-accent">Дальше</p>
-            <h2 className="ds-h3 mt-1">Куда идти после первого креатива</h2>
+            <p className="ds-overline ds-overline-accent">{t("pages.onboarding.next.overline")}</p>
+            <h2 className="ds-h3 mt-1">{t("pages.onboarding.next.title")}</h2>
             <div className="mt-4 grid gap-3 sm:grid-cols-3">
               {NEXT_LINKS.map((item) => {
                 const Icon = item.icon;
@@ -479,8 +373,8 @@ export default function OnboardingPage() {
                     <span className="ds-feature-icon h-8 w-8">
                       <Icon className="h-4 w-4" />
                     </span>
-                    <p className="mt-3 text-sm font-medium">{item.title}</p>
-                    <p className="mt-1 ds-caption">{item.body}</p>
+                    <p className="mt-3 text-sm font-medium">{t(`pages.onboarding.next.${item.id}.title`)}</p>
+                    <p className="mt-1 ds-caption">{t(`pages.onboarding.next.${item.id}.body`)}</p>
                   </Link>
                 );
               })}

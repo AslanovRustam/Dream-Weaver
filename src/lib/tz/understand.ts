@@ -285,17 +285,23 @@ export function normalizeJob(
   };
 }
 
+/** Язык пояснений (summary, «почему», вопросы, заметки) — язык интерфейса; тексты креативов от него не зависят. */
+const EXPLAIN_LANG: Record<string, string> = { en: "English", uk: "Ukrainian" };
+export const explainIn = (prompt: string, uiLang?: string) =>
+  uiLang && EXPLAIN_LANG[uiLang] ? prompt.replace(/\bRussian\b(?! words)/g, EXPLAIN_LANG[uiLang]) : prompt;
+
 export async function understandTz(
   b: TzBundle,
   templates: TemplateInfo[],
   _apiKey: string,
   product: TzProduct = "banner",
   model: string = TZ_MODEL,
+  uiLang?: string,
 ): Promise<{ job: TzJob; usage: unknown; model: string; ms: number }> {
   const spec = TZ_PLANS[product];
   const parts: LlmPart[] = [{ type: "text", text: bundlePrompt(b) }];
   for (const im of b.images) parts.push({ type: "image", url: im.src, detail: "high" });
-  const r = await llmJson({ model, system: SYSTEM(templates, spec), parts, effort: TZ_EFFORT, maxTokens: 32_000, timeoutMs: 170_000 });
+  const r = await llmJson({ model, system: explainIn(SYSTEM(templates, spec), uiLang), parts, effort: TZ_EFFORT, maxTokens: 32_000, timeoutMs: 170_000 });
   // usage — в форме OpenAI с готовой ценой: lib/usage.extractUsage возьмёт cost как есть.
   return { job: normalizeJob(r.json, b, templates, product), usage: { usage: r.usage }, model: r.model, ms: r.ms };
 }

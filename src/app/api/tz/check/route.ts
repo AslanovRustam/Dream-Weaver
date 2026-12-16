@@ -12,6 +12,7 @@ import { extractUsage, recordUsage } from "@/lib/usage";
 import { llmJson } from "@/lib/llm";
 import { extraClaims, seenExactly } from "@/lib/offerTruth";
 import { tzCheckSystem } from "@/lib/tz/checkPrompt";
+import { explainIn } from "@/lib/tz/understand";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -30,7 +31,7 @@ export async function POST(request: Request) {
   if (rl) return rl;
   const big = rejectLargeBody(request, 14 * 1024 * 1024);
   if (big) return big;
-  let body: { image?: string; requirements?: unknown; facts?: unknown; size?: { w?: unknown; h?: unknown } };
+  let body: { image?: string; requirements?: unknown; facts?: unknown; uiLang?: unknown; size?: { w?: unknown; h?: unknown } };
   try {
     body = await request.json();
   } catch {
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
   try {
     const r = await llmJson({
       model: MODEL,
-      system: tzCheckSystem(size),
+      system: explainIn(tzCheckSystem(size), typeof body.uiLang === "string" ? body.uiLang : undefined),
       parts: [
         { type: "text", text: "CHECKLIST:\n" + reqs.map((q) => `${q.id}: ${q.text}${q.exact ? ` [exact text: «${q.exact}»${q.alt ? `; on this small size the shortened «${q.alt}» is also fine` : ""}]` : ""}`).join("\n") },
         { type: "image", url: image, detail: "high" },

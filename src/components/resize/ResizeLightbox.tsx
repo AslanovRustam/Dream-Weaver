@@ -12,9 +12,11 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
+import { useT } from "@/lib/i18n";
 import type { BatchTile } from "@/lib/generation-context";
 
 export function ResizeLightbox({ tile, onClose }: { tile: BatchTile; onClose: () => void }) {
+  const t = useT();
   const [mounted, setMounted] = useState(false);
   const [dragY, setDragY] = useState(0);
   const dragStart = useRef<number | null>(null);
@@ -79,7 +81,7 @@ export function ResizeLightbox({ tile, onClose }: { tile: BatchTile; onClose: ()
         <span className="min-w-0 truncate text-sm font-medium sm:text-base">{caption}</span>
         <button
           type="button"
-          aria-label="Закрыть просмотр"
+          aria-label={t("banner.resize.closeView")}
           onClick={onClose}
           className="shrink-0 rounded-full bg-white/10 p-3 text-white transition hover:bg-white/20"
         >

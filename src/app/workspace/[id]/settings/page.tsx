@@ -20,9 +20,11 @@ import { WorkspaceAvatar } from "@/components/WorkspaceAvatar";
 import { Input } from "@/components/ui/input";
 import { useAppRole } from "@/lib/roles";
 import { useWorkspace } from "@/lib/workspace-context";
+import { useT } from "@/lib/i18n";
 
+// "auto" label/short are empty here and translated at render (pages.workspace.langAuto).
 const LANGS: { value: string; label: string; short: string }[] = [
-  { value: "auto", label: "Авто", short: "Авто" },
+  { value: "auto", label: "", short: "" },
   { value: "ru", label: "Русский", short: "RU" },
   { value: "en", label: "English", short: "EN" },
   { value: "uk", label: "Українська", short: "UA" },
@@ -44,6 +46,7 @@ export default function WorkspaceSettingsPage() {
   const router = useRouter();
   const { isGuest } = useAppRole();
   const { ready, workspaces, update, remove } = useWorkspace();
+  const t = useT();
   const ws = workspaces.find((w) => w.id === id) ?? null;
 
   const [name, setName] = useState("");
@@ -55,8 +58,10 @@ export default function WorkspaceSettingsPage() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    document.title = ws ? `Настройки — ${ws.name}` : "Настройки пространства";
-  }, [ws?.name]);
+    document.title = ws
+      ? t("pages.workspace.settingsDocTitle", { name: ws.name })
+      : t("pages.workspace.settingsTitle");
+  }, [ws?.name, t]);
 
   useEffect(() => {
     if (!ws) return;
@@ -73,8 +78,8 @@ export default function WorkspaceSettingsPage() {
     return (
       <Shell>
         <GuestWall
-          title="«Мой Workspace» доступен после регистрации"
-          description="Настройки пространств появятся здесь после создания аккаунта."
+          title={t("pages.workspace.guestTitle")}
+          description={t("pages.workspace.guestSettingsDesc")}
         />
       </Shell>
     );
@@ -83,7 +88,7 @@ export default function WorkspaceSettingsPage() {
     return (
       <Shell>
         <div className="flex min-h-[50vh] items-center justify-center text-muted-foreground">
-          <Loader2 className="mr-2 h-5 w-5 animate-spin text-brand-violet" /> Загрузка…
+          <Loader2 className="mr-2 h-5 w-5 animate-spin text-brand-violet" /> {t("pages.workspace.loading")}
         </div>
       </Shell>
     );
@@ -92,8 +97,8 @@ export default function WorkspaceSettingsPage() {
     return (
       <Shell>
         <div className="mx-auto mt-10 max-w-md text-center">
-          <p className="ds-h4">Пространство не найдено</p>
-          <BackButton href="/workspace" label="К списку пространств" className="mx-auto mt-5" />
+          <p className="ds-h4">{t("pages.workspace.notFound")}</p>
+          <BackButton href="/workspace" label={t("pages.workspace.backToList")} className="mx-auto mt-5" />
         </div>
       </Shell>
     );
@@ -115,7 +120,7 @@ export default function WorkspaceSettingsPage() {
   const doDelete = () => {
     if (!deleteArmed || !canDelete) return;
     remove(ws.id);
-    toast("Пространство удалено");
+    toast(t("pages.workspace.deleted"));
     router.push("/workspace");
   };
 
@@ -126,14 +131,14 @@ export default function WorkspaceSettingsPage() {
       <header className="mb-6 flex items-center gap-3">
         <WorkspaceAvatar ws={{ ...ws, name: name || ws.name, logo }} size={44} />
         <div className="min-w-0">
-          <h1 className="ds-h1">Настройки пространства</h1>
+          <h1 className="ds-h1">{t("pages.workspace.settingsTitle")}</h1>
           <p className="mt-0.5 ds-caption truncate">{ws.name}</p>
         </div>
       </header>
 
       <section className="ds-card p-5 sm:p-6">
-        <h2 className="ds-h4">Основная информация</h2>
-        <p className="mt-1 ds-caption">Название и логотип пространства.</p>
+        <h2 className="ds-h4">{t("pages.workspace.basicInfo")}</h2>
+        <p className="mt-1 ds-caption">{t("pages.workspace.basicInfoHint")}</p>
 
         <div className="mt-5 flex items-center gap-4">
           <WorkspaceAvatar ws={{ ...ws, name: name || ws.name, logo }} size={64} />
@@ -144,7 +149,7 @@ export default function WorkspaceSettingsPage() {
               className="ds-btn ds-btn-outline-violet min-h-9 gap-2 px-3 text-sm"
             >
               <Upload className="h-4 w-4" />
-              {logo ? "Заменить логотип" : "Загрузить логотип"}
+              {logo ? t("pages.workspace.replaceLogo") : t("pages.workspace.uploadLogo")}
             </button>
             {logo ? (
               <button
@@ -152,7 +157,7 @@ export default function WorkspaceSettingsPage() {
                 onClick={() => setLogo(null)}
                 className="text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
               >
-                Убрать логотип
+                {t("pages.workspace.removeLogo")}
               </button>
             ) : null}
           </div>
@@ -172,27 +177,27 @@ export default function WorkspaceSettingsPage() {
         </div>
 
         <div className="mt-5 max-w-md">
-          <label className="ds-label mb-2 block">Название пространства</label>
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Например: Casino Royale" />
+          <label className="ds-label mb-2 block">{t("pages.workspace.spaceName")}</label>
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("pages.workspace.spaceNamePlaceholder")} />
         </div>
       </section>
 
       <section className="ds-card mt-4 p-5 sm:p-6">
         <div className="flex items-center gap-2 text-muted-foreground">
           <Palette className="h-4 w-4 text-brand-violet" />
-          <h2 className="ds-h4 text-foreground">Бренд-кит</h2>
+          <h2 className="ds-h4 text-foreground">{t("pages.workspace.brandKit")}</h2>
         </div>
         <p className="mt-1 ds-caption">
-          Данные клиента, которые подставляются по умолчанию в новые проекты этого пространства.
+          {t("pages.workspace.brandKitDesc")}
         </p>
 
         <div className="mt-5 max-w-md">
-          <label className="ds-label mb-2 block">Название бренда</label>
-          <Input value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder="Бренд клиента" />
+          <label className="ds-label mb-2 block">{t("pages.workspace.brandName")}</label>
+          <Input value={brandName} onChange={(e) => setBrandName(e.target.value)} placeholder={t("pages.workspace.brandNamePlaceholder")} />
         </div>
 
         <div className="mt-5">
-          <label className="ds-label mb-2 block">Основной язык</label>
+          <label className="ds-label mb-2 block">{t("pages.workspace.mainLanguage")}</label>
           <div className="flex flex-wrap gap-1.5">
             {LANGS.map((l) => (
               <button
@@ -207,8 +212,8 @@ export default function WorkspaceSettingsPage() {
               >
                 <span className="inline-flex items-center gap-1.5">
                   <Globe className="h-3.5 w-3.5" />
-                  <span className="sm:hidden">{l.short}</span>
-                  <span className="hidden sm:inline">{l.label}</span>
+                  <span className="sm:hidden">{l.short || t("pages.workspace.langAuto")}</span>
+                  <span className="hidden sm:inline">{l.label || t("pages.workspace.langAuto")}</span>
                 </span>
               </button>
             ))}
@@ -216,7 +221,7 @@ export default function WorkspaceSettingsPage() {
         </div>
 
         <div className="mt-5">
-          <label className="ds-label mb-2 block">Фирменные цвета</label>
+          <label className="ds-label mb-2 block">{t("pages.workspace.brandColors")}</label>
           <div className="flex flex-wrap items-center gap-2">
             {colors.map((c, i) => (
               <span key={i} className="relative">
@@ -225,12 +230,12 @@ export default function WorkspaceSettingsPage() {
                   value={c}
                   onChange={(e) => setColors((prev) => prev.map((x, xi) => (xi === i ? e.target.value : x)))}
                   className="h-9 w-9 cursor-pointer rounded-md border border-white/15 bg-transparent p-0"
-                  aria-label={`Цвет ${i + 1}`}
+                  aria-label={t("pages.workspace.colorN", { n: i + 1 })}
                 />
                 <button
                   type="button"
                   onClick={() => setColors((prev) => prev.filter((_, xi) => xi !== i))}
-                  aria-label="Удалить цвет"
+                  aria-label={t("pages.workspace.removeColor")}
                   className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[color:var(--status-error)] text-white"
                 >
                   <X className="h-2.5 w-2.5" />
@@ -242,7 +247,7 @@ export default function WorkspaceSettingsPage() {
                 type="button"
                 onClick={() => setColors((prev) => [...prev, "#7b5cff"])}
                 className="flex h-9 w-9 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground transition hover:border-white/30 hover:text-foreground"
-                aria-label="Добавить цвет"
+                aria-label={t("pages.workspace.addColor")}
               >
                 <Plus className="h-4 w-4" />
               </button>
@@ -257,7 +262,7 @@ export default function WorkspaceSettingsPage() {
           onClick={() => router.push(`/workspace/${ws.id}`)}
           className="ds-btn ds-btn-ghost min-h-11 px-5"
         >
-          Отмена
+          {t("pages.workspace.cancel")}
         </button>
         <button
           type="button"
@@ -265,26 +270,26 @@ export default function WorkspaceSettingsPage() {
           onClick={save}
           className="ds-btn ds-btn-violet min-h-11 px-6"
         >
-          Сохранить
+          {t("pages.workspace.save")}
         </button>
       </div>
 
       <section className="mt-10 rounded-2xl border border-[color:var(--status-error)]/35 bg-[color:var(--status-error)]/[0.04] p-5 sm:p-6">
         <div className="flex items-center gap-2 text-[color:var(--status-error)]">
           <AlertTriangle className="h-4 w-4" />
-          <span className="ds-overline">Опасная зона</span>
+          <span className="ds-overline">{t("pages.workspace.dangerZone")}</span>
         </div>
         <p className="mt-3 text-sm font-semibold text-foreground">
-          Удалить пространство «{ws.name}»
+          {t("pages.workspace.deleteSpaceNamed", { name: ws.name })}
         </p>
         <p className="mt-1 ds-caption">
-          Пространство и все проекты внутри будут удалены безвозвратно. Действие нельзя отменить.
+          {t("pages.workspace.dangerDesc")}
         </p>
 
         {canDelete ? (
           <div className="mt-4 max-w-md">
             <label className="ds-label mb-1.5 block">
-              Введите <span className="font-semibold text-foreground">{ws.name}</span> для подтверждения
+              {t("pages.workspace.typePrefix")} <span className="font-semibold text-foreground">{ws.name}</span> {t("pages.workspace.typeSuffix")}
             </label>
             <Input
               value={confirmName}
@@ -299,12 +304,12 @@ export default function WorkspaceSettingsPage() {
               style={{ backgroundColor: "var(--status-error)" }}
             >
               <Trash2 className="h-4 w-4" />
-              Удалить пространство
+              {t("pages.workspace.deleteSpace")}
             </button>
           </div>
         ) : (
           <p className="mt-3 ds-micro text-muted-foreground">
-            Нельзя удалить последнее пространство — сначала создайте другое.
+            {t("pages.workspace.cantDeleteLast")}
           </p>
         )}
       </section>

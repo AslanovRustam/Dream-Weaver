@@ -27,6 +27,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/lib/auth-context";
 import { apiFetch, apiJson, ApiError } from "@/lib/api-client";
+import { translate, useT } from "@/lib/i18n";
 
 type GenerationItem = {
   id: string;
@@ -52,31 +53,27 @@ type CardDetail = {
   resizes: GenerationItem[];
 };
 
-const PRESET_LABELS: Record<string, string> = {
-  preset1: "Приложение в руке",
-  preset2: "Слот",
-  preset3: "Событие",
-  preset4: "Спорт",
-};
+const PRESET_IDS = new Set(["preset1", "preset2", "preset3", "preset4"]);
 
 /** ТЗ карточки из простого режима: текст, как понято, требования с итогом проверки. */
 function CardTz({ tz }: { tz?: SavedTz }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   if (!tz?.job) return null;
   const res = (id: string) => tz.check?.results.find((r) => r.id === id);
   return (
     <section className="mb-6 rounded-lg border bg-muted/10 p-4 text-sm">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <Label className="text-xs uppercase tracking-wider text-muted-foreground">ТЗ · как понято</Label>
+        <Label className="text-xs uppercase tracking-wider text-muted-foreground">{t("history.card.tzTitle")}</Label>
         {tz.text ? (
           <button type="button" onClick={() => setOpen((v) => !v)} className="text-xs text-muted-foreground underline-offset-2 hover:underline">
-            {open ? "Скрыть текст ТЗ" : "Показать текст ТЗ"}
+            {open ? t("history.card.tzHide") : t("history.card.tzShow")}
           </button>
         ) : null}
       </div>
       <p>{tz.job.summary}</p>
       <p className="mt-1 text-xs text-muted-foreground">
-        {[tz.job.offer && `Оффер: ${tz.job.offer}`, tz.job.language && `Язык: ${tz.job.language}`, tz.job.geo, tz.job.brand && `Бренд: ${tz.job.brand}`]
+        {[tz.job.offer && t("history.card.offer", { v: tz.job.offer }), tz.job.language && t("history.card.language", { v: tz.job.language }), tz.job.geo, tz.job.brand && t("history.card.brand", { v: tz.job.brand })]
           .filter(Boolean)
           .join(" · ")}
       </p>
@@ -100,7 +97,7 @@ function CardTz({ tz }: { tz?: SavedTz }) {
       {tz.resizes?.length ? (
         <div className="mt-3 text-xs">
           <div className="text-muted-foreground">
-            Ресайзы по ТЗ: {tz.resizes.filter((r) => !r.issues.length).length} из {tz.resizes.length}
+            {t("history.card.tzResizes", { ok: tz.resizes.filter((r) => !r.issues.length).length, n: tz.resizes.length })}
           </div>
           <ul className="mt-1 flex flex-col gap-1">
             {tz.resizes.map((r) => (
@@ -116,16 +113,17 @@ function CardTz({ tz }: { tz?: SavedTz }) {
         </div>
       ) : null}
       {tz.job.assumptions.length ? (
-        <p className="mt-2 text-xs text-muted-foreground">Решено без ТЗ: {tz.job.assumptions.join("; ")}</p>
+        <p className="mt-2 text-xs text-muted-foreground">{t("history.card.assumptions", { v: tz.job.assumptions.join("; ") })}</p>
       ) : null}
     </section>
   );
 }
 
 export default function HistoryCardPage() {
+  const t = useT();
   useEffect(() => {
-    document.title = "История — GenGO";
-  }, []);
+    document.title = t("history.docTitle");
+  }, [t]);
 
   const router = useRouter();
   const { isAuthenticated, loading: authLoading } = useAuth();
@@ -139,7 +137,7 @@ export default function HistoryCardPage() {
   if (authLoading || !isAuthenticated) {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
-        Загрузка…
+        {t("history.loading")}
       </div>
     );
   }
@@ -154,6 +152,7 @@ export default function HistoryCardPage() {
 
 function CardBody() {
   const router = useRouter();
+  const t = useT();
   const params = useParams<{ cardId: string }>();
   const cardId = params.cardId;
 
@@ -172,7 +171,7 @@ function CardBody() {
         setDraftName(r.card.name);
       })
       .catch((e) => {
-        if (!cancelled) setErr(e instanceof ApiError ? e.message : "Не удалось загрузить карточку");
+        if (!cancelled) setErr(e instanceof ApiError ? e.message : t("history.card.loadFail"));
       });
     return () => {
       cancelled = true;
@@ -194,7 +193,7 @@ function CardBody() {
       setDetail({ ...detail, name: next });
       setRenaming(false);
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Не удалось переименовать");
+      toast.error(e instanceof ApiError ? e.message : t("history.card.renameFail"));
     }
   };
 
@@ -215,10 +214,10 @@ function CardBody() {
     setBusy(true);
     try {
       await apiJson(`/api/history/${cardId}`, { method: "DELETE" });
-      toast("Перемещено в корзину");
+      toast(t("history.card.trashed"));
       router.push("/history");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Не удалось удалить");
+      toast.error(e instanceof ApiError ? e.message : t("history.card.deleteFail"));
       setBusy(false);
     }
   };
@@ -232,7 +231,7 @@ function CardBody() {
       });
       router.push("/history");
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Не удалось восстановить");
+      toast.error(e instanceof ApiError ? e.message : t("history.card.restoreFail"));
       setBusy(false);
     }
   };
@@ -247,7 +246,7 @@ function CardBody() {
             href="/login"
             className="mt-3 inline-flex w-full items-center justify-center rounded-lg bg-accent-green px-4 py-2 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] sm:w-auto"
           >
-            Войти снова
+            {t("history.card.loginAgain")}
           </Link>
         ) : null}
       </div>
@@ -257,7 +256,7 @@ function CardBody() {
   if (!detail) {
     return (
       <div className="flex h-[60vh] items-center justify-center text-sm text-muted-foreground">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Загрузка карточки…
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t("history.card.loadingCard")}
       </div>
     );
   }
@@ -290,7 +289,7 @@ function CardBody() {
                 type="button"
                 onClick={() => setRenaming(true)}
                 className="text-muted-foreground hover:text-foreground"
-                aria-label="Переименовать"
+                aria-label={t("history.card.rename")}
               >
                 <Pencil className="h-4 w-4" />
               </button>
@@ -300,7 +299,7 @@ function CardBody() {
 
         {detail.deleted_at ? (
           <Button size="sm" disabled={busy} onClick={restore}>
-            Восстановить
+            {t("history.card.restore")}
           </Button>
         ) : (
           <div className="flex items-center gap-2">
@@ -308,7 +307,7 @@ function CardBody() {
               type="button"
               onClick={toggleFavorite}
               className="flex h-8 w-8 items-center justify-center rounded-md border hover:bg-muted"
-              aria-label={detail.is_favorite ? "Убрать из избранного" : "В избранное"}
+              aria-label={detail.is_favorite ? t("history.card.unfav") : t("history.card.fav")}
             >
               <Heart
                 className={
@@ -318,11 +317,11 @@ function CardBody() {
               />
             </button>
             <Button size="sm" variant="outline" onClick={() => downloadCardZip(cardId)}>
-              <Download className="mr-1 h-4 w-4" /> Скачать ZIP
+              <Download className="mr-1 h-4 w-4" /> {t("history.card.zip")}
             </Button>
             {detail.master?.image_url ? (
               <Button size="sm" variant="outline" onClick={() => router.push(`/video-ads?card=${cardId}`)}>
-                <Clapperboard className="mr-1 h-4 w-4" /> Сделать видео
+                <Clapperboard className="mr-1 h-4 w-4" /> {t("history.card.makeVideo")}
               </Button>
             ) : null}
             <Button
@@ -331,7 +330,7 @@ function CardBody() {
                 router.push(`/banner?card=${cardId}`);
               }}
             >
-              <Wand2 className="mr-1 h-4 w-4" /> Использовать как основу
+              <Wand2 className="mr-1 h-4 w-4" /> {t("history.card.useAsBase")}
             </Button>
             <Button size="sm" variant="destructive" disabled={busy} onClick={remove}>
               <Trash2 className="h-4 w-4" />
@@ -342,7 +341,7 @@ function CardBody() {
 
       <section className="mb-6">
         <Label className="mb-2 block text-xs uppercase tracking-wider text-muted-foreground">
-          Исходное изображение
+          {t("history.card.source")}
           {detail.master?.width && detail.master?.height
             ? ` · ${detail.master.width}×${detail.master.height}`
             : ""}
@@ -362,12 +361,12 @@ function CardBody() {
           </a>
         ) : (
           <div className="rounded-lg border border-dashed bg-muted/20 px-6 py-16 text-center text-sm text-muted-foreground">
-            Мастер недоступен.{" "}
+            {t("history.card.masterNA")}{" "}
             {detail.master?.upload_status === "pending"
-              ? "Загружается на хранилище…"
+              ? t("history.card.uploading")
               : detail.master?.upload_status === "failed"
-                ? "Загрузка на хранилище не удалась."
-                : "Файла нет."}
+                ? t("history.card.uploadFailed")
+                : t("history.card.noFile")}
           </div>
         )}
       </section>
@@ -383,16 +382,15 @@ function CardBody() {
       <section>
         <div className="mb-2 flex items-baseline gap-2">
           <Label className="text-xs uppercase tracking-wider text-muted-foreground">
-            Ресайзы ({detail.resizes.length})
+            {t("history.card.resizes", { n: detail.resizes.length })}
           </Label>
           <span className="text-xs text-muted-foreground">
-            · {(PRESET_LABELS[detail.preset_id] ?? detail.preset_id) || "Без пресета"}
+            · {(PRESET_IDS.has(detail.preset_id) ? t(`history.card.${detail.preset_id}`) : detail.preset_id) || t("history.card.noPreset")}
           </span>
         </div>
         {detail.resizes.length === 0 ? (
           <p className="rounded-lg border border-dashed py-12 text-center text-sm text-muted-foreground">
-            У этой карточки пока нет ресайзов. Откройте «Использовать как мастер», чтобы
-            сгенерировать новые размеры.
+            {t("history.card.noResizes")}
           </p>
         ) : (
           <div className="columns-2 gap-3 sm:columns-3 lg:columns-4 xl:columns-5">
@@ -409,6 +407,7 @@ function CardBody() {
 function ResizeTile({ item }: { item: GenerationItem }) {
   const w = item.width ?? 1;
   const h = item.height ?? 1;
+  const t = useT();
   // CSS columns require break-inside: avoid on each child so a tile
   // never gets split between two columns. Margin-bottom adds vertical
   // spacing (gap on `columns` only handles horizontal gutters).
@@ -429,10 +428,10 @@ function ResizeTile({ item }: { item: GenerationItem }) {
           style={{ aspectRatio: `${w} / ${h}` }}
         >
           {item.upload_status === "pending"
-            ? "Загружается…"
+            ? t("history.card.tileUploading")
             : item.upload_status === "failed"
-              ? "Не загружено"
-              : "Нет файла"}
+              ? t("history.card.tileFailed")
+              : t("history.card.tileNoFile")}
         </div>
       )}
       <div className="border-t px-2.5 py-1.5 text-xs">
@@ -464,6 +463,6 @@ async function downloadCardZip(cardId: string) {
     a.remove();
     URL.revokeObjectURL(url);
   } catch (e) {
-    toast.error(e instanceof Error ? e.message : "Не удалось скачать архив");
+    toast.error(e instanceof Error ? e.message : translate("history.card.zipFail"));
   }
 }

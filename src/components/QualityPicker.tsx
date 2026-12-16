@@ -1,3 +1,5 @@
+import { useT } from "@/lib/i18n";
+
 export type Quality = "low" | "medium" | "high";
 
 const OPTIONS: { value: Quality; label: string }[] = [
@@ -13,6 +15,7 @@ export function QualityPicker({
   value: Quality;
   onChange: (v: Quality) => void;
 }) {
+  const t = useT();
   return (
     <div className="inline-flex rounded-md border border-border bg-background p-0.5">
       {OPTIONS.map((o) => {
@@ -27,7 +30,7 @@ export function QualityPicker({
             }`}
             title={
               o.value === "high"
-                ? "High может не успеть за лимит сервера (~60с) — возможен таймаут"
+                ? t("banner.quality.highHint")
                 : undefined
             }
           >

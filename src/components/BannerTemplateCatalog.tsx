@@ -13,12 +13,13 @@ import { Check, ChevronDown, Filter, Search, X } from "lucide-react";
 
 import { MobileScrim } from "@/components/MobileScrim";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { CATEGORIES, PRESETS, type Preset } from "@/components/PresetSidebar";
+import { CATEGORIES, PRESETS, usePresetText, type Preset } from "@/components/PresetSidebar";
+import { useT } from "@/lib/i18n";
 
 const PRESET_BY_ID = new Map(PRESETS.map((p) => [p.id, p]));
 
 const CATEGORY_OPTIONS = [
-  { id: "all", label: "Все категории" },
+  { id: "all", label: "" }, // подпись — t("banner.catalog.allCategories") при рендере
   ...CATEGORIES.map((c) => ({ id: c.id, label: c.label })),
 ];
 
@@ -31,6 +32,8 @@ function CatalogTile({
   selected: boolean;
   onSelect: () => void;
 }) {
+  const t = useT();
+  const pt = usePresetText();
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -52,10 +55,10 @@ function CatalogTile({
                 : { background: preset.gradient }
             }
           />
-          <p className="truncate text-xs font-medium">{preset.name}</p>
+          <p className="truncate text-xs font-medium">{pt.name(preset)}</p>
           {preset.isNew && !selected && (
             <span className="absolute left-1.5 top-1.5 rounded-full bg-accent-green px-1.5 py-0.5 text-[9px] font-semibold uppercase leading-none tracking-wide text-on-accent">
-              Новое
+              {t("banner.presets.new")}
             </span>
           )}
           {selected && (
@@ -66,8 +69,8 @@ function CatalogTile({
         </button>
       </TooltipTrigger>
       <TooltipContent side="top" className="max-w-[220px] text-left">
-        <p className="font-medium">{preset.name}</p>
-        <p className="mt-0.5 text-muted-foreground">{preset.description}</p>
+        <p className="font-medium">{pt.name(preset)}</p>
+        <p className="mt-0.5 text-muted-foreground">{pt.desc(preset)}</p>
       </TooltipContent>
     </Tooltip>
   );
@@ -77,6 +80,9 @@ function CatalogTile({
 export function BannerTemplateCatalog({ editorRoute = "/banner" }: { editorRoute?: string } = {}) {
   const presetKey = editorRoute === "/banner-layers" ? "dw_preset_layers" : "dw_preset";
   const router = useRouter();
+  const t = useT();
+  const pt = usePresetText();
+  const catLabel = (o: { id: string; label: string }) => (o.id === "all" ? t("banner.catalog.allCategories") : o.label);
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(CATEGORIES.map((c) => [c.id, true])),
@@ -101,8 +107,9 @@ export function BannerTemplateCatalog({ editorRoute = "/banner" }: { editorRoute
   const searching = q.length > 0;
   const filterActive = categoryFilter !== "all";
   const draftLabel =
-    CATEGORY_OPTIONS.find((o) => o.id === draftCategory)?.label ?? "Все категории";
-  const appliedLabel = CATEGORY_OPTIONS.find((o) => o.id === categoryFilter)?.label ?? "";
+    catLabel(CATEGORY_OPTIONS.find((o) => o.id === draftCategory) ?? CATEGORY_OPTIONS[0]);
+  const appliedOpt = CATEGORY_OPTIONS.find((o) => o.id === categoryFilter);
+  const appliedLabel = appliedOpt ? catLabel(appliedOpt) : "";
 
   const closeFilter = () => {
     setFilterOpen(false);
@@ -139,11 +146,15 @@ export function BannerTemplateCatalog({ editorRoute = "/banner" }: { editorRoute
             .filter((p): p is Preset => Boolean(p))
             .filter(
               (p) =>
-                !q || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q),
+                !q ||
+                p.name.toLowerCase().includes(q) ||
+                p.description.toLowerCase().includes(q) ||
+                pt.name(p).toLowerCase().includes(q) ||
+                pt.desc(p).toLowerCase().includes(q),
             ),
         }))
         .filter((cat) => cat.presets.length > 0),
-    [q, categoryFilter],
+    [q, categoryFilter, pt],
   );
 
   const pick = (p: Preset) => {
@@ -159,10 +170,10 @@ export function BannerTemplateCatalog({ editorRoute = "/banner" }: { editorRoute
   return (
     <TooltipProvider delayDuration={200}>
       <div className="flex w-full flex-col bg-background text-foreground lg:h-[calc(100vh-4rem-1px)] lg:p-3">
-        <h1 className="sr-only">Шаблоны баннеров</h1>
+        <h1 className="sr-only">{t("banner.catalog.srTitle")}</h1>
         <aside className="flex min-h-0 w-full flex-1 flex-col overflow-hidden border-border bg-panel lg:rounded-2xl lg:border">
           <div className="border-b border-border px-4 py-2.5">
-            <h2 className="ds-h4">Шаблоны</h2>
+            <h2 className="ds-h4">{t("banner.app.tabTemplates")}</h2>
           </div>
           <div ref={filterRef} className="relative px-4 pb-2 pt-2">
             <div
@@ -174,14 +185,14 @@ export function BannerTemplateCatalog({ editorRoute = "/banner" }: { editorRoute
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Поиск по шаблонам"
+                placeholder={t("banner.catalog.search")}
                 className="min-w-0 flex-1 bg-transparent text-sm text-foreground/70 placeholder:text-foreground/70 focus:outline-none"
               />
               <button
                 type="button"
                 onClick={openFilter}
                 data-tour="tpl-filter"
-                aria-label="Фильтр"
+                aria-label={t("banner.catalog.filter")}
                 aria-expanded={filterOpen}
                 className={`relative -mr-1 flex shrink-0 items-center justify-center rounded-md p-1 transition after:absolute after:-inset-2.5 after:content-[''] ${
                   filterActive || filterOpen
@@ -211,7 +222,7 @@ export function BannerTemplateCatalog({ editorRoute = "/banner" }: { editorRoute
                   onClick={clearFilter}
                   className="text-xs text-muted-foreground transition hover:text-foreground"
                 >
-                  Очистить
+                  {t("banner.catalog.clear")}
                 </button>
               </div>
             )}
@@ -219,7 +230,7 @@ export function BannerTemplateCatalog({ editorRoute = "/banner" }: { editorRoute
             <MobileScrim open={filterOpen} onClose={closeFilter} />
             {filterOpen && (
               <div className="absolute left-4 right-4 top-full z-50 mt-1 rounded-lg border border-border bg-popover p-3 text-foreground shadow-xl sm:left-auto sm:w-72">
-                <p className="mb-2 ds-h4">Категория</p>
+                <p className="mb-2 ds-h4">{t("banner.catalog.category")}</p>
                 <div className="relative">
                   <button
                     type="button"
@@ -251,7 +262,7 @@ export function BannerTemplateCatalog({ editorRoute = "/banner" }: { editorRoute
                                 : "text-foreground hover:bg-white/10"
                             }`}
                           >
-                            {opt.label}
+                            {catLabel(opt)}
                             {active && <Check size={14} />}
                           </button>
                         );
@@ -268,11 +279,11 @@ export function BannerTemplateCatalog({ editorRoute = "/banner" }: { editorRoute
               <div className="flex flex-col items-center gap-3 px-2 py-12 text-center">
                 <Search className="h-7 w-7 text-muted-foreground/40" />
                 <div className="space-y-1">
-                  <p className="text-sm font-medium text-foreground">Ничего не найдено</p>
+                  <p className="text-sm font-medium text-foreground">{t("banner.catalog.nothing")}</p>
                   <p className="ds-caption">
                     {q
-                      ? `По запросу «${query.trim()}» шаблонов нет`
-                      : "В этой категории пока нет шаблонов"}
+                      ? t("banner.catalog.noMatch", { q: query.trim() })
+                      : t("banner.catalog.emptyCategory")}
                   </p>
                 </div>
                 {(searching || filterActive) && (
@@ -284,7 +295,7 @@ export function BannerTemplateCatalog({ editorRoute = "/banner" }: { editorRoute
                     }}
                     className="rounded-lg border border-border px-3 py-1.5 text-xs text-foreground transition hover:bg-white/5"
                   >
-                    Сбросить
+                    {t("banner.resize.reset")}
                   </button>
                 )}
               </div>

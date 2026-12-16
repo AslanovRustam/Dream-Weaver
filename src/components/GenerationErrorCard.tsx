@@ -7,6 +7,7 @@
 // otherwise retry) plus a dismiss.
 import Link from "next/link";
 import { AlertTriangle, RefreshCw } from "lucide-react";
+import { useT } from "@/lib/i18n";
 
 export function GenerationErrorCard({
   message,
@@ -17,6 +18,7 @@ export function GenerationErrorCard({
   onRetry: () => void;
   onDismiss: () => void;
 }) {
+  const t = useT();
   const m = (message || "").toLowerCase();
   const kind = /402|кредит|credit|balance|недостаточно|insufficient|payment/.test(m)
     ? "credits"
@@ -27,20 +29,20 @@ export function GenerationErrorCard({
         : "generic";
   const COPY = {
     credits: {
-      title: "Закончились кредиты",
-      hint: "Пополните баланс, чтобы продолжить генерацию.",
+      title: t("pages.common.genError.credits.title"),
+      hint: t("pages.common.genError.credits.hint"),
     },
     network: {
-      title: "Проблема с соединением",
-      hint: "Проверьте интернет и попробуйте ещё раз.",
+      title: t("pages.common.genError.network.title"),
+      hint: t("pages.common.genError.network.hint"),
     },
     filter: {
-      title: "Запрос отклонён фильтром",
-      hint: "Измените тематику или тексты и попробуйте снова.",
+      title: t("pages.common.genError.filter.title"),
+      hint: t("pages.common.genError.filter.hint"),
     },
     generic: {
-      title: "Не удалось сгенерировать",
-      hint: "Попробуйте ещё раз. Если повторяется — напишите в поддержку.",
+      title: t("pages.common.genError.generic.title"),
+      hint: t("pages.common.genError.generic.hint"),
     },
   } as const;
   const copy = COPY[kind];
@@ -65,7 +67,7 @@ export function GenerationErrorCard({
                 href="/billing?tab=credits"
                 className="inline-flex items-center gap-2 rounded-lg bg-accent-green px-4 py-2 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
               >
-                Пополнить кредиты
+                {t("pages.common.genError.topUp")}
               </Link>
             ) : (
               <button
@@ -74,7 +76,7 @@ export function GenerationErrorCard({
                 className="inline-flex items-center gap-2 rounded-lg bg-accent-green px-4 py-2 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
               >
                 <RefreshCw className="h-4 w-4" />
-                Попробовать снова
+                {t("pages.common.retry")}
               </button>
             )}
             <button
@@ -82,7 +84,7 @@ export function GenerationErrorCard({
               onClick={onDismiss}
               className="rounded-lg border border-border px-4 py-2 text-sm text-foreground transition hover:bg-white/5"
             >
-              Закрыть
+              {t("pages.common.close")}
             </button>
           </div>
         </div>

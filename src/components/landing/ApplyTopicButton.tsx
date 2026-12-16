@@ -15,21 +15,13 @@ import { useAuthGate } from "@/components/AuthGate";
 import { apiFetch } from "@/lib/api-client";
 import type { LandingExtras, LandingKind } from "@/lib/landingKit";
 import { applyBlockTexts, enabledBlocks } from "@/components/landing/LandingBlocksPicker";
+import { translate, useT } from "@/lib/i18n";
 
 type Field = "headline" | "cta" | "bg" | "character" | "icon" | "teams";
 
 /** В теме несколько персонажей («супермен и бетмен», «Zeus vs Hades») — тогда второй встаёт справа. */
 export const topicHasPair = (topic: string) =>
   /\s(и|and|vs\.?|против|&)\s|,/i.test(` ${topic.trim()} `);
-
-const LABELS: Record<Field, string> = {
-  headline: "заголовок",
-  bg: "фон",
-  character: "персонаж",
-  icon: "иконки",
-  teams: "команды",
-  cta: "кнопка",
-};
 
 export function ApplyTopicButton({
   topic,
@@ -44,13 +36,14 @@ export function ApplyTopicButton({
   /** Блоки лендинга: тексты отмеченных — тоже под тему (/api/landing-blocks). */
   blocks?: { extras: LandingExtras; kind: LandingKind; onExtras: (update: (x: LandingExtras) => LandingExtras) => void };
 }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const { isGuest, openGate } = useAuthGate();
   const ready = topic.trim().length > 0;
 
   const run = async () => {
     if (!ready || busy) return;
-    if (isGuest) return openGate("Подбор по теме — после входа");
+    if (isGuest) return openGate(t("landing.topic.gate"));
     setBusy(true);
     try {
       const ids = blocks ? enabledBlocks(blocks.extras, blocks.kind) : [];
@@ -86,13 +79,13 @@ export function ApplyTopicButton({
           return null;
         }),
       );
-      const ok = [...new Set(done.filter((f): f is Field => !!f))].map((f) => LABELS[f]);
-      if (await blocksDone) ok.push(`тексты блоков (${ids.length})`);
+      const ok = [...new Set(done.filter((f): f is Field => !!f))].map((f) => translate(`landing.topic.f.${f}`));
+      if (await blocksDone) ok.push(t("landing.topic.blockTexts", { n: ids.length }));
       if (ok.length)
         toast.success(
-          `Тема применена: ${ok.join(", ")}. Теперь генерируйте картинки — они будут под новую тему.`,
+          t("landing.topic.applied", { list: ok.join(", ") }),
         );
-      else toast.error("Не удалось подобрать — попробуйте ещё раз");
+      else toast.error(t("landing.topic.fail"));
     } finally {
       setBusy(false);
     }
@@ -106,7 +99,7 @@ export function ApplyTopicButton({
       className="mt-2 inline-flex h-9 items-center gap-2 rounded-lg bg-accent-green px-3 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
     >
       {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />}
-      Применить тему
+      {t("landing.topic.apply")}
     </button>
   );
 }

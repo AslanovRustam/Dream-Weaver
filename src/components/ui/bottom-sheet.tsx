@@ -2,6 +2,8 @@
 
 import { X } from "lucide-react";
 
+import { translate } from "@/lib/i18n";
+
 import { MobileScrim } from "@/components/MobileScrim";
 
 // Mobile bottom sheet (slides up from the bottom edge, ≤sm only). Extracted from
@@ -35,7 +37,7 @@ export function BottomSheet({
             <button
               type="button"
               onClick={onClose}
-              aria-label="Закрыть"
+              aria-label={translate("shared.ui.close")}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:text-foreground"
             >
               <X className="h-4 w-4" />

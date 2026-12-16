@@ -15,7 +15,9 @@ import { RotateCcw } from "lucide-react";
 
 import { useAuthGate } from "@/components/AuthGate";
 import { AutoSteps, type AutoStep } from "@/components/simple/AutoSteps";
-import { TzInputBox, type TzExample } from "@/components/simple/TzInputBox";
+import { TzInputBox, tzExample, type TzExample } from "@/components/simple/TzInputBox";
+import { translate, useT } from "@/lib/i18n";
+import { sceneName } from "@/lib/i18n/labels";
 import { JobRow, TzJobCard } from "@/components/simple/TzJobCard";
 import { TzPlanGate } from "@/components/simple/TzPlanGate";
 import {
@@ -66,60 +68,20 @@ type AutoState = {
   interrupted?: boolean;
 };
 
-const EXAMPLES: TzExample[] = [
-  {
-    label: "Колесо фортуны",
-    text: "Лендинг для казино: крути колесо — выиграй 150% на первый депозит + 100 фриспинов. Русский язык, неон и золото, ночной Лас-Вегас. Кнопка «Забрать бонус». 18+.",
-  },
-  {
-    label: "Матч-прогноз",
-    text: "Лендинг под матч Реал — Барселона, 26 октября: угадай исход, фрибет 1 000 ₽ за первую ставку. Русский язык, вечерний стадион, прожекторы. Кнопка «Сделать ставку». 18+.",
-  },
-  {
-    label: "Плинко",
-    text: "Промо-лендинг игры Plinko: брось шарик — до ×1000 и 50 фриспинов новым игрокам. Английский язык, неоновый розово-фиолетовый стиль. Кнопка «Play now». 18+.",
-  },
-  {
-    label: "Страница бонуса без игры",
-    text: "Простая страница без мини-игры: приветственный пакет 200% до 30 000 ₽ + 150 фриспинов, преимущества, шаги «регистрация → депозит → игра», отзывы. Русский язык, тёмный строгий стиль с золотом. 18+.",
-  },
-];
+const EXAMPLES: TzExample[] = ["wheel", "match", "plinko", "blocks"].map((id) => tzExample(`simple.examples.landing.${id}`));
 
-const TYPE_LABEL: Record<LandingPlanType, string> = {
-  blocks: "Блочный лендинг",
-  wheel: "Колесо фортуны",
-  slot: "Слот-машина",
-  crash: "Crash-игра",
-  match: "Матч-прогноз",
-  scene: "Премиум-сцена",
-};
+const TYPE_LABEL = (type: LandingPlanType) => translate(`simple.landing.type.${type}`);
 
-const OPEN_LABEL: Record<Exclude<LandingPlanType, "blocks" | "scene">, string> = {
-  wheel: "Открываю конструктор колеса",
-  slot: "Открываю конструктор слота",
-  crash: "Открываю конструктор crash-игры",
-  match: "Открываю конструктор матч-прогноза",
-};
+const KIT_LABEL = (b: LandingKitBlock) => translate(`simple.landing.kit.${b}`);
 
-const KIT_LABEL: Record<LandingKitBlock, string> = {
-  bonuses: "бонусы",
-  games: "игры",
-  trust: "доверие",
-  steps: "шаги",
-  winners: "лента выигрышей",
-  timer: "таймер",
-  reviews: "отзывы",
-  faq: "FAQ",
-};
-
-const sceneLabel = (id: string | null) => SCENES.find((s) => s.id === id)?.label ?? id ?? "";
-const typeName = (p: LandingPlan) => TYPE_LABEL[p.type] + (p.type === "scene" ? ` «${sceneLabel(p.scene)}»` : "");
+const sceneLabel = (id: string | null) => (id ? sceneName(id, SCENES.find((s) => s.id === id)?.label ?? id) : "");
+const typeName = (p: LandingPlan) => TYPE_LABEL(p.type) + (p.type === "scene" ? ` «${sceneLabel(p.scene)}»` : "");
 const finalLabel = (p: LandingPlan) =>
   p.type === "blocks"
-    ? "Собираю лендинг из блоков и открываю редактор"
+    ? translate("simple.landing.buildBlocks")
     : p.type === "scene"
-      ? `Открываю конструктор сцены «${sceneLabel(p.scene)}»`
-      : OPEN_LABEL[p.type];
+      ? translate("simple.landing.openScene", { scene: sceneLabel(p.scene) })
+      : translate(`simple.landing.open.${p.type}`);
 
 /** Уменьшить картинку из ТЗ, чтобы проект влез в localStorage (webp — с прозрачностью). */
 function shrinkImage(src: string, maxPx: number): Promise<string> {
@@ -154,6 +116,7 @@ export function SimpleLandingPanel({
   /** Сохранить проект блочного лендинга и открыть редактор (как «Сгенерировать»). */
   openBlocks: (input: LandingInput, overrides: LandingTextOverrides) => void;
 }) {
+  const t = useT();
   const router = useRouter();
   const { isGuest, openGate } = useAuthGate();
   const [auto, setAuto] = useState<AutoState | null>(null);
@@ -237,14 +200,14 @@ export function SimpleLandingPanel({
 
   /** ТЗ понято: решить тип лендинга; с вопросами движка — сначала план и ответы. */
   const decide = async (u: TzUnderstood, input: TzRunInput, allowGate: boolean) => {
-    say("Решаю тип лендинга");
+    say(t("simple.landing.deciding"));
     let plan = normalizeLandingPlan(u.job.plan ?? {});
     if (!plan.language) plan = { ...plan, language: u.job.language };
     // Галочки нет (ТЗ из другого инструмента) — мини-игра разрешена.
     const forcedBlocks = input.options.mechanic === false && plan.type !== "blocks";
     if (forcedBlocks) plan = { ...plan, type: "blocks", scene: null };
     patch({ u, plan, forcedBlocks, input });
-    say(`Решение: ${typeName(plan)}`);
+    say(t("simple.common.decision", { x: typeName(plan) }));
     // Блочный лендинг бесплатный; цену картинок механики покажет её конструктор.
     if (allowGate && needsReview(u, plan.type === "blocks" ? 0 : null)) {
       patch({ phase: "review" });
@@ -260,7 +223,7 @@ export function SimpleLandingPanel({
       const u = await understandTz(input, "landing", [], (m) => say(m));
       await decide(u, input, allowGate);
     } catch (e) {
-      patch({ phase: "error", error: e instanceof Error ? e.message : "Не удалось разобрать ТЗ" });
+      patch({ phase: "error", error: e instanceof Error ? e.message : t("simple.common.tzFail") });
     }
   };
 
@@ -269,7 +232,7 @@ export function SimpleLandingPanel({
       openGate();
       return;
     }
-    void rememberLastTz(input, TOOL, "Лендинг-генератор").catch(() => {});
+    void rememberLastTz(input, TOOL, t("simple.landing.toolName")).catch(() => {});
     set({ phase: "reading", log: [], input });
     void understandAndGo(input, true);
   };
@@ -282,7 +245,7 @@ export function SimpleLandingPanel({
       if (clar.trim()) await understandAndGo(withClarifications(a.input, clar), false);
       else await proceed(a.u, a.plan, a.input);
     } catch (e) {
-      patch({ phase: "error", error: e instanceof Error ? e.message : "Не удалось продолжить" });
+      patch({ phase: "error", error: e instanceof Error ? e.message : t("simple.common.continueFail") });
     }
   };
 
@@ -297,7 +260,7 @@ export function SimpleLandingPanel({
     if (a.u) {
       patch({ error: undefined, interrupted: false });
       void decide(a.u, a.input, false).catch((e) =>
-        patch({ phase: "error", error: e instanceof Error ? e.message : "Не удалось продолжить" }),
+        patch({ phase: "error", error: e instanceof Error ? e.message : t("simple.common.continueFail") }),
       );
     } else void understandAndGo(a.input, true);
   };
@@ -318,9 +281,9 @@ export function SimpleLandingPanel({
       if (h) {
         set({ phase: "reading", log: [], input: h.input });
         if (h.understood.job.product === "landing") {
-          say("ТЗ передано из другого инструмента");
+          say(t("simple.common.handoff"));
           await decide(h.understood, h.input, true).catch((e) =>
-            patch({ phase: "error", error: e instanceof Error ? e.message : "Не удалось продолжить" }),
+            patch({ phase: "error", error: e instanceof Error ? e.message : t("simple.common.continueFail") }),
           );
         } else await understandAndGo(h.input, true);
         return;
@@ -328,16 +291,16 @@ export function SimpleLandingPanel({
       const snap = await loadAutoSnapshot<AutoState>(TOOL).catch(() => null);
       if (!snap || autoRef.current) return;
       const midRun = snap.phase === "reading" || snap.phase === "building" || snap.phase === "opening";
-      set(midRun ? { ...snap, phase: "error", error: "Прервано перезагрузкой", interrupted: true } : snap);
+      set(midRun ? { ...snap, phase: "error", error: t("simple.common.interrupted"), interrupted: true } : snap);
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const plan = auto?.plan;
   const steps: AutoStep[] = [
-    { id: "reading", label: "Читаю ТЗ, файлы и ссылки" },
-    { id: "review", label: auto?.phase === "review" ? "Жду ответов на вопросы по ТЗ" : "Решаю тип лендинга" },
-    { id: "final", label: plan ? finalLabel(plan) : "Собираю лендинг" },
+    { id: "reading", label: t("simple.common.reading") },
+    { id: "review", label: auto?.phase === "review" ? t("simple.common.waitAnswers") : t("simple.landing.deciding") },
+    { id: "final", label: plan ? finalLabel(plan) : t("simple.landing.building") },
   ];
   const current = (() => {
     if (!auto || auto.phase === "done") return null;
@@ -349,25 +312,24 @@ export function SimpleLandingPanel({
 
   const decisionRows = plan ? (
     <>
-      <JobRow label="Тип лендинга">
+      <JobRow label={t("simple.landing.row.type")}>
         {typeName(plan)}
-        {auto?.forcedBlocks ? " — мини-игра выключена" : plan.why ? ` — ${plan.why}` : ""}
+        {auto?.forcedBlocks ? ` — ${t("simple.landing.gameOff")}` : plan.why ? ` — ${plan.why}` : ""}
       </JobRow>
-      {plan.headline ? <JobRow label="Заголовок">{plan.headline}</JobRow> : null}
-      {plan.sub ? <JobRow label="Подзаголовок">{plan.sub}</JobRow> : null}
-      {plan.cta ? <JobRow label="Кнопка">{plan.cta}</JobRow> : null}
-      {plan.offer ? <JobRow label="Оффер на странице">{plan.offer}</JobRow> : null}
-      <JobRow label="Блоки">
+      {plan.headline ? <JobRow label={t("simple.common.row.headline")}>{plan.headline}</JobRow> : null}
+      {plan.sub ? <JobRow label={t("simple.common.row.sub")}>{plan.sub}</JobRow> : null}
+      {plan.cta ? <JobRow label={t("simple.common.row.cta")}>{plan.cta}</JobRow> : null}
+      {plan.offer ? <JobRow label={t("simple.common.row.pageOffer")}>{plan.offer}</JobRow> : null}
+      <JobRow label={t("simple.landing.row.blocks")}>
         {plan.type === "blocks"
           ? LANDING_SECTIONS.filter((s) => plan.blocks.includes(s.id))
               .map((s) => s.label)
               .join(", ")
-          : plan.kitBlocks.map((b) => KIT_LABEL[b]).join(", ")}
+          : plan.kitBlocks.map((b) => KIT_LABEL(b)).join(", ")}
       </JobRow>
       {plan.type === "blocks" && blockLang !== (plan.language || "ru") ? (
-        <JobRow label="Язык блоков">
-          Готовые тексты блоков есть на русском, украинском и английском — служебные подписи будут на{" "}
-          {blockLang === "en" ? "английском" : blockLang === "uk" ? "украинском" : "русском"}, тексты из ТЗ — как в ТЗ.
+        <JobRow label={t("simple.landing.row.blockLang")}>
+          {t("simple.landing.blockLangNote", { lang: t(`simple.landing.blockLangIn.${blockLang === "en" || blockLang === "uk" ? blockLang : "ru"}`) })}
         </JobRow>
       ) : null}
     </>
@@ -381,8 +343,8 @@ export function SimpleLandingPanel({
           tool={TOOL}
           examples={EXAMPLES}
           busy={busy}
-          estimate="Разбор ТЗ и блочный лендинг — бесплатно. Картинки для лендинга с мини-игрой сгенерирует её конструктор, по своим ценам."
-          options={[{ id: "mechanic", label: "Можно с мини-игрой: колесо, слот, сцена", default: true }]}
+          estimate={t("simple.landing.estimate")}
+          options={[{ id: "mechanic", label: t("simple.landing.optMechanic"), default: true }]}
           onRun={run}
         />
       </div>
@@ -396,14 +358,14 @@ export function SimpleLandingPanel({
             error={auto.phase === "error" ? auto.error : undefined}
             log={auto.log}
             onRetry={auto.input ? retry : undefined}
-            retryLabel={auto.interrupted ? "Продолжить" : "Повторить"}
+            retryLabel={auto.interrupted ? t("simple.common.continue") : t("simple.common.retry")}
           />
 
           {auto.phase === "review" && auto.u && plan ? (
             <TzPlanGate
               u={auto.u}
               cost={plan.type === "blocks" ? 0 : null}
-              costNote={plan.type === "blocks" ? undefined : "Картинки для мини-игры сгенерирует её конструктор — цену покажет он."}
+              costNote={plan.type === "blocks" ? undefined : t("simple.landing.costNote")}
               busy={busy}
               onRun={(c) => void runReviewed(c)}
               onEdit={() => set(null)}
@@ -420,7 +382,7 @@ export function SimpleLandingPanel({
               onClick={() => set(null)}
               className="flex w-fit items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs text-muted-foreground transition hover:border-foreground/40 hover:text-foreground"
             >
-              <RotateCcw className="h-3.5 w-3.5" /> Новое ТЗ
+              <RotateCcw className="h-3.5 w-3.5" /> {t("simple.common.newTz")}
             </button>
           ) : null}
         </div>

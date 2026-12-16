@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Check, Download, Loader2, Monitor, Pipette, Smartphone, Sparkles } from "lucide-react";
 import { toast } from "sonner";
+import { useT } from "@/lib/i18n";
 
 import { SuggestButton } from "@/components/landing/SuggestButton";
 import { BrandLookup } from "@/components/BrandLookup";
@@ -60,14 +61,15 @@ type Side = "home" | "away";
 // odds, kick-off countdown, bonus offer. Nothing is played on the page —
 // the odds buttons and the CTA all lead to the sportsbook (ctaUrl).
 export function MatchLandingApp() {
+  const tr = useT();
   const gen = useGeneration();
   const { isGuest, openGate } = useAuthGate();
   const { user } = useAuth();
   /** Скачать и сохранить в «Мои проекты» — откроется из истории в том же виде. */
   const downloadAndSave = (file: string, html: string) => {
     downloadText(file, html);
-    void saveProject({ kind: "landing-match", name: `${headline || "Матч-прогноз"} — ${brand}`, uid: user?.id }).then((r) => {
-      if (r === "saved") toast.success("Сохранено в «Мои проекты»");
+    void saveProject({ kind: "landing-match", name: `${headline || tr("landing.match.title")} — ${brand}`, uid: user?.id }).then((r) => {
+      if (r === "saved") toast.success(tr("landing.common.savedToProjects"));
     });
   };
   const [brand, setBrand] = useState("LOGO");
@@ -281,7 +283,7 @@ export function MatchLandingApp() {
             .map((side) => crestStep(side, teams[side].trim())),
         ]);
       })();
-      toast.success("Данные баннера перенесены — собираем лендинг…");
+      toast.success(tr("landing.common.bannerTransferred"));
     } catch {
       /* ignore */
     }
@@ -324,7 +326,7 @@ export function MatchLandingApp() {
     const res = await apiFetch("/api/generate-email-hero", { method: "POST", json: payload });
     const data = await res.json();
     if (!res.ok || !data.imageUrl) {
-      throw new Error([data?.error || "Не удалось сгенерировать", data?.detail].filter(Boolean).join(" — "));
+      throw new Error([data?.error || tr("landing.common.genFailed"), data?.detail].filter(Boolean).join(" — "));
     }
     return data.imageUrl as string;
   };
@@ -345,7 +347,7 @@ export function MatchLandingApp() {
       );
       return true;
     } catch (e) {
-      setGenError(e instanceof Error ? e.message : "Ошибка запроса");
+      setGenError(e instanceof Error ? e.message : tr("landing.common.requestError"));
       return false;
     } finally {
       setGenning(false);
@@ -377,7 +379,7 @@ export function MatchLandingApp() {
         setCharImages((c) => ({ ...c, [side]: trimmed }));
         return true;
       }
-      throw new Error([data?.error, data?.detail].filter(Boolean).join(" — ") || "Не удалось сгенерировать");
+      throw new Error([data?.error, data?.detail].filter(Boolean).join(" — ") || tr("landing.common.genFailed"));
     } catch {
       try {
         const raw = await genImage({ presetTemplate: characterPreset(prompt, side), aspectRatio: "3:4", feature: "landing-character" });
@@ -385,7 +387,7 @@ export function MatchLandingApp() {
         setCharImages((c) => ({ ...c, [side]: cut }));
         return true;
       } catch (e) {
-        setGenError(e instanceof Error ? e.message : "Ошибка запроса");
+        setGenError(e instanceof Error ? e.message : tr("landing.common.requestError"));
         return false;
       }
     } finally {
@@ -400,7 +402,7 @@ export function MatchLandingApp() {
     }
     const team = teams[side].trim();
     if (!team) {
-      toast.error("Сначала введите название команды");
+      toast.error(tr("landing.match.needTeam"));
       return false;
     }
     setCrestGenning(side);
@@ -412,14 +414,14 @@ export function MatchLandingApp() {
       });
       const data = await res.json();
       if (!res.ok || !data.imageUrl) {
-        throw new Error([data?.error, data?.detail].filter(Boolean).join(" — ") || "Не удалось сгенерировать");
+        throw new Error([data?.error, data?.detail].filter(Boolean).join(" — ") || tr("landing.common.genFailed"));
       }
       const trimmed = await trimTransparent(data.imageUrl);
       setCrests((c) => ({ ...c, [side]: trimmed }));
-      toast.success(`Эмблема «${team}» сгенерирована`);
+      toast.success(tr("landing.match.crestGenerated", { team }));
       return true;
     } catch (e) {
-      setGenError(e instanceof Error ? e.message : "Ошибка запроса");
+      setGenError(e instanceof Error ? e.message : tr("landing.common.requestError"));
       return false;
     } finally {
       setCrestGenning(null);
@@ -479,7 +481,7 @@ export function MatchLandingApp() {
   useProjectAutosave({
     uid: user?.id,
     art: [bgImage, charImages, crests, extras],
-    save: () => saveProject({ kind: "landing-match", name: `${headline || "Матч-прогноз"} — ${brand}`, uid: user?.id }),
+    save: () => saveProject({ kind: "landing-match", name: `${headline || tr("landing.match.title")} — ${brand}`, uid: user?.id }),
   });
 
   /**
@@ -490,7 +492,7 @@ export function MatchLandingApp() {
    */
   const bgStep = (themeText: string, ref?: string): AssetStep => ({
     id: "bg",
-    label: "Фон лендинга",
+    label: tr("landing.common.bgStep"),
     credits: BG_PRICE,
     blocking: true,
     run: () => generateBg(themeText, ref),
@@ -501,7 +503,7 @@ export function MatchLandingApp() {
   });
   const charStep = (side: "left" | "right", prompt: string, ref?: string): AssetStep => ({
     id: `char-${side}`,
-    label: side === "left" ? "Персонаж слева" : "Персонаж справа",
+    label: side === "left" ? tr("landing.common.charLeft") : tr("landing.common.charRight"),
     credits: CHAR_PRICE,
     run: () => generateCharacter(side, prompt, ref),
     server: {
@@ -511,7 +513,7 @@ export function MatchLandingApp() {
   });
   const crestStep = (side: Side, team: string): AssetStep => ({
     id: `crest-${side}`,
-    label: `Эмблема: ${team}`,
+    label: tr("landing.match.crestStep", { team }),
     credits: CREST_PRICE,
     run: () => generateCrest(side),
     server: {
@@ -535,7 +537,7 @@ export function MatchLandingApp() {
       const a = await analyzeSeedBanner(dataUrl, "crash");
       setSeedAnalyzing(false);
       if (!a) {
-        toast.error("Не удалось разобрать баннер — поля оставили как есть");
+        toast.error(tr("landing.common.bannerParseFail"));
         return;
       }
       if (a.headline) setHeadline(a.headline.toUpperCase());
@@ -543,7 +545,7 @@ export function MatchLandingApp() {
       if (a.accent) setAccent(a.accent);
       if (a.bgPrompt) setTheme(a.bgPrompt);
       if (a.charPrompt) setCharPrompts((p) => ({ ...p, left: a.charPrompt as string }));
-      toast.success("Баннер разобран — поля заполнены, можно генерировать ассеты");
+      toast.success(tr("landing.common.bannerParsed"));
     })();
   };
   const assetSteps = (): AssetStep[] => {
@@ -598,10 +600,10 @@ export function MatchLandingApp() {
   };
   const autopilot = useMechanicAutopilot({
     mechanic: "match",
-    label: "Матч-прогноз",
+    label: tr("landing.match.title"),
     art: () => [
-      { id: "crest-home", label: "эмблема хозяев", credits: CREST_PRICE },
-      { id: "crest-away", label: "эмблема гостей", credits: CREST_PRICE },
+      { id: "crest-home", label: tr("landing.match.crestHome"), credits: CREST_PRICE },
+      { id: "crest-away", label: tr("landing.match.crestAway"), credits: CREST_PRICE },
     ],
     kind: "sport",
     setMode: setToolMode,
@@ -621,7 +623,7 @@ export function MatchLandingApp() {
     },
   });
   const extrasCredits = extrasAssets.allSteps().reduce((sum, s) => sum + s.credits, 0);
-  const simpleEstimate = `Графика ≈ ${BG_PRICE + CHAR_PRICE + 2 * CREST_PRICE + extrasCredits}–${BG_PRICE + 2 * CHAR_PRICE + 2 * CREST_PRICE + extrasCredits} кр.: фон, 1–2 персонажа, 2 эмблемы, картинки блоков. Без галочки — только тексты, матч и блоки.`;
+  const simpleEstimate = tr("landing.match.estimate", { min: BG_PRICE + CHAR_PRICE + 2 * CREST_PRICE + extrasCredits, max: BG_PRICE + 2 * CHAR_PRICE + 2 * CREST_PRICE + extrasCredits });
 
   const inputCls = "h-11 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green";
   const sportMeta = SPORTS.find((s) => s.id === sport) ?? SPORTS[0];
@@ -635,7 +637,7 @@ export function MatchLandingApp() {
             type="button"
             role="checkbox"
             aria-checked={charOn[side]}
-            aria-label={`${title} — показывать на лендинге`}
+            aria-label={tr("landing.common.showOnLanding", { title })}
             onClick={() => setCharOn((c) => ({ ...c, [side]: !c[side] }))}
             className="flex items-center gap-1.5 text-[11px] text-muted-foreground transition hover:text-foreground"
           >
@@ -648,7 +650,7 @@ export function MatchLandingApp() {
             >
               <Check className="h-3 w-3" />
             </span>
-            {charOn[side] ? "На лендинге" : "Выключен"}
+            {charOn[side] ? tr("landing.common.onLanding") : tr("landing.common.off")}
           </button>
         ) : null}
       </div>
@@ -658,7 +660,7 @@ export function MatchLandingApp() {
           rows={2}
           value={charPrompts[side]}
           onChange={(e) => setCharPrompts((p) => ({ ...p, [side]: e.target.value }))}
-          placeholder="Опишите персонажа / болельщика"
+          placeholder={tr("landing.match.describeFan")}
         />
         <SuggestButton topic={topic} field="character" mechanic="match" onFill={(t) => setCharPrompts((p) => ({ ...p, [side]: t }))} />
       </div>
@@ -669,7 +671,7 @@ export function MatchLandingApp() {
           disabled={charGenning !== null || !charPrompts[side].trim()}
           className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-green px-3 text-xs font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:opacity-60"
         >
-          {charGenning === side ? "Генерирую…" : `${chars[side] ? "Заменить" : "Генерация"} · ${CHAR_PRICE}`}
+          {charGenning === side ? tr("landing.common.generating") : `${chars[side] ? tr("landing.common.replace") : tr("landing.common.generate")} · ${CHAR_PRICE}`}
         </button>
         {chars[side] ? <img src={chars[side]} alt="" className="h-9 w-9 shrink-0 rounded-md border border-border bg-white/5 object-contain" /> : null}
       </div>
@@ -682,11 +684,11 @@ export function MatchLandingApp() {
         <span className="text-xs font-semibold text-foreground">{title}</span>
         {crests[side] ? (
           <button type="button" onClick={() => setCrests((c) => ({ ...c, [side]: "" }))} className="text-[11px] text-muted-foreground transition hover:text-foreground">
-            Убрать эмблему
+            {tr("landing.match.removeCrest")}
           </button>
         ) : null}
       </div>
-      <input className={`${inputCls} text-xs`} value={teams[side]} onChange={(e) => setTeams((t) => ({ ...t, [side]: e.target.value }))} placeholder="Название команды" />
+      <input className={`${inputCls} text-xs`} value={teams[side]} onChange={(e) => setTeams((t) => ({ ...t, [side]: e.target.value }))} placeholder={tr("landing.match.teamName")} />
       <div className="mt-2 flex items-center gap-2">
         <button
           type="button"
@@ -695,7 +697,7 @@ export function MatchLandingApp() {
           className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-green px-3 text-xs font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:opacity-60"
         >
           {crestGenning === side ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-          {crestGenning === side ? "Генерирую…" : `${crests[side] ? "Заменить" : "Эмблема"} · ${CREST_PRICE}`}
+          {crestGenning === side ? tr("landing.common.generating") : `${crests[side] ? tr("landing.common.replace") : tr("landing.match.crest")} · ${CREST_PRICE}`}
         </button>
         {crests[side] ? <img src={crests[side]} alt="" className="h-9 w-9 shrink-0 rounded-md border border-border bg-black/10 object-contain" /> : null}
       </div>
@@ -746,12 +748,12 @@ export function MatchLandingApp() {
         <header>
           <div className="mb-3 flex items-center justify-between gap-2">
             <Link href="/landing" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition hover:text-foreground">
-              <ArrowLeft className="h-4 w-4" /> К шаблонам лендингов
+              <ArrowLeft className="h-4 w-4" /> {tr("landing.common.backToTemplates")}
             </Link>
             <button
               type="button"
               onClick={() => {
-                if (!window.confirm("Сбросить все настройки лендинга к значениям по умолчанию?")) return;
+                if (!window.confirm(tr("landing.common.resetConfirm"))) return;
                 try {
                   window.localStorage.removeItem(DRAFT_KEY);
                   forgetProject(DRAFT_KEY);
@@ -762,13 +764,13 @@ export function MatchLandingApp() {
               }}
               className="shrink-0 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:border-border/80 hover:text-foreground"
             >
-              Сбросить по умолчанию
+              {tr("landing.common.resetDefaults")}
             </button>
           </div>
-          <p className="ds-overline text-accent-green">Лендинг · Sport</p>
-          <h1 className="ds-h1 mt-1">Матч-прогноз</h1>
+          <p className="ds-overline text-accent-green">{tr("landing.match.overline")}</p>
+          <h1 className="ds-h1 mt-1">{tr("landing.match.title")}</h1>
           <p className="ds-body mt-2 text-muted-foreground">
-            Лендинг под конкретный матч: команды, коэффициенты, таймер до начала и оффер. Ставка не делается на странице — коэффициенты и кнопка ведут на букмекера.
+            {tr("landing.match.subtitle")}
           </p>
         </header>
 
@@ -780,15 +782,15 @@ export function MatchLandingApp() {
             busy={autopilot.busy || genning || charGenning !== null || crestGenning !== null}
             estimate={simpleEstimate}
             examples={MECHANIC_EXAMPLES.match}
-            artLabel="фон, персонажи, эмблемы команд, картинки блоков"
+            artLabel={tr("landing.match.artLabel")}
             rows={(p) => {
               const d = matchDecisions(p, { sport });
               const t = d.teams ?? teams;
               return [
-                { label: "Матч", value: `${t.home} — ${t.away}${d.event ? ` · ${d.event}` : ""}` },
-                { label: "Вид спорта", value: SPORTS.find((s) => s.id === d.sport)?.label ?? d.sport },
-                ...(d.prize ? [{ label: "Приз", value: `${[d.prize.amount, d.prize.currency].filter(Boolean).join(" ")}${d.terms ? ` · ${d.terms}` : ""}` }] : []),
-                ...(p.icon ? [{ label: "Эмблемы", value: p.icon }] : []),
+                { label: tr("landing.match.match"), value: `${t.home} — ${t.away}${d.event ? ` · ${d.event}` : ""}` },
+                { label: tr("landing.match.sportType"), value: (SPORTS.some((s) => s.id === d.sport) ? tr(`landing.match.sport.${d.sport}`) : d.sport) },
+                ...(d.prize ? [{ label: tr("landing.common.prize"), value: `${[d.prize.amount, d.prize.currency].filter(Boolean).join(" ")}${d.terms ? ` · ${d.terms}` : ""}` }] : []),
+                ...(p.icon ? [{ label: tr("landing.match.crests"), value: p.icon }] : []),
               ];
             }}
             art={assetRun}
@@ -806,7 +808,7 @@ export function MatchLandingApp() {
 
         <div>
           <label className="mb-2 block ds-h4">
-            Тематика <span className="text-accent-green">*</span>
+            {tr("landing.common.topic")} <span className="text-accent-green">*</span>
           </label>
           <textarea
             data-tour="landing-topic"
@@ -814,11 +816,10 @@ export function MatchLandingApp() {
             rows={2}
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
-            placeholder="Что хотите на лендинге: вид спорта, оффер, визуал…"
+            placeholder={tr("landing.match.topicPlaceholder")}
           />
           <p className="mt-1.5 ds-caption">
-            Обязательно. Ввели или сменили тематику — жмите «Применить тему»: ИИ перепишет заголовок, кнопку и промпты картинок под неё.
-            Отдельное поле можно переподобрать ✨ рядом с ним.
+            {tr("landing.common.topicHint")}{" "}{tr("landing.common.topicHint2")}
           </p>
           <ApplyTopicButton
             topic={topic}
@@ -849,19 +850,19 @@ export function MatchLandingApp() {
 
         <div>
           <div className="mb-2 flex items-center gap-1.5">
-            <label className="ds-h4">Цветовая гамма</label>
+            <label className="ds-h4">{tr("landing.common.colorScheme")}</label>
             <Pipette className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
           </div>
           <input
             type="color"
             value={/^#[0-9a-fA-F]{6}$/.test(accent) ? accent : "#38bdf8"}
             onChange={(e) => setAccent(e.target.value)}
-            aria-label="Акцентный цвет"
+            aria-label={tr("landing.common.accentColor")}
             className="h-10 w-10 cursor-pointer rounded-lg border border-border bg-elevated p-0 [&::-moz-color-swatch]:rounded-[6px] [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch]:rounded-[6px] [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:rounded-[6px] [&::-webkit-color-swatch-wrapper]:p-0"
           />
         </div>
 
-        <Field label="Заголовок">
+        <Field label={tr("landing.common.headline")}>
           <div className="flex items-center gap-2">
             <input className={inputCls} value={headline} onChange={(e) => setHeadline(e.target.value)} />
             <SuggestButton topic={topic} field="headline" mechanic="match" onFill={setHeadline} />
@@ -875,17 +876,17 @@ export function MatchLandingApp() {
             if (/^#[0-9a-f]{6}$/i.test(f.accentHex)) setAccent(f.accentHex);
           }}
         />
-        <Field label="Бренд">
+        <Field label={tr("landing.common.brand")}>
           {brandLogo ? (
             <div className="flex h-11 items-center gap-2">
               <img src={brandLogo} alt="" className="h-9 w-auto max-w-[140px] rounded bg-white/5 object-contain p-1" />
               <button type="button" onClick={() => setBrandLogo("")} className="text-xs text-muted-foreground transition hover:text-foreground">
-                Убрать лого
+                {tr("landing.common.removeLogo")}
               </button>
             </div>
           ) : (
             <div className="flex items-center gap-2">
-              <input className={inputCls} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Название или загрузите лого" />
+              <input className={inputCls} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder={tr("landing.common.brandPlaceholder")} />
               <label className="flex h-11 shrink-0 cursor-pointer items-center rounded-lg border border-border px-3 text-xs font-medium text-muted-foreground transition hover:border-accent-green/50 hover:text-foreground">
                 PNG
                 <input type="file" accept="image/png,image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) onLogoFile(f); }} />
@@ -894,114 +895,114 @@ export function MatchLandingApp() {
           )}
         </Field>
 
-        <CollapsibleSection title="Матч" tone="accent">
-          <Field label="Вид спорта">
+        <CollapsibleSection title={tr("landing.match.match")} tone="accent">
+          <Field label={tr("landing.match.sportType")}>
             <select className={`${inputCls} appearance-none`} value={sport} onChange={(e) => setSport(e.target.value as MatchSport)}>
               {SPORTS.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.emoji} {s.label}
+                  {s.emoji} {tr(`landing.match.sport.${s.id}`)}
                 </option>
               ))}
             </select>
-            <p className="mt-1 ds-caption">{sportMeta.hasDraw ? "Три исхода: П1 / Ничья / П2." : "Два исхода: П1 / П2 — ничьей нет."}</p>
+            <p className="mt-1 ds-caption">{sportMeta.hasDraw ? tr("landing.match.threeOutcomes") : tr("landing.match.twoOutcomes")}</p>
           </Field>
-          <Field label="Турнир / дата (строка над карточкой)">
+          <Field label={tr("landing.match.eventField")}>
             <input className={inputCls} value={eventName} onChange={(e) => setEventName(e.target.value)} placeholder="Финал кубка · Суббота 21:00" />
           </Field>
           <div className="mt-3 flex items-center justify-between">
-            <span className="ds-h4">Команды</span>
+            <span className="ds-h4">{tr("landing.match.teams")}</span>
             <div className="flex items-center gap-1.5">
-              <span className="ds-caption">Придумать пару</span>
+              <span className="ds-caption">{tr("landing.match.suggestPair")}</span>
               <SuggestButton topic={topic} field="teams" mechanic="match" onFill={applyTeams} />
             </div>
           </div>
           <div className="mt-2 grid grid-cols-2 gap-2">
-            {renderTeam("home", "Хозяева (П1)")}
-            {renderTeam("away", "Гости (П2)")}
+            {renderTeam("home", tr("landing.match.home"))}
+            {renderTeam("away", tr("landing.match.away"))}
           </div>
-          <Field label="Стиль эмблем">
+          <Field label={tr("landing.match.crestStyle")}>
             <div className="flex items-start gap-2">
               <textarea
                 className={`${inputCls} min-h-[52px] resize-y py-2 text-xs`}
                 rows={2}
                 value={crestTheme}
                 onChange={(e) => setCrestTheme(e.target.value)}
-                placeholder={topic ? `По умолчанию — тематика лендинга: «${topic}»` : "Напр.: геральдический щит, эмаль и золото, сине-белые цвета"}
+                placeholder={topic ? tr("landing.common.topicDefault", { topic }) : tr("landing.match.crestStylePh")}
               />
               <SuggestButton topic={topic} field="icon" mechanic="match" onFill={setCrestTheme} />
             </div>
-            <p className="mt-1 ds-caption">Без генерации на карточке показываются кружки с инициалами команд.</p>
+            <p className="mt-1 ds-caption">{tr("landing.match.crestHelp")}</p>
           </Field>
         </CollapsibleSection>
 
-        <CollapsibleSection title="Коэффициенты" tone="accent">
+        <CollapsibleSection title={tr("landing.match.odds")} tone="accent">
           <div className={`grid gap-2 ${sportMeta.hasDraw ? "grid-cols-3" : "grid-cols-2"}`}>
             {(sportMeta.hasDraw ? (["home", "draw", "away"] as const) : (["home", "away"] as const)).map((k) => (
               <div key={k}>
-                <span className="mb-1 block ds-caption">{k === "home" ? "П1" : k === "draw" ? "Ничья" : "П2"}</span>
+                <span className="mb-1 block ds-caption">{tr(k === "home" ? "landing.match.p1" : k === "draw" ? "landing.match.draw" : "landing.match.p2")}</span>
                 <input className={`${inputCls} tabular-nums`} inputMode="decimal" value={odds[k]} onChange={(e) => setOdds((o) => ({ ...o, [k]: e.target.value }))} />
               </div>
             ))}
           </div>
           <div className="mt-3">
-            <span className="mb-1 block ds-caption">Формат отображения</span>
+            <span className="mb-1 block ds-caption">{tr("landing.match.oddsFormat")}</span>
             {segmented<OddsFormat>(oddsFormat, setOddsFormat, [
               ["decimal", "1.85"],
               ["american", "-118"],
               ["fractional", "17/20"],
             ])}
           </div>
-          <div className="mt-3">{toggle(highlightFavourite, setHighlightFavourite, "Подсветить фаворита (наименьший кэф)")}</div>
-          <p className="mt-2 ds-caption">Клик по коэффициенту ведёт на ссылку CTA с параметром ?pick=home|draw|away — букмекер или трекер могут предвыбрать исход.</p>
+          <div className="mt-3">{toggle(highlightFavourite, setHighlightFavourite, tr("landing.match.highlightFav"))}</div>
+          <p className="mt-2 ds-caption">{tr("landing.match.oddsHelp")}</p>
         </CollapsibleSection>
 
-        <CollapsibleSection title="Оффер" tone="accent">
-          {toggle(showOffer, setShowOffer, "Показывать плашку оффера под карточкой")}
+        <CollapsibleSection title={tr("landing.match.offer")} tone="accent">
+          {toggle(showOffer, setShowOffer, tr("landing.match.showOffer"))}
           {showOffer ? (
             <>
               <div className="mt-3">
                 {segmented<PrizeType>(prizeType, setPrizeType, [
-                  ["freebet", "Фрибет"],
-                  ["deposit", "Бонус на депозит"],
-                  ["cashback", "Кэшбек"],
+                  ["freebet", tr("landing.match.freebet")],
+                  ["deposit", tr("landing.match.deposit")],
+                  ["cashback", tr("landing.match.cashback")],
                 ])}
               </div>
               <div className="mt-3 grid grid-cols-[1fr_88px] gap-2">
                 <div>
-                  <span className="mb-1 block ds-caption">Сумма</span>
+                  <span className="mb-1 block ds-caption">{tr("landing.match.amount")}</span>
                   <input className={`${inputCls} tabular-nums`} value={prizeAmount} onChange={(e) => setPrizeAmount(e.target.value)} placeholder="500" />
                 </div>
                 <div>
-                  <span className="mb-1 block ds-caption">Валюта</span>
+                  <span className="mb-1 block ds-caption">{tr("landing.match.currency")}</span>
                   <input className={inputCls} value={prizeCurrency} onChange={(e) => setPrizeCurrency(e.target.value)} placeholder="₽" />
                 </div>
               </div>
-              <Field label="Условие / подпись">
+              <Field label={tr("landing.match.condition")}>
                 <input className={inputCls} value={offerText} onChange={(e) => setOfferText(e.target.value)} placeholder="за первую ставку на этот матч" />
               </Field>
             </>
           ) : null}
         </CollapsibleSection>
 
-        <CollapsibleSection title="Обратный отсчёт" hint="Срочность: таймер до матча">
+        <CollapsibleSection title={tr("landing.match.countdown")} hint={tr("landing.match.countdownHint")}>
           {segmented<CountdownMode>(countdownMode, setCountdownMode, [
-            ["off", "Выкл"],
-            ["minutes", "N минут с открытия"],
-            ["date", "До даты"],
+            ["off", tr("landing.match.cdOff")],
+            ["minutes", tr("landing.match.cdMinutes")],
+            ["date", tr("landing.match.cdDate")],
           ])}
           {countdownMode === "minutes" ? (
             <div className="mt-3">
-              <span className="mb-1 block ds-caption">Минут до «матча»</span>
+              <span className="mb-1 block ds-caption">{tr("landing.match.minutesTo")}</span>
               <input type="number" min={1} className={inputCls} value={countdownMinutes} onChange={(e) => setCountdownMinutes(clampInt(e.target.value, 1, 100000, 15))} />
             </div>
           ) : null}
           {countdownMode === "date" ? (
             <div className="mt-3">
-              <span className="mb-1 block ds-caption">Дата и время матча</span>
+              <span className="mb-1 block ds-caption">{tr("landing.match.matchDate")}</span>
               <input type="datetime-local" className={inputCls} value={countdownDate} onChange={(e) => setCountdownDate(e.target.value)} />
             </div>
           ) : null}
-          <p className="mt-2 ds-caption">На нуле таймер переключается в «LIVE».</p>
+          <p className="mt-2 ds-caption">{tr("landing.match.liveHint")}</p>
         </CollapsibleSection>
 
         <AssetRunPanel
@@ -1009,7 +1010,7 @@ export function MatchLandingApp() {
           running={assetRun.running}
           notEnough={assetRun.notEnough}
           credits={assetCredits}
-          title="Вся графика под тему"
+          title={tr("landing.common.allArt")}
           plan={assetSteps()}
           onStart={() => {
             if (isGuest) {
@@ -1021,8 +1022,8 @@ export function MatchLandingApp() {
           onCancel={assetRun.cancel}
         />
 
-        <CollapsibleSection title="Фон" tone="accent">
-          <Field label="Сцена (для фона)">
+        <CollapsibleSection title={tr("landing.common.bg")} tone="accent">
+          <Field label={tr("landing.match.sceneField")}>
             <div className="flex items-start gap-2">
               <textarea className={`${inputCls} min-h-[70px] resize-y py-2`} rows={2} value={theme} onChange={(e) => setTheme(e.target.value)} />
               <SuggestButton topic={topic} field="bg" mechanic="match" onFill={setTheme} />
@@ -1035,32 +1036,32 @@ export function MatchLandingApp() {
             className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:opacity-60"
           >
             {genning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-            {genning ? "Генерирую фон…" : `${bgImage ? "Перегенерировать фон" : "Сгенерировать фон"} · ${BG_PRICE}`}
+            {genning ? tr("landing.common.genningBg") : `${bgImage ? tr("landing.common.regenBg") : tr("landing.common.genBg")} · ${BG_PRICE}`}
           </button>
           {bgImage ? (
             <button type="button" onClick={() => setBgImage("")} className="mt-2 text-xs text-muted-foreground transition hover:text-foreground">
-              Убрать фон
+              {tr("landing.common.removeBg")}
             </button>
           ) : null}
           {genError ? <p className="mt-2 text-xs text-[color:var(--status-error)]">{genError}</p> : null}
         </CollapsibleSection>
 
-        <CollapsibleSection title="Персонажи" hint="Опционально, болельщики по бокам">
+        <CollapsibleSection title={tr("landing.common.characters")} hint={tr("landing.match.charsHint")}>
           <div className="grid grid-cols-2 gap-2">
-            {renderCharSlot("left", "Слева")}
-            {renderCharSlot("right", "Справа")}
+            {renderCharSlot("left", tr("landing.common.left"))}
+            {renderCharSlot("right", tr("landing.common.right"))}
           </div>
         </CollapsibleSection>
 
-        <Field label="Кнопка">
+        <Field label={tr("landing.common.button")}>
           <div className="flex items-center gap-2">
             <input className={inputCls} value={ctaText} onChange={(e) => setCtaText(e.target.value)} />
             <SuggestButton topic={topic} field="cta" mechanic="match" onFill={setCtaText} />
           </div>
         </Field>
-        <Field label="Ссылка перехода (CTA)">
-          <input className={inputCls} value={ctaUrl} onChange={(e) => setCtaUrl(e.target.value)} placeholder="https://your-offer.com или {clickurl}" />
-          <p className="mt-1 ds-caption">Куда ведут кнопка и коэффициенты. URL или переменная-макрос (напр. {"{clickurl}"}).</p>
+        <Field label={tr("landing.common.ctaUrl")}>
+          <input className={inputCls} value={ctaUrl} onChange={(e) => setCtaUrl(e.target.value)} placeholder={tr("landing.common.ctaPlaceholder")} />
+          <p className="mt-1 ds-caption">{tr("landing.match.ctaHint", { macro: "{clickurl}" })}</p>
         </Field>
 
         <LandingExtrasPanel value={extras} onChange={setExtras} kind="sport" mechanic="match" theme={topic || theme} />
@@ -1072,7 +1073,7 @@ export function MatchLandingApp() {
           onClick={exportHtml}
           className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
         >
-          <Download className="h-4 w-4" /> Скачать HTML
+          <Download className="h-4 w-4" /> {tr("landing.common.downloadHtml")}
         </button>
         </>
         )}
@@ -1081,15 +1082,15 @@ export function MatchLandingApp() {
       <div className="lg:sticky lg:top-6 lg:h-fit">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <p className="ds-caption">Предпросмотр лендинга</p>
-            <FullscreenPreview title="Матч-прогноз" buildHtml={() => buildMatchHtml({ extras,  brand, brandLogo, headline, accent, ctaText, ctaUrl, bgImage, charLeft: chars.left, charRight: chars.right, sport, eventName, teamHome: teams.home, teamAway: teams.away, crestHome: crests.home, crestAway: crests.away, odds: oddsNum, oddsFormat, highlightFavourite, showOffer, prizeType, prizeAmount, prizeCurrency, offerText, countdownMode, countdownMinutes, countdownDate })} />
+            <p className="ds-caption">{tr("landing.common.preview")}</p>
+            <FullscreenPreview title={tr("landing.match.title")} buildHtml={() => buildMatchHtml({ extras,  brand, brandLogo, headline, accent, ctaText, ctaUrl, bgImage, charLeft: chars.left, charRight: chars.right, sport, eventName, teamHome: teams.home, teamAway: teams.away, crestHome: crests.home, crestAway: crests.away, odds: oddsNum, oddsFormat, highlightFavourite, showOffer, prizeType, prizeAmount, prizeCurrency, offerText, countdownMode, countdownMinutes, countdownDate })} />
           </div>
           <div className="flex rounded-lg border border-border p-0.5">
             {(
               [
-                ["desktop", Monitor, "Десктоп", ""],
-                ["landscape", Smartphone, "Моб. горизонталь", "rotate-90"],
-                ["portrait", Smartphone, "Моб. вертикаль", ""],
+                ["desktop", Monitor, tr("landing.common.desktop"), ""],
+                ["landscape", Smartphone, tr("landing.common.mobLandscape"), "rotate-90"],
+                ["portrait", Smartphone, tr("landing.common.mobPortrait"), ""],
               ] as const
             ).map(([v, Icon, title, rot]) => (
               <button
@@ -1115,7 +1116,7 @@ export function MatchLandingApp() {
                   steps={
                     assetRun.steps.length > 0
                       ? assetRun.steps
-                      : [{ id: "seed", label: "Разбираем баннер", status: "running" as const }]
+                      : [{ id: "seed", label: tr("landing.common.parsingBanner"), status: "running" as const }]
                   }
                 />
               ) : null

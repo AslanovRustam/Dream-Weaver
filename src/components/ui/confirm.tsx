@@ -15,6 +15,7 @@
 import { createContext, useCallback, useContext, useRef, useState } from "react";
 
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { translate } from "@/lib/i18n";
 
 export type ConfirmOptions = {
   title: string;
@@ -67,7 +68,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
               onClick={() => settle(false)}
               className="min-h-11 flex-1 whitespace-nowrap rounded-lg border border-[color:var(--border-strong)] px-4 text-sm font-medium text-muted-foreground transition hover:bg-[var(--overlay-hover)] hover:text-foreground sm:flex-none sm:px-5"
             >
-              {opts?.cancelLabel ?? "Отмена"}
+              {opts?.cancelLabel ?? translate("shared.ui.cancel")}
             </button>
             <button
               type="button"
@@ -79,7 +80,7 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
               }
               style={opts?.destructive ? { backgroundColor: "var(--status-error)" } : undefined}
             >
-              {opts?.confirmLabel ?? "Продолжить"}
+              {opts?.confirmLabel ?? translate("shared.ui.continue")}
             </button>
           </div>
         </DialogContent>

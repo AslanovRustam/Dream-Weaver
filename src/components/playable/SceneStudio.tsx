@@ -26,6 +26,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { translate, useT, useTx } from "@/lib/i18n";
+import { sceneName } from "@/lib/i18n/labels";
+
 import { SettingsSection } from "@/components/SettingsSection";
 import { AssetRunPanel } from "@/components/landing/AssetRunPanel";
 import { BuildingOverlay } from "@/components/landing/BuildingOverlay";
@@ -200,7 +203,7 @@ function readFile(file: File): Promise<string> {
   });
 }
 
-const mb = (b: number) => `${(b / 1024 / 1024).toFixed(2)} МБ`;
+const mb = (b: number) => translate("playable.studio.mb", { n: (b / 1024 / 1024).toFixed(2) });
 
 export function SceneStudio({
   scene,
@@ -227,6 +230,15 @@ export function SceneStudio({
   onBack: () => void;
 }) {
   const meta = sceneMeta(scene);
+  const t = useT();
+  const tx = useTx();
+  const name = sceneName(scene, meta.label);
+  const netLabel = (id: PlayableNetwork) => tx(`playable.net.${id}.label`, NETWORK_BY_ID.get(id)!.label);
+  const netText = (id: PlayableNetwork, f: "hint" | "rules") => tx(`playable.net.${id}.${f}`, NETWORK_BY_ID.get(id)![f]);
+  const partText = (p: ScenePart, f: "label" | "hint") =>
+    tx(`playable.part.${scene}.${p.id}.${f}`, tx(`playable.part.common.${p.id}.${f}`, p[f]));
+  const fieldLabel = (key: string, fallback: string) =>
+    tx(`playable.field.${scene}.${key}`, tx(`playable.field.common.${key}`, fallback));
   const landing = mode === "landing";
   const kind = sceneLandingKind(scene);
   const confirm = useConfirm();
@@ -240,7 +252,7 @@ export function SceneStudio({
       name: d.brandName.trim() ? `${meta.label} — ${d.brandName.trim()}` : meta.label,
       uid: user?.id,
     }).then((r) => {
-      if (r === "saved") toast.success("Сохранено в «Мои проекты»");
+      if (r === "saved") toast.success(t("playable.toast.saved"));
     });
 
   const [d, setD] = useState<Draft>(() => freshDraft(scene, "ru", brandName, brandLogo));
@@ -407,7 +419,7 @@ export function SceneStudio({
         setSizes(Object.fromEntries(real));
         setBuildErr("");
       } catch (e) {
-        if (alive) setBuildErr(e instanceof Error ? e.message : "Не удалось собрать сцену");
+        if (alive) setBuildErr(e instanceof Error ? e.message : t("playable.toast.buildFail"));
       }
     }, 350);
     return () => {
@@ -427,9 +439,9 @@ export function SceneStudio({
       (scene === "wheel" && d.prizes.join("|") !== (p.prizes ?? []).join("|"));
     if (edited) {
       const ok = await confirm({
-        title: "Сменить язык?",
-        body: "Тексты, единица суммы, юр. текст и сектора колеса заменятся переводом. Ваши правки в них пропадут.",
-        confirmLabel: "Сменить",
+        title: t("playable.toast.langTitle"),
+        body: t("playable.toast.langBody"),
+        confirmLabel: t("playable.toast.langConfirm"),
       });
       if (!ok) return;
     }
@@ -439,9 +451,9 @@ export function SceneStudio({
 
   const resetScene = async () => {
     const ok = await confirm({
-      title: `Сбросить «${meta.label}»?`,
-      body: "Тексты, сумма и картинки вернутся к исходным. Бренд, ссылка и сеть останутся.",
-      confirmLabel: "Сбросить",
+      title: t("playable.toast.resetTitle", { name }),
+      body: t("playable.toast.resetBody"),
+      confirmLabel: t("playable.toast.reset"),
       destructive: true,
     });
     if (!ok) return;
@@ -451,12 +463,12 @@ export function SceneStudio({
 
   const pickLogo = async (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) return toast.error("Нужна картинка — PNG, JPG или SVG");
-    if (file.size > 8 * 1024 * 1024) return toast.error("Файл больше 8 МБ");
+    if (!file.type.startsWith("image/")) return toast.error(t("playable.toast.needImage"));
+    if (file.size > 8 * 1024 * 1024) return toast.error(t("playable.toast.fileTooBig"));
     try {
       set("logo", await shrinkPng(await readFile(file), 560));
     } catch {
-      toast.error("Не удалось прочитать картинку");
+      toast.error(t("playable.toast.readFail"));
     }
   };
 
@@ -497,7 +509,7 @@ export function SceneStudio({
   const runInTab = (route: string, body: Record<string, unknown>, key: string) => async () => {
     const res = await apiFetch(route, { method: "POST", json: body });
     const data = (await res.json().catch(() => ({}))) as { imageUrl?: string; error?: string; detail?: string };
-    if (!res.ok || !data.imageUrl) throw new Error([data.error, data.detail].filter(Boolean).join(" — ") || "Не удалось сгенерировать");
+    if (!res.ok || !data.imageUrl) throw new Error([data.error, data.detail].filter(Boolean).join(" — ") || t("playable.toast.genFail"));
     await applyAsset(key, data.imageUrl);
     return true;
   };
@@ -528,7 +540,7 @@ export function SceneStudio({
   /** Шаг генерации детали: символы — одной сеткой, остальное — своим роутом. */
   const stepFor = (part: ScenePart): AssetStep => {
     const req = scenePartRequest(part, style, d.theme);
-    return { id: part.id, label: part.label, credits: req.credits, run: runInTab(req.route, req.body, part.id), server: { route: req.route, body: req.body } };
+    return { id: part.id, label: partText(part, "label"), credits: req.credits, run: runInTab(req.route, req.body, part.id), server: { route: req.route, body: req.body } };
   };
   const included = (part: ScenePart) => d.parts[part.id] !== false;
   const assetSteps = (): AssetStep[] => [
@@ -540,12 +552,12 @@ export function SceneStudio({
   const startAssets = () => {
     if (isGuest) return openGate();
     const steps = assetSteps();
-    if (!steps.length) return toast.error("Отметьте хотя бы одну деталь");
+    if (!steps.length) return toast.error(t("playable.toast.pickPart"));
     void assetRun.start(steps);
   };
   const generateOne = (part: ScenePart) => {
     if (isGuest) return openGate();
-    if (assetRun.running) return toast("Дождитесь текущей генерации");
+    if (assetRun.running) return toast(t("playable.toast.waitGen"));
     void assetRun.start([stepFor(part)]);
   };
 
@@ -586,9 +598,9 @@ export function SceneStudio({
   /** Понятое ТЗ + план → бренд-лого готовим заранее, сцену переключаем, раскладка — в эффекте ниже. */
   const decide = async (u: TzUnderstood, plan: PlayablePlan, decided?: Record<string, unknown>) => {
     patchAuto({ phase: "planning", u, plan, error: undefined, interrupted: false });
-    pushLog(`Выбираю игру: ${sceneMeta(plan.scene).label}${plan.why ? ` — ${plan.why}` : ""}`);
+    pushLog(t("playable.log.pickGame", { name: sceneName(plan.scene, sceneMeta(plan.scene).label) }) + (plan.why ? ` — ${plan.why}` : ""));
     const logoSrc = tzImageByRole(u, "brand");
-    if (logoSrc) pushLog("Беру логотип из ТЗ");
+    if (logoSrc) pushLog(t("playable.log.logoFromTz"));
     const logo = logoSrc ? await shrinkPng(logoSrc, 560).catch(() => "") : "";
     const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
     setPendingPlan({ plan, job: u.job, logo, offer: str(decided?.offer) || u.job.offer, sub: str(decided?.sub) });
@@ -607,14 +619,14 @@ export function SceneStudio({
   type RunOpts = { clar?: string; decided?: Record<string, unknown>; fromHub?: boolean; gate?: boolean };
   const runAuto = async (input: TzRunInput, o: RunOpts = {}) => {
     if (isGuest) return openGate();
-    if (assetRun.running) return toast("Дождитесь текущей генерации");
+    if (assetRun.running) return toast(t("playable.toast.waitGen"));
     if (!o.clar && !o.fromHub) void rememberLastTz(input, snapTool, landing ? "Лендинг на сцене" : "Плейбл");
     startAuto({ phase: "reading", art: input.options.art !== false, input, clar: o.clar, decided: o.decided, fromHub: o.fromHub, log: [] });
     try {
       const u = await understandTz(withClarifications(input, o.clar ?? ""), "playable", [], pushLog);
       await proceed(u, planFromJob(u.job, o.decided), o.gate ?? !o.clar);
     } catch (e) {
-      patchAuto({ phase: "error", error: e instanceof Error ? e.message : "Не удалось разобрать ТЗ" });
+      patchAuto({ phase: "error", error: e instanceof Error ? e.message : t("playable.toast.tzFail") });
     }
   };
 
@@ -626,7 +638,7 @@ export function SceneStudio({
       const all = [a.clar, clar].filter(Boolean).join("\n");
       return void runAuto(a.input, { clar: all, decided: a.decided, fromHub: a.fromHub, gate: false });
     }
-    void decide(a.u, a.plan, a.decided).catch((e) => patchAuto({ phase: "error", error: e instanceof Error ? e.message : "Не удалось применить ТЗ" }));
+    void decide(a.u, a.plan, a.decided).catch((e) => patchAuto({ phase: "error", error: e instanceof Error ? e.message : t("playable.toast.applyFail") }));
   };
 
   /** Повтор после ошибки или перезагрузки — с того места, где остановились. */
@@ -658,9 +670,9 @@ export function SceneStudio({
     const a = autoRef.current;
     if (!a?.u || !a.plan) return;
     if (isGuest) return openGate();
-    if (assetRun.running) return toast("Дождитесь текущей генерации");
+    if (assetRun.running) return toast(t("playable.toast.waitGen"));
     const prev = a.plan;
-    patchAuto({ phase: "planning", error: undefined, log: [...(a.log ?? []), `Правка: ${text}`].slice(-30) });
+    patchAuto({ phase: "planning", error: undefined, log: [...(a.log ?? []), t("playable.log.edit", { text })].slice(-30) });
     try {
       let u = a.u;
       let plan: PlayablePlan;
@@ -676,7 +688,7 @@ export function SceneStudio({
       } else plan = { ...prev, theme: `${prev.theme}. ${text}`.slice(0, 300) };
       patchAuto({ u, clar });
       if (plan.scene !== prev.scene) {
-        pushLog(`Меняю игру на «${sceneMeta(plan.scene).label}»`);
+        pushLog(t("playable.log.switchGame", { name: sceneName(plan.scene, sceneMeta(plan.scene).label) }));
         return await decide(u, plan, a.decided);
       }
       const hit = partsInText(text);
@@ -690,7 +702,7 @@ export function SceneStudio({
       patchAuto({ plan });
       setPendingPlan({ plan, job: u.job, logo: "", offer: "", sub: "", keep: { redraw: a.art ? redraw : false } });
     } catch (e) {
-      patchAuto({ phase: "error", error: e instanceof Error ? e.message : "Не удалось применить правку" });
+      patchAuto({ phase: "error", error: e instanceof Error ? e.message : t("playable.toast.editFail") });
     }
   };
 
@@ -708,7 +720,7 @@ export function SceneStudio({
       if (h) {
         snapLoaded.current = true;
         onToolMode?.("simple");
-        startAuto({ phase: "reading", art: h.input?.options?.art !== false, input: h.input, decided: h.decided, fromHub: true, log: ["ТЗ уже понято — беру решения оттуда"] });
+        startAuto({ phase: "reading", art: h.input?.options?.art !== false, input: h.input, decided: h.decided, fromHub: true, log: [t("playable.log.tzKnown")] });
         await proceed(h.understood, planFromJob(h.understood.job, h.decided), true);
         return;
       }
@@ -717,9 +729,9 @@ export function SceneStudio({
       if (!snap || autoRef.current) return;
       if (snap.phase === "art") startAuto({ ...snap, resumed: true });
       else if (snap.phase === "reading" || snap.phase === "planning")
-        startAuto({ ...snap, phase: "error", error: "Прервано перезагрузкой", interrupted: true });
+        startAuto({ ...snap, phase: "error", error: t("playable.toast.interrupted"), interrupted: true });
       else startAuto(snap);
-    })().catch((e) => patchAuto({ phase: "error", error: e instanceof Error ? e.message : "Не удалось применить ТЗ" }));
+    })().catch((e) => patchAuto({ phase: "error", error: e instanceof Error ? e.message : t("playable.toast.applyFail") }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -745,7 +757,7 @@ export function SceneStudio({
       return;
     }
     const id = window.setTimeout(() => {
-      if (!seenResumed.current) patchAuto({ phase: "error", error: "Прервано перезагрузкой", interrupted: true, resumed: false });
+      if (!seenResumed.current) patchAuto({ phase: "error", error: t("playable.toast.interrupted"), interrupted: true, resumed: false });
     }, 5000);
     return () => window.clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -764,7 +776,7 @@ export function SceneStudio({
     const lang = (SCENE_LANGS.some((l) => l.id === iso) ? iso : "en") as SceneLang;
     const theme = plan.theme || meta.bgTheme;
     if (keep) {
-      pushLog("Меняю тексты по правке");
+      pushLog(t("playable.log.editTexts"));
       setD((prev) => ({
         ...prev,
         text: { ...prev.text, ...plan.texts },
@@ -781,7 +793,7 @@ export function SceneStudio({
       } else patchAuto({ phase: "done", applied: true });
       return;
     }
-    pushLog("Ставлю бренд, тексты и цвета");
+    pushLog(t("playable.log.applyBrand"));
     // Цвет бренда — главнее; без него и без графики — палитра стиля, иначе гамма по нарисованному фону.
     const color = job.brand.colors[0] ?? (art ? undefined : job.style.palette[0]);
     const rawSite = job.brand.site.trim();
@@ -832,23 +844,23 @@ export function SceneStudio({
     void (async () => {
       if (isGuest) {
         openGate();
-        return patchAuto({ phase: "error", error: "Войдите, чтобы нарисовать графику — сцена и тексты уже готовы." });
+        return patchAuto({ phase: "error", error: t("playable.toast.needLogin") });
       }
-      if (assetRun.running) return patchAuto({ phase: "error", error: "Идёт прошлая генерация графики — дождитесь её и повторите." });
+      if (assetRun.running) return patchAuto({ phase: "error", error: t("playable.toast.artBusy") });
       if (!steps.length) return patchAuto({ phase: "done" });
       const balance = await fetchBalance();
       if (balance !== null && balance < credits) {
         return patchAuto({
           phase: "error",
-          error: `На графику нужно ${credits} кр., на балансе ${balance}. Сцена и тексты уже готовы — пополните баланс и повторите.`,
+          error: t("playable.toast.notEnough", { need: credits, balance }),
         });
       }
-      pushLog(`Рисую графику: ${steps.length} шт. · ${credits} кр.`);
+      pushLog(t("playable.log.drawArt", { n: steps.length, credits }));
       try {
         await assetRun.start(steps);
         patchAuto({ phase: "done" });
       } catch (e) {
-        patchAuto({ phase: "error", error: e instanceof Error ? e.message : "Не удалось запустить графику" });
+        patchAuto({ phase: "error", error: e instanceof Error ? e.message : t("playable.toast.artFail") });
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -858,7 +870,7 @@ export function SceneStudio({
   const artLog =
     auto?.phase === "art"
       ? assetRun.steps.map((st) =>
-          st.status === "done" ? `Готово: ${st.label}` : st.status === "running" ? `Рисую: ${st.label}…` : st.status === "error" ? `Не вышло: ${st.label}` : `В очереди: ${st.label}`,
+          st.status === "done" ? t("playable.log.artDone", { label: st.label }) : st.status === "running" ? t("playable.log.artRunning", { label: st.label }) : st.status === "error" ? t("playable.log.artErr", { label: st.label }) : t("playable.log.artQueued", { label: st.label }),
         )
       : [];
 
@@ -868,13 +880,13 @@ export function SceneStudio({
     return [Math.min(...c), Math.max(...c)] as const;
   }, []);
   const simpleEstimate =
-    `Разбор ТЗ — бесплатно. Графика ИИ ≈ ${artRange[0] === artRange[1] ? artRange[0] : `${artRange[0]}–${artRange[1]}`} кр. (зависит от сцены)` +
-    (landing && blocksCredits ? ` + блоки лендинга ≈ ${blocksCredits} кр.` : ".") +
-    " Перед запуском покажу план и точную цену.";
+    t("playable.estimate.base", { range: artRange[0] === artRange[1] ? artRange[0] : `${artRange[0]}–${artRange[1]}` }) +
+    (landing && blocksCredits ? t("playable.estimate.blocks", { n: blocksCredits }) : ".") +
+    t("playable.estimate.end");
   /** Своя картинка вместо ИИ: для символов — до шести файлов. */
   const uploadPart = async (part: ScenePart, files: FileList | null) => {
     const list = Array.from(files ?? []).filter((file) => file.type.startsWith("image/") && file.size <= 8 * 1024 * 1024);
-    if (!list.length) return toast.error("Нужна картинка до 8 МБ");
+    if (!list.length) return toast.error(t("playable.toast.needImage8"));
     try {
       if (part.kind === "symbols") {
         const symbols = await Promise.all(list.slice(0, 6).map(async (file) => prepareSprite(await readFile(file), 256, true)));
@@ -883,7 +895,7 @@ export function SceneStudio({
         await applyPart(part, await readFile(list[0]));
       }
     } catch {
-      toast.error("Не удалось прочитать картинку");
+      toast.error(t("playable.toast.readFail"));
     }
   };
 
@@ -902,7 +914,7 @@ export function SceneStudio({
   const downloadLanding = async () => {
     if (!d.clickUrl.trim()) {
       setOpen((p) => ({ ...p, net: true }));
-      return toast.error("Укажите ссылку по кнопке — на неё ведут сцена и блоки");
+      return toast.error(t("playable.toast.needUrlLanding"));
     }
     setDownloading(true);
     try {
@@ -918,10 +930,10 @@ export function SceneStudio({
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
-      toast.success("Лендинг скачан — один HTML, всё внутри");
+      toast.success(t("playable.toast.landingDone"));
       saveToHistory();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Не удалось собрать лендинг");
+      toast.error(e instanceof Error ? e.message : t("playable.toast.landingFail"));
     } finally {
       setDownloading(false);
     }
@@ -931,12 +943,12 @@ export function SceneStudio({
     if (landing) return downloadLanding();
     if (!d.targets.length) {
       setOpen((p) => ({ ...p, net: true }));
-      return toast.error("Выберите, куда размещаем");
+      return toast.error(t("playable.toast.pickTargets"));
     }
     if (needsUrl && !d.clickUrl.trim()) {
       setOpen((p) => ({ ...p, net: true }));
-      const names = d.targets.filter((t) => NETWORK_BY_ID.get(t)?.needsUrl).map((t) => NETWORK_BY_ID.get(t)!.label);
-      return toast.error(`Укажите ссылку по кнопке — она нужна для: ${names.join(", ")}`);
+      const names = d.targets.filter((t) => NETWORK_BY_ID.get(t)?.needsUrl).map((id) => netLabel(id));
+      return toast.error(t("playable.toast.needUrlFor", { names: names.join(", ") }));
     }
     setDownloading(true);
     try {
@@ -960,12 +972,12 @@ export function SceneStudio({
         await new Promise((r) => setTimeout(r, 350));
       }
       const over = files.filter((p) => p.bytes > p.limit || /не примет|требует/.test(p.note ?? ""));
-      over.forEach((p) => toast.warning(`${NETWORK_BY_ID.get(p.network)!.label}: ${mb(p.bytes)} — ${p.note ?? `больше лимита ${mb(p.limit)}`}. Уберите фон или награду.`));
-      files.filter((p) => p.note && !over.includes(p)).forEach((p) => toast(`${NETWORK_BY_ID.get(p.network)!.label}: ${p.note}`));
-      toast.success(files.length === 1 ? `Скачан файл для «${NETWORK_BY_ID.get(files[0].network)!.label}»` : `Скачано файлов: ${files.length} — по одному на площадку`);
+      over.forEach((p) => toast.warning(t("playable.toast.overWarn", { net: netLabel(p.network), size: mb(p.bytes), note: p.note ?? t("playable.toast.overLimit", { limit: mb(p.limit) }) })));
+      files.filter((p) => p.note && !over.includes(p)).forEach((p) => toast(`${netLabel(p.network)}: ${p.note}`));
+      toast.success(files.length === 1 ? t("playable.toast.fileFor", { name: netLabel(files[0].network) }) : t("playable.toast.filesN", { n: files.length }));
       saveToHistory();
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Не удалось собрать плейбл");
+      toast.error(e instanceof Error ? e.message : t("playable.toast.playableFail"));
     } finally {
       setDownloading(false);
     }
@@ -987,14 +999,14 @@ export function SceneStudio({
           </button>
           <div className="min-w-0 flex-1">
             <h2 className="ds-h4">
-              {meta.label} <span className="ml-1 rounded-full bg-accent-green/15 px-2 py-0.5 align-middle text-[11px] font-semibold text-accent-green">Премиум</span>
+              {name} <span className="ml-1 rounded-full bg-accent-green/15 px-2 py-0.5 align-middle text-[11px] font-semibold text-accent-green">{t("playable.studio.premium")}</span>
             </h2>
-            <p className="ds-caption">{meta.description}</p>
+            <p className="ds-caption">{tx(`playable.sceneDesc.${scene}`, meta.description)}</p>
           </div>
           <button
             type="button"
             onClick={() => void resetScene()}
-            title="Сбросить к исходным"
+            title={t("playable.studio.resetTitle")}
             className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
           >
             <RefreshCw className="h-4 w-4" />
@@ -1017,7 +1029,7 @@ export function SceneStudio({
                 onReset={() => startAuto(null)}
                 onRetry={retryAuto}
                 onEdit={(t) => void runEdit(t)}
-                editCost={`Тексты — бесплатно; перерисовка графики — до ${assetCredits} кр.`}
+                editCost={t("playable.studio.editCost", { n: assetCredits })}
                 onCancelArt={assetRun.cancel}
                 nextImage={d.bgImage}
                 clickUrl={d.clickUrl}
@@ -1027,7 +1039,7 @@ export function SceneStudio({
                   // Только когда что-то не вышло: повтор по деталям; обычный ход — в журнале шагов.
                   !assetRun.running && (assetRun.notEnough || assetRun.steps.some((st) => st.status === "error")) ? (
                     <AssetRunPanel
-                      title="Дорисовать графику"
+                      title={t("playable.studio.fixArt")}
                       plan={assetSteps()}
                       steps={assetRun.steps}
                       running={assetRun.running}
@@ -1042,23 +1054,22 @@ export function SceneStudio({
             ) : (
             <>
             <SettingsSection
-              title="Графика от ИИ"
+              title={t("playable.studio.aiArt")}
               icon={<Sparkles className="h-4 w-4 text-accent-green" />}
               done={parts.some((p) => partImages(p).length > 0)}
               open={open.art}
               onToggle={() => toggle("art")}
             >
               <p className="mb-3 ds-caption">
-                OpenAI рисует всё, что видно в игре, в одном стиле. Каждую деталь можно сгенерировать отдельно или заменить своей
-                картинкой; чего нет — остаётся вектор.
+                {t("playable.studio.aiArtIntro")}
               </p>
-              <label className="mb-1.5 block ds-caption">Гамма интерфейса — заголовки, плашки, колесо</label>
+              <label className="mb-1.5 block ds-caption">{t("playable.studio.gamma")}</label>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => set("pickColor", undefined)}
                   aria-pressed={!d.pickColor}
-                  title="Цвета берутся из картинки фона и подстраиваются после каждой генерации"
+                  title={t("playable.studio.autoTitle")}
                   className={`flex h-10 items-center gap-2 rounded-lg border px-2.5 text-sm transition ${!d.pickColor ? CHIP_ON : CHIP_OFF}`}
                 >
                   <span className="flex shrink-0 -space-x-1">
@@ -1066,24 +1077,24 @@ export function SceneStudio({
                       <span key={i} className="h-4 w-4 rounded-full ring-2 ring-[var(--bg-panel,#111)]" style={{ background: c }} />
                     ))}
                   </span>
-                  Авто — по фону
+                  {t("playable.studio.autoBg")}
                 </button>
                 {hasEyeDropper ? (
                   <button
                     type="button"
                     onClick={() => void pickFromScreen()}
-                    title="Взять цвет с экрана — с превью, фона или любой картинки"
+                    title={t("playable.studio.pipetteTitle")}
                     className={`flex h-10 items-center gap-1.5 rounded-lg border px-2.5 text-sm transition ${CHIP_OFF}`}
                   >
-                    <Pipette className="h-4 w-4" /> Пипетка
+                    <Pipette className="h-4 w-4" /> {t("playable.studio.pipette")}
                   </button>
                 ) : null}
                 <label
-                  title="Выбрать цвет"
+                  title={t("playable.studio.pickColorTitle")}
                   className={`relative flex h-10 cursor-pointer items-center gap-2 rounded-lg border px-2.5 text-sm transition ${d.pickColor ? CHIP_ON : CHIP_OFF}`}
                 >
                   <span className="h-5 w-5 rounded-full ring-1 ring-white/30" style={{ background: d.pickColor ?? accent }} />
-                  {d.pickColor ? d.pickColor.toUpperCase() : "Свой цвет"}
+                  {d.pickColor ? d.pickColor.toUpperCase() : t("playable.studio.ownColor")}
                   <input
                     type="color"
                     value={d.pickColor ?? accent}
@@ -1092,22 +1103,22 @@ export function SceneStudio({
                   />
                 </label>
               </div>
-              <p className="mb-3 mt-1.5 ds-caption">Картинки ИИ рисует по теме; цвета интерфейса меняются сразу, без генерации.</p>
-              <label className="mb-1.5 block ds-caption">Тема — необязательно</label>
+              <p className="mb-3 mt-1.5 ds-caption">{t("playable.studio.gammaNote")}</p>
+              <label className="mb-1.5 block ds-caption">{t("playable.studio.themeLabel")}</label>
               <textarea
                 rows={2}
                 value={d.theme}
                 maxLength={300}
                 onChange={(e) => set("theme", e.target.value)}
                 className={AREA}
-                placeholder="Например: Древний Египет, Хэллоуин, ночной Лас-Вегас"
+                placeholder={t("playable.studio.themePlaceholder")}
               />
               <div className="mt-3 flex flex-col gap-2">
                 {parts.map((p) => (
                   <PartRow
                     key={p.id}
-                    label={p.label}
-                    hint={p.hint}
+                    label={partText(p, "label")}
+                    hint={partText(p, "hint")}
                     images={partImages(p)}
                     multiple={p.kind === "symbols"}
                     checked={included(p)}
@@ -1121,7 +1132,7 @@ export function SceneStudio({
               </div>
               <div className="mt-3">
                 <AssetRunPanel
-                  title="Вся графика под тему"
+                  title={t("playable.studio.allArt")}
                   plan={assetSteps()}
                   steps={assetRun.steps}
                   running={assetRun.running}
@@ -1134,7 +1145,7 @@ export function SceneStudio({
             </SettingsSection>
 
             <div>
-              <label className="mb-2 block ds-label">Язык</label>
+              <label className="mb-2 block ds-label">{t("playable.studio.lang")}</label>
               <div className="grid grid-cols-2 gap-2">
                 {SCENE_LANGS.map((l) => (
                   <button
@@ -1150,11 +1161,11 @@ export function SceneStudio({
               </div>
             </div>
 
-            <SettingsSection title="Тексты" done={textDone} open={open.text} onToggle={() => toggle("text")}>
+            <SettingsSection title={t("playable.studio.texts")} done={textDone} open={open.text} onToggle={() => toggle("text")}>
               <div className="flex flex-col gap-3">
                 {meta.fields.map((f) => (
                   <div key={f.key}>
-                    <label className="mb-1.5 block ds-caption">{f.label}</label>
+                    <label className="mb-1.5 block ds-caption">{fieldLabel(f.key, f.label)}</label>
                     {f.multiline ? (
                       <textarea
                         rows={2}
@@ -1173,19 +1184,19 @@ export function SceneStudio({
                     )}
                   </div>
                 ))}
-                <p className="ds-caption">Длинный текст сам уменьшится, чтобы влезть в экран.</p>
+                <p className="ds-caption">{t("playable.studio.textsNote")}</p>
               </div>
             </SettingsSection>
 
             <SettingsSection
-              title={scene === "wheel" ? "Выигрыш и сектора" : "Выигрыш"}
+              title={scene === "wheel" ? t("playable.studio.prizeWheel") : t("playable.studio.prize")}
               done={d.amount > 0 && prizesOk}
               open={open.prize}
               onToggle={() => toggle("prize")}
             >
               <div className="grid grid-cols-[1fr_1.4fr] gap-2">
                 <div>
-                  <label className="mb-1.5 block ds-caption">Сумма</label>
+                  <label className="mb-1.5 block ds-caption">{t("playable.studio.amount")}</label>
                   <input
                     type="number"
                     min={0}
@@ -1195,15 +1206,15 @@ export function SceneStudio({
                   />
                 </div>
                 <div>
-                  <label className="mb-1.5 block ds-caption">Единица</label>
+                  <label className="mb-1.5 block ds-caption">{t("playable.studio.unit")}</label>
                   <input value={d.unit} maxLength={24} onChange={(e) => set("unit", e.target.value)} className={INPUT} />
                 </div>
               </div>
-              <p className="mt-1.5 ds-caption">В попапе сумма считается от нуля до этой цифры.</p>
+              <p className="mt-1.5 ds-caption">{t("playable.studio.amountNote")}</p>
 
               {scene === "wheel" ? (
                 <div className="mt-4">
-                  <label className="mb-1.5 block ds-caption">Сектора — отметьте, где колесо остановится</label>
+                  <label className="mb-1.5 block ds-caption">{t("playable.studio.sectors")}</label>
                   <div className="flex flex-col gap-1.5">
                     {d.prizes.map((p, i) => (
                       <div key={i} className="flex items-center gap-2">
@@ -1212,7 +1223,7 @@ export function SceneStudio({
                           name="winIndex"
                           checked={d.winIndex === i}
                           onChange={() => set("winIndex", i)}
-                          aria-label={`Выигрышный сектор ${i + 1}`}
+                          aria-label={t("playable.studio.winSector", { n: i + 1 })}
                           className="h-4 w-4 accent-[var(--accent-green)]"
                         />
                         <input
@@ -1232,7 +1243,7 @@ export function SceneStudio({
                               winIndex: prev.winIndex === i ? 0 : prev.winIndex > i ? prev.winIndex - 1 : prev.winIndex,
                             }));
                           }}
-                          aria-label="Убрать сектор"
+                          aria-label={t("playable.studio.removeSector")}
                           className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/5 hover:text-foreground disabled:opacity-30"
                         >
                           <X className="h-4 w-4" />
@@ -1246,15 +1257,15 @@ export function SceneStudio({
                       onClick={() => set("prizes", [...d.prizes, ""])}
                       className="mt-2 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-sm text-accent-green transition hover:bg-white/5"
                     >
-                      <Plus className="h-4 w-4" /> Сектор
+                      <Plus className="h-4 w-4" /> {t("playable.studio.addSector")}
                     </button>
                   ) : null}
-                  <p className="mt-1 ds-caption">От 4 до 12 секторов. Первое вращение остановится в шаге от выигрышного.</p>
+                  <p className="mt-1 ds-caption">{t("playable.studio.sectorsNote")}</p>
                 </div>
               ) : null}
             </SettingsSection>
 
-            <SettingsSection title="Бренд" done={!!(d.logo || d.brandName.trim())} open={open.brand} onToggle={() => toggle("brand")}>
+            <SettingsSection title={t("playable.studio.brand")} done={!!(d.logo || d.brandName.trim())} open={open.brand} onToggle={() => toggle("brand")}>
               {/* Найти по сайту: лого и название; фирменный цвет — гаммой (как пипетка). */}
               <BrandLookup
                 className="mb-3"
@@ -1262,7 +1273,7 @@ export function SceneStudio({
                   setD((p) => ({ ...p, brandName: f.brandName || p.brandName, logo: f.logoDataUrl, ...(/^#[0-9a-f]{6}$/i.test(f.accentHex) ? { pickColor: f.accentHex } : {}) }))
                 }
               />
-              <label className="mb-1.5 block ds-caption">Название — показывается, если нет лого</label>
+              <label className="mb-1.5 block ds-caption">{t("playable.studio.brandName")}</label>
               <input value={d.brandName} maxLength={32} onChange={(e) => set("brandName", e.target.value)} className={INPUT} />
               <div className="mt-3 flex items-center gap-3">
                 {d.logo ? (
@@ -1274,13 +1285,13 @@ export function SceneStudio({
                   onClick={() => logoInput.current?.click()}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-sm transition hover:bg-white/5"
                 >
-                  <Upload className="h-4 w-4" /> {d.logo ? "Заменить лого" : "Загрузить лого"}
+                  <Upload className="h-4 w-4" /> {d.logo ? t("playable.studio.replaceLogo") : t("playable.studio.uploadLogo")}
                 </button>
                 {d.logo ? (
                   <button
                     type="button"
                     onClick={() => set("logo", "")}
-                    aria-label="Убрать лого"
+                    aria-label={t("playable.studio.removeLogo")}
                     className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -1297,33 +1308,33 @@ export function SceneStudio({
                   }}
                 />
               </div>
-              <label className="mb-1.5 mt-4 block ds-caption">Юридический текст внизу экрана</label>
+              <label className="mb-1.5 mt-4 block ds-caption">{t("playable.studio.legal")}</label>
               <textarea rows={2} value={d.legal} maxLength={240} onChange={(e) => set("legal", e.target.value)} className={AREA} />
             </SettingsSection>
 
             {landing ? (
               <>
-                <SettingsSection title="Ссылка по кнопке" required done={!!d.clickUrl.trim()} open={open.net} onToggle={() => toggle("net")}>
+                <SettingsSection title={t("playable.studio.clickUrl")} required done={!!d.clickUrl.trim()} open={open.net} onToggle={() => toggle("net")}>
                   <input
                     type="url"
                     value={d.clickUrl}
                     onChange={(e) => set("clickUrl", e.target.value)}
                     className={INPUT}
-                    placeholder="https://… — оффер или трекинговая ссылка"
+                    placeholder={t("playable.studio.landingUrlPlaceholder")}
                   />
-                  <p className="mt-1.5 ds-caption">На неё ведут кнопка сцены и все кнопки блоков. Параметры адреса лендинга (subid, click_id) докинутся.</p>
+                  <p className="mt-1.5 ds-caption">{t("playable.studio.landingUrlNote")}</p>
                 </SettingsSection>
                 <LandingExtrasPanel value={extras} onChange={setExtras} kind={kind} mechanic={`scene_${scene}`} theme={d.theme.trim() || meta.bgTheme} hideFirstScreen />
               </>
             ) : (
             <SettingsSection
-              title="Куда размещаем"
+              title={t("playable.studio.targets")}
               required
               done={d.targets.length > 0 && (!needsUrl || !!d.clickUrl.trim())}
               open={open.net}
               onToggle={() => toggle("net")}
             >
-              <p className="mb-2 ds-caption">Можно выбрать несколько — скачаете по файлу на каждую площадку, под её требования.</p>
+              <p className="mb-2 ds-caption">{t("playable.studio.targetsNote")}</p>
               <div className="grid grid-cols-2 gap-2">
                 {PLAYABLE_NETWORKS.map((n) => {
                   const on = d.targets.includes(n.id);
@@ -1339,9 +1350,9 @@ export function SceneStudio({
                         <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${on ? "border-accent-green bg-accent-green text-on-accent" : "border-border"}`}>
                           {on ? <Check className="h-3 w-3" /> : null}
                         </span>
-                        {n.label}
+                        {netLabel(n.id)}
                       </span>
-                      <span className="mt-0.5 block ds-caption">{n.hint}</span>
+                      <span className="mt-0.5 block ds-caption">{netText(n.id, "hint")}</span>
                     </button>
                   );
                 })}
@@ -1350,23 +1361,23 @@ export function SceneStudio({
                 <ul className="mt-2 flex flex-col gap-1">
                   {d.targets.map((t) => (
                     <li key={t} className="ds-caption">
-                      <span className="font-medium text-foreground/80">{NETWORK_BY_ID.get(t)!.label}:</span> {NETWORK_BY_ID.get(t)!.rules}
+                      <span className="font-medium text-foreground/80">{netLabel(t)}:</span> {netText(t, "rules")}
                     </li>
                   ))}
                 </ul>
               ) : null}
-              <label className="mb-1.5 mt-3 block ds-caption">Ссылка по кнопке{needsUrl ? " *" : ""}</label>
+              <label className="mb-1.5 mt-3 block ds-caption">{t("playable.studio.clickUrl")}{needsUrl ? " *" : ""}</label>
               <input
                 type="url"
                 value={d.clickUrl}
                 onChange={(e) => set("clickUrl", e.target.value)}
                 className={INPUT}
-                placeholder="https://… — стор, лендинг или трекинговая ссылка"
+                placeholder={t("playable.studio.playableUrlPlaceholder")}
               />
               <p className="mt-1.5 ds-caption">
                 {needsUrl
-                  ? "По ней MRAID-сети и сайт откроют стор или лендинг. Google и Meta берут ссылку из кабинета."
-                  : "Google и Meta берут ссылку из кабинета; здесь — только для проверки в превью."}
+                  ? t("playable.studio.urlNoteNeeds")
+                  : t("playable.studio.urlNoteNo")}
               </p>
             </SettingsSection>
             )}
@@ -1383,11 +1394,11 @@ export function SceneStudio({
             type="button"
             onClick={() => setFullscreen(true)}
             disabled={!html}
-            title="Открыть плейбл на весь экран"
+            title={t("playable.studio.fullscreenTitle")}
             className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-border px-2.5 py-1.5 text-sm text-muted-foreground transition hover:bg-white/5 hover:text-foreground disabled:opacity-40 max-sm:h-11 max-sm:w-11 max-sm:px-0"
           >
             <Maximize2 className="h-4 w-4" />
-            <span className="max-sm:hidden">На весь экран</span>
+            <span className="max-sm:hidden">{t("playable.studio.fullscreen")}</span>
           </button>
         </div>
 
@@ -1401,7 +1412,7 @@ export function SceneStudio({
               <iframe
                 key={`${scene}-${replay}-${html.length}`}
                 srcDoc={html}
-                title={`Плейбл «${meta.label}»`}
+                title={t("playable.studio.iframeTitle", { name })}
                 sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
                 className="block w-full bg-black"
                 style={{ aspectRatio: view === "mobile" ? "9 / 16" : "16 / 9", border: 0 }}
@@ -1411,7 +1422,7 @@ export function SceneStudio({
                 className="flex items-center justify-center bg-black text-sm text-white/50"
                 style={{ aspectRatio: view === "mobile" ? "9 / 16" : "16 / 9" }}
               >
-                {buildErr || "Собираем сцену…"}
+                {buildErr || t("playable.studio.building")}
               </div>
             )}
           </div>
@@ -1426,41 +1437,41 @@ export function SceneStudio({
           >
             <Download className="h-4 w-4" />
             {downloading
-              ? "Собираем…"
+              ? t("playable.studio.downloading")
               : landing
-                ? "Скачать лендинг"
+                ? t("playable.studio.downloadLanding")
                 : d.targets.length === 1
-                ? `Скачать для «${NETWORK_BY_ID.get(d.targets[0])!.label}»`
-                : `Скачать файлы (${d.targets.length})`}
+                ? t("playable.studio.downloadFor", { name: netLabel(d.targets[0]) })
+                : t("playable.studio.downloadFiles", { n: d.targets.length })}
           </button>
           <button
             type="button"
             onClick={() => setReplay((n) => n + 1)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm transition hover:bg-white/5"
           >
-            <RefreshCw className="h-4 w-4" /> Сыграть заново
+            <RefreshCw className="h-4 w-4" /> {t("playable.studio.replay")}
           </button>
         </div>
         {buildErr ? <p className="text-center ds-caption text-[color:var(--status-error)]">{buildErr}</p> : null}
         <div className="flex flex-col items-center gap-0.5">
-          {landing && pageSize ? <p className="text-center ds-caption">Лендинг: {mb(pageSize)} — один HTML, сцена и картинки внутри</p> : null}
-          {!landing && d.targets.map((t) => {
-            const n = NETWORK_BY_ID.get(t)!;
-            const b = sizes[t] ?? 0;
+          {landing && pageSize ? <p className="text-center ds-caption">{t("playable.studio.landingSize", { size: mb(pageSize) })}</p> : null}
+          {!landing && d.targets.map((nid) => {
+            const n = NETWORK_BY_ID.get(nid)!;
+            const b = sizes[nid] ?? 0;
             const over = b > n.limit;
             return (
-              <p key={t} className={`text-center ds-caption ${over && t !== "meta" ? "text-amber-400" : ""}`}>
-                {n.label}: {mb(b)}
-                {Number.isFinite(n.limit) ? ` из ${mb(n.limit)}` : ""}
-                {over ? (t === "meta" ? " — будет ZIP: картинки отдельными файлами" : " — больше лимита, площадка не примет") : ""}
+              <p key={nid} className={`text-center ds-caption ${over && nid !== "meta" ? "text-amber-400" : ""}`}>
+                {netLabel(nid)}: {mb(b)}
+                {Number.isFinite(n.limit) ? t("playable.studio.sizeOf", { size: mb(n.limit) }) : ""}
+                {over ? (nid === "meta" ? t("playable.studio.metaZip") : t("playable.studio.overLimit")) : ""}
               </p>
             );
           })}
         </div>
         <p className="text-center ds-caption">
           {landing
-            ? "Сверху — сцена, она играется прямо в превью. Ниже — блоки под ней. Вся страница — «На весь экран»."
-            : "Превью играется: нажимайте прямо в нём. Шрифт и картинки уже внутри файла."}
+            ? t("playable.studio.previewLanding")
+            : t("playable.studio.previewPlayable")}
         </p>
         {landing ? (
           <div className="shrink-0">
@@ -1474,17 +1485,17 @@ export function SceneStudio({
           ref={fsRef}
           role="dialog"
           aria-modal="true"
-          aria-label={`Плейбл «${meta.label}» на весь экран`}
+          aria-label={t("playable.studio.fsTitle", { name })}
           className="fixed inset-0 z-[90] flex flex-col bg-[var(--bg-void)]"
         >
           <div className="flex items-center justify-between gap-3 px-4 py-3">
-            <span className="truncate text-sm font-medium text-white/80">Плейбл · {meta.label}</span>
+            <span className="truncate text-sm font-medium text-white/80">{t("playable.studio.fsHeader", { name })}</span>
             <div className="flex items-center gap-2">
               <ViewToggle view={view} onChange={setView} />
               <button
                 type="button"
                 onClick={() => setReplay((n) => n + 1)}
-                title="Сыграть заново"
+                title={t("playable.studio.replay")}
                 className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 bg-white/5 text-white transition hover:bg-white/10"
               >
                 <RefreshCw className="h-4 w-4" />
@@ -1495,7 +1506,7 @@ export function SceneStudio({
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-sm text-white transition hover:bg-white/10"
               >
                 <Minimize2 className="h-4 w-4" />
-                <span className="max-sm:hidden">Свернуть</span>
+                <span className="max-sm:hidden">{t("playable.studio.collapse")}</span>
                 <span className="ml-1 hidden text-xs text-white/60 sm:inline">Esc</span>
               </button>
             </div>
@@ -1506,7 +1517,7 @@ export function SceneStudio({
             <iframe
               key={`fs-${scene}-${replay}-${(landing ? pageHtml : html).length}`}
               srcDoc={landing ? pageHtml || html : html}
-              title={`Плейбл «${meta.label}» на весь экран`}
+              title={t("playable.studio.fsTitle", { name })}
               sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
               className="block rounded-2xl bg-black shadow-2xl ring-1 ring-white/10"
               style={
@@ -1523,6 +1534,7 @@ export function SceneStudio({
 }
 
 function ViewToggle({ view, onChange }: { view: "mobile" | "desktop"; onChange: (v: "mobile" | "desktop") => void }) {
+  const t = useT();
   const btn = (id: "mobile" | "desktop", label: string, Icon: typeof Monitor) => (
     <button
       type="button"
@@ -1538,8 +1550,8 @@ function ViewToggle({ view, onChange }: { view: "mobile" | "desktop"; onChange: 
   );
   return (
     <div className="inline-flex rounded-lg border border-border bg-background p-0.5">
-      {btn("mobile", "Мобайл", Smartphone)}
-      {btn("desktop", "Десктоп", Monitor)}
+      {btn("mobile", t("playable.studio.mobile"), Smartphone)}
+      {btn("desktop", t("playable.studio.desktop"), Monitor)}
     </div>
   );
 }
@@ -1568,6 +1580,7 @@ function PartRow({
   onUpload: (files: FileList | null) => void;
   onClear: () => void;
 }) {
+  const t = useT();
   const file = useRef<HTMLInputElement>(null);
   const ICON = "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition hover:bg-white/5 hover:text-foreground disabled:opacity-40";
   const has = images.length > 0;
@@ -1578,8 +1591,8 @@ function PartRow({
           type="checkbox"
           checked={checked}
           onChange={(e) => onCheck(e.target.checked)}
-          aria-label={`Генерировать: ${label}`}
-          title="Генерировать в общей сборке"
+          aria-label={t("playable.partRow.genCheck", { label })}
+          title={t("playable.partRow.genCheckTitle")}
           className="h-4 w-4 shrink-0 accent-[var(--accent-green)]"
         />
         <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[repeating-conic-gradient(#222_0_25%,#2c2c2c_0_50%)] bg-[length:12px_12px]">
@@ -1592,16 +1605,16 @@ function PartRow({
         </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium">{label}</span>
-          <span className="block ds-caption">{has ? (multiple ? `Готово: ${images.length} шт. — уже в превью` : "Готово — уже в превью") : hint}</span>
+          <span className="block ds-caption">{has ? (multiple ? t("playable.partRow.readyN", { n: images.length }) : t("playable.partRow.ready")) : hint}</span>
         </span>
-        <button type="button" onClick={onGenerate} disabled={busy} title="Сгенерировать только эту деталь" aria-label={`Сгенерировать: ${label}`} className={ICON}>
+        <button type="button" onClick={onGenerate} disabled={busy} title={t("playable.partRow.genOneTitle")} aria-label={t("playable.partRow.genOne", { label })} className={ICON}>
           <Sparkles className="h-4 w-4" />
         </button>
-        <button type="button" onClick={() => file.current?.click()} title={multiple ? "Загрузить свои (до 6)" : "Загрузить свою"} aria-label={`Загрузить: ${label}`} className={ICON}>
+        <button type="button" onClick={() => file.current?.click()} title={multiple ? t("playable.partRow.uploadMany") : t("playable.partRow.uploadOne")} aria-label={t("playable.partRow.upload", { label })} className={ICON}>
           <Upload className="h-4 w-4" />
         </button>
         {has ? (
-          <button type="button" onClick={onClear} aria-label={`Убрать: ${label}`} title="Убрать — вернётся вектор" className={ICON}>
+          <button type="button" onClick={onClear} aria-label={t("playable.partRow.remove", { label })} title={t("playable.partRow.removeTitle")} className={ICON}>
             <Trash2 className="h-4 w-4" />
           </button>
         ) : null}

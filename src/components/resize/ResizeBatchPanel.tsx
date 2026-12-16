@@ -53,18 +53,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ResizeLightbox } from "./ResizeLightbox";
+import { checkText, netText } from "@/components/gif/WeightField";
+import { useLocale, useT, useTx } from "@/lib/i18n";
 import type { BatchTile, GenerationStatus } from "@/lib/generation-context";
 
 export type SelectedSize = BannerSize;
-
-/** Russian plural: plural(1,"формат","формата","форматов") → "формат". */
-function plural(n: number, one: string, few: string, many: string): string {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return one;
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return few;
-  return many;
-}
 
 type Props = {
   disabled?: boolean;
@@ -98,14 +91,6 @@ type Props = {
 
 type Phase = "select" | "generating" | "result";
 
-function ruSeconds(n: number) {
-  const d = n % 10;
-  const dd = n % 100;
-  if (d === 1 && dd !== 11) return "секунда";
-  if (d >= 2 && d <= 4 && (dd < 10 || dd >= 20)) return "секунды";
-  return "секунд";
-}
-
 export function ResizeBatchPanel({
   disabled,
   onLaunch,
@@ -119,6 +104,9 @@ export function ResizeBatchPanel({
   resizeMode = "classic",
   tileIssues,
 }: Props) {
+  const tr = useT();
+  const tx = useTx();
+  const { locale } = useLocale();
   const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Phase>("select");
   const [selected, setSelected] = useState<Map<string, SelectedSize>>(new Map());
@@ -331,22 +319,27 @@ export function ResizeBatchPanel({
         const h = BANNER_SIZE_GROUPS.find((x) => x.id === "web-horizontal");
         const v = BANNER_SIZE_GROUPS.find((x) => x.id === "web-vertical");
         const subgroups: DisplaySubgroup[] = [];
-        if (h) subgroups.push({ title: "Горизонтальные", sizes: h.sizes });
-        if (v) subgroups.push({ title: "Вертикальные", sizes: v.sizes });
+        if (h) subgroups.push({ title: tr("banner.resize.horizontal"), sizes: h.sizes });
+        if (v) subgroups.push({ title: tr("banner.resize.vertical"), sizes: v.sizes });
         out.push({
           id: "web-banners",
-          title: "Баннеры для сайта",
-          subtitle: "Heroes, display-реклама, сайдбары",
+          title: tr("banner.resize.webTitle"),
+          subtitle: tr("banner.resize.webSubtitle"),
           sizes: subgroups.flatMap((s) => s.sizes),
           subgroups,
         });
         webDone = true;
       } else {
-        out.push({ id: g.id, title: g.title, subtitle: g.subtitle, sizes: g.sizes });
+        out.push({
+          id: g.id,
+          title: tx(`banner.resize.groups.${g.id}.title`, g.title),
+          subtitle: g.subtitle ? tx(`banner.resize.groups.${g.id}.subtitle`, g.subtitle) : g.subtitle,
+          sizes: g.sizes,
+        });
       }
     }
     return out;
-  }, []);
+  }, [tr, tx]);
 
   const renderSize = (s: BannerSize) => {
     const k = sizeKey(s);
@@ -464,9 +457,9 @@ export function ResizeBatchPanel({
         URL.revokeObjectURL(url);
         a.remove();
       }, 5000);
-      toast.success(`Скачали ZIP · ${ready.length} ${plural(ready.length, "формат", "формата", "форматов")}`);
+      toast.success(tr("banner.resize.zipDone", { n: ready.length }));
     } catch {
-      toast.error("Не удалось собрать ZIP. Попробуйте ещё раз.");
+      toast.error(tr("banner.resize.zipFail"));
     } finally {
       setZipping(false);
     }
@@ -481,10 +474,11 @@ export function ResizeBatchPanel({
     const ready = tiles.filter((t) => t.status === "done" && t.dataUrl);
     if (ready.length === 0) return;
     setZipping(true);
-    const tid = toast.loading(`GIF под «${net.label}»: 0 из ${ready.length}`);
+    const netLabel = netText(tr, net, locale).label;
+    const tid = toast.loading(tr("banner.resize.gifProgress", { net: netLabel, i: 0, n: ready.length }));
     try {
       const zip = new JSZip();
-      const report: string[] = [`GIF под «${net.label}» — ${net.rules}`, ""];
+      const report: string[] = [`${tr("banner.resize.gifFor", { net: netLabel })} — ${netText(tr, net, locale).rules}`, ""];
       let fails = 0;
       for (const [i, t] of ready.entries()) {
         const { w, h } = t.size;
@@ -494,8 +488,8 @@ export function ResizeBatchPanel({
         zip.file(name, g.bytes);
         const ok = g.checks.every((c) => c.ok);
         if (!ok) fails++;
-        report.push(`${ok ? "✓" : "✗"} ${name} — ${g.checks.map((c) => (c.ok ? "" : "НЕ: ") + c.label).join("; ")}`);
-        toast.loading(`GIF под «${net.label}»: ${i + 1} из ${ready.length}`, { id: tid });
+        report.push(`${ok ? "✓" : "✗"} ${name} — ${g.checks.map((c) => (c.ok ? "" : tr("banner.resize.notPrefix")) + checkText(tr, c)).join("; ")}`);
+        toast.loading(tr("banner.resize.gifProgress", { net: netLabel, i: i + 1, n: ready.length }), { id: tid });
         // Кодирование — в основном потоке: даём интерфейсу перерисоваться между файлами.
         await new Promise((r) => setTimeout(r, 0));
       }
@@ -513,12 +507,12 @@ export function ResizeBatchPanel({
       }, 5000);
       toast.success(
         fails
-          ? `GIF скачаны · ${fails} из ${ready.length} не проходят требования «${net.label}» — см. ТТ.txt`
-          : `GIF скачаны · все ${ready.length} подходят для «${net.label}»`,
+          ? tr("banner.resize.gifSomeFail", { fails, n: ready.length, net: netLabel })
+          : tr("banner.resize.gifAllOk", { n: ready.length, net: netLabel }),
         { id: tid },
       );
     } catch (e) {
-      toast.error("Не удалось собрать GIF", { id: tid, description: e instanceof Error ? e.message : String(e) });
+      toast.error(tr("banner.resize.gifFail"), { id: tid, description: e instanceof Error ? e.message : String(e) });
     } finally {
       setZipping(false);
     }
@@ -550,7 +544,7 @@ export function ResizeBatchPanel({
         disabled={disabled}
         className="flex items-center justify-center gap-2 rounded-lg bg-white px-5 py-2.5 text-sm font-semibold text-on-accent shadow-sm transition hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-50 max-lg:min-h-12 max-lg:flex-1 max-lg:text-base max-lg:shadow-[0_-8px_24px_rgba(0,0,0,0.5)]"
       >
-        Выбрать ресайзы
+        {tr("banner.resize.chooseResizes")}
         {selectedCount > 0 ? (
           <span className="rounded-full bg-black/10 px-2 py-0.5 text-xs font-semibold text-on-accent">
             {selectedCount}
@@ -594,20 +588,20 @@ export function ResizeBatchPanel({
                   className="-mx-2 mb-3 inline-flex min-h-11 w-fit items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  Назад
+                  {tr("banner.common.back")}
                 </button>
                 <div className="flex items-center justify-between gap-3">
                   <DialogTitle className="ds-h4 text-left">
-                    Выбрать ресайз
+                    {tr("banner.resize.chooseResize")}
                     {selectedCount > 0 ? (
                       <span className="ml-2 rounded-full bg-accent-green/20 px-2 py-0.5 text-xs font-semibold text-accent-green">
-                        {selectedCount} из {totalAcross}
+                        {tr("banner.resize.nOf", { n: selectedCount, total: totalAcross })}
                       </span>
                     ) : null}
                   </DialogTitle>
                   <button
                     type="button"
-                    title="Выбрать все форматы (максимальный пакет)"
+                    title={tr("banner.resize.selectAllHint")}
                     onClick={() =>
                       selectedCount === totalAcross
                         ? setSelected(new Map())
@@ -615,7 +609,7 @@ export function ResizeBatchPanel({
                     }
                     className="shrink-0 inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-accent-green/40 bg-[var(--lime-tint)] px-3 text-xs font-semibold text-accent-green transition hover:bg-accent-green/15"
                   >
-                    {selectedCount === totalAcross ? "Снять все" : "Выбрать все"}
+                    {selectedCount === totalAcross ? tr("banner.resize.unselectAll") : tr("banner.resize.selectAll")}
                   </button>
                 </div>
               </DialogHeader>
@@ -665,7 +659,7 @@ export function ResizeBatchPanel({
                           }}
                           className="shrink-0 rounded px-2 py-0.5 text-sm text-muted-foreground hover:bg-white/10"
                         >
-                          {allSelected ? "снять все" : "выбрать все"}
+                          {allSelected ? tr("banner.resize.unselectAllLower") : tr("banner.resize.selectAllLower")}
                         </span>
                       </button>
                       {isExpanded ? (
@@ -695,7 +689,7 @@ export function ResizeBatchPanel({
 
               {selectedCount === 0 ? (
                 <p className="shrink-0 px-4 pt-2 text-center text-xs text-muted-foreground">
-                  Выберите хотя бы один формат, чтобы продолжить
+                  {tr("banner.resize.pickOne")}
                 </p>
               ) : null}
               <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-3 max-sm:justify-stretch">
@@ -710,14 +704,13 @@ export function ResizeBatchPanel({
                           className="h-4 w-4 accent-[color:var(--brand-lime)]"
                         />
                         <span className="inline-flex items-center gap-1">
-                          Запомнить выбор
+                          {tr("banner.resize.remember")}
                           <Info className="h-3.5 w-3.5 text-muted-foreground/70" />
                         </span>
                       </label>
                     </TooltipTrigger>
                     <TooltipContent className="max-w-[260px] text-left">
-                      Запомним отмеченные форматы ресайзов и автоматически подставим их при
-                      следующей генерации на этом аккаунте. Снимите галочку, чтобы забыть.
+                      {tr("banner.resize.rememberHint")}
                     </TooltipContent>
                   </Tooltip>
                 </TooltipProvider>
@@ -730,7 +723,7 @@ export function ResizeBatchPanel({
                       className="ds-btn ds-btn-secondary px-5 py-2.5 max-sm:min-h-12 max-sm:flex-1"
                       disabled={disabled}
                     >
-                      Сбросить
+                      {tr("banner.resize.reset")}
                     </button>
                   ) : null}
                   <button
@@ -739,7 +732,7 @@ export function ResizeBatchPanel({
                     disabled={selectedCount === 0 || disabled}
                     className="ds-btn ds-btn-primary px-5 py-2.5 max-sm:min-h-12 max-sm:flex-[2]"
                   >
-                    Сгенерировать пакет
+                    {tr("banner.resize.generatePack")}
                     {selectedCount > 0 ? ` · ${packageCredits}` : ""}
                   </button>
                 </div>
@@ -750,7 +743,7 @@ export function ResizeBatchPanel({
           {effectivePhase === "generating" ? (
             <>
               <DialogHeader className="shrink-0 border-b border-border px-5 py-4">
-                <DialogTitle className="ds-h4 text-left">Генерация пакета</DialogTitle>
+                <DialogTitle className="ds-h4 text-left">{tr("banner.resize.generatingPack")}</DialogTitle>
               </DialogHeader>
 
               <div className="flex flex-1 flex-col items-center justify-center gap-6 p-10 text-center">
@@ -763,13 +756,13 @@ export function ResizeBatchPanel({
                     />
                   </div>
                   <p className="mt-4 text-sm font-medium">
-                    Сгенерировано {doneCount} из {total} форматов
-                    {errorCount ? ` · ${errorCount} с ошибкой` : ""}
+                    {tr("banner.resize.generatedOf", { done: doneCount, total })}
+                    {errorCount ? ` · ${tr("banner.resize.errorCount", { n: errorCount })}` : ""}
                   </p>
                   <p className="mt-1 text-xs text-muted-foreground">
                     {etaSecRounded == null
-                      ? "Оцениваем оставшееся время…"
-                      : `Осталось ~${etaSecRounded} ${ruSeconds(etaSecRounded)}`}
+                      ? tr("banner.resize.etaEstimating")
+                      : tr("banner.resize.eta", { n: etaSecRounded })}
                   </p>
                   {onCancel ? (
                     <button
@@ -777,7 +770,7 @@ export function ResizeBatchPanel({
                       onClick={() => onCancel()}
                       className="ds-btn ds-btn-secondary mt-6 px-5 py-2.5 max-sm:min-h-12 max-sm:w-full"
                     >
-                      Отменить
+                      {tr("banner.common.cancel")}
                     </button>
                   ) : null}
                 </div>
@@ -795,7 +788,7 @@ export function ResizeBatchPanel({
                     className="-mx-2 inline-flex min-h-11 w-fit items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
                   >
                     <ArrowLeft className="h-4 w-4" />
-                    Назад
+                    {tr("banner.common.back")}
                   </button>
                   {/* Direct exit from the result — the natural end of the flow.
                       "Назад" only steps back to the format picker; without this
@@ -805,7 +798,7 @@ export function ResizeBatchPanel({
                     onClick={() => setOpen(false)}
                     className="-mr-2 inline-flex min-h-11 w-fit items-center rounded-lg px-3 text-sm font-medium text-foreground transition hover:bg-white/5"
                   >
-                    Готово
+                    {tr("banner.resize.done")}
                   </button>
                 </div>
                 <DialogTitle className="ds-h4 flex items-center gap-2 text-left">
@@ -814,28 +807,28 @@ export function ResizeBatchPanel({
                       <span className="flex h-5 w-5 items-center justify-center rounded-full bg-muted text-muted-foreground">
                         <Trash2 className="h-3 w-3" strokeWidth={2.5} />
                       </span>
-                      Все форматы удалены
+                      {tr("banner.resize.allRemoved")}
                     </>
                   ) : doneCount === 0 ? (
                     <>
                       <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[color:var(--status-error)] text-white">
                         <AlertTriangle className="h-3 w-3" strokeWidth={3} />
                       </span>
-                      Не удалось создать пакет
+                      {tr("banner.resize.packFail")}
                     </>
                   ) : errorCount > 0 ? (
                     <>
                       <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[color:var(--status-premium)] text-on-accent">
                         <AlertTriangle className="h-3 w-3" strokeWidth={3} />
                       </span>
-                      Пакет готов частично
+                      {tr("banner.resize.packPartial")}
                     </>
                   ) : (
                     <>
                       <span className="flex h-5 w-5 items-center justify-center rounded-full bg-accent-green text-on-accent">
                         <Check className="h-3 w-3" strokeWidth={3} />
                       </span>
-                      Пакет готов
+                      {tr("banner.resize.packReady")}
                     </>
                   )}
                 </DialogTitle>
@@ -844,16 +837,16 @@ export function ResizeBatchPanel({
               <div className="min-h-0 flex-1 overflow-y-auto p-4">
                 {total === 0 ? (
                   <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-                    <p className="text-sm font-medium text-foreground">Вы удалили все форматы</p>
+                    <p className="text-sm font-medium text-foreground">{tr("banner.resize.youRemovedAll")}</p>
                     <p className="text-xs text-muted-foreground">
-                      Нажмите «Назад», чтобы выбрать форматы и создать пакет заново.
+                      {tr("banner.resize.removedAllHint")}
                     </p>
                   </div>
                 ) : (
                   <>
                 <p className="mb-3 px-1 text-xs text-muted-foreground">
-                  Готово {doneCount} из {total} форматов
-                  {errorCount ? ` · ${errorCount} с ошибкой` : ""}
+                  {tr("banner.resize.readyOf", { done: doneCount, total })}
+                  {errorCount ? ` · ${tr("banner.resize.errorCount", { n: errorCount })}` : ""}
                 </p>
                 <ul className="divide-y divide-border/60 overflow-hidden rounded-lg border border-border">
                   {tiles.map((t) => {
@@ -875,7 +868,7 @@ export function ResizeBatchPanel({
                           ) : (
                             <span
                               className="text-xs text-[color:var(--status-error,#ff5c5c)]"
-                              title={t.error || "Ошибка генерации"}
+                              title={t.error || tr("banner.resize.genError")}
                             >
                               ✕
                             </span>
@@ -888,28 +881,28 @@ export function ResizeBatchPanel({
                           {t.status === "error" ? (
                             <span
                               className="truncate text-xs text-[color:var(--status-error)]"
-                              title={t.error || "Ошибка генерации"}
+                              title={t.error || tr("banner.resize.genError")}
                             >
-                              {t.error || "Ошибка генерации"}
+                              {t.error || tr("banner.resize.genError")}
                             </span>
                           ) : t.status === "done" && t.warning ? (
-                            <span className="truncate text-xs text-amber-400" title={`Проверка по картинке: ${t.warning}`}>
+                            <span className="truncate text-xs text-amber-400" title={tr("banner.resize.imageCheck", { w: t.warning })}>
                               ⚠ {t.warning}
                             </span>
                           ) : t.status === "done" && tileIssues?.[t.id]?.length ? (
-                            <span className="truncate text-xs text-amber-400" title={`Не по ТЗ: ${tileIssues[t.id].join("; ")}`}>
+                            <span className="truncate text-xs text-amber-400" title={tr("banner.resize.notByTz", { list: tileIssues[t.id].join("; ") })}>
                               ⚠ {tileIssues[t.id].join("; ")}
                             </span>
                           ) : (
                             <span className="truncate text-xs text-muted-foreground">
-                              {t.size.label || (t.size.w / t.size.h >= 1 ? "горизонт." : "вертик.")}
-                              {t.status === "done" && tileIssues?.[t.id] ? <span className="text-accent-green"> · по ТЗ</span> : null}
+                              {t.size.label || (t.size.w / t.size.h >= 1 ? tr("banner.resize.horizShort") : tr("banner.resize.vertShort"))}
+                              {t.status === "done" && tileIssues?.[t.id] ? <span className="text-accent-green"> · {tr("banner.resize.byTz")}</span> : null}
                             </span>
                           )}
                         </div>
 
                         {running ? (
-                          <span className="shrink-0 text-xs text-muted-foreground">Генерация…</span>
+                          <span className="shrink-0 text-xs text-muted-foreground">{tr("banner.app.generating")}</span>
                         ) : (
                           <div className="flex shrink-0 items-center gap-1.5">
                             {t.status === "done" && t.dataUrl ? (
@@ -918,8 +911,8 @@ export function ResizeBatchPanel({
                                   type="button"
                                   onClick={() => setViewTile(t)}
                                   className="inline-flex items-center justify-center rounded-md border border-border px-2 py-1 text-muted-foreground transition hover:bg-white/5 hover:text-foreground max-sm:h-11 max-sm:w-11"
-                                  title="Просмотреть"
-                                  aria-label={`Просмотреть ${t.size.w}×${t.size.h}`}
+                                  title={tr("banner.resize.view")}
+                                  aria-label={`${tr("banner.resize.view")} ${t.size.w}×${t.size.h}`}
                                 >
                                   <Eye className="h-3.5 w-3.5 max-sm:h-5 max-sm:w-5" />
                                 </button>
@@ -929,10 +922,10 @@ export function ResizeBatchPanel({
                                 <a
                                   href={t.dataUrl}
                                   download={`banner-${t.size.w}x${t.size.h}.jpg`}
-                                  onClick={() => toast.success(`Скачали формат ${t.size.w}×${t.size.h}`)}
+                                  onClick={() => toast.success(tr("banner.resize.downloadedSize", { size: `${t.size.w}×${t.size.h}` }))}
                                   className="inline-flex items-center justify-center rounded-md border border-border px-2 py-1 text-muted-foreground transition hover:bg-white/5 hover:text-foreground max-sm:hidden"
-                                  title="Скачать"
-                                  aria-label={`Скачать ${t.size.w}×${t.size.h}`}
+                                  title={tr("banner.app.download")}
+                                  aria-label={`${tr("banner.app.download")} ${t.size.w}×${t.size.h}`}
                                 >
                                   <Download className="h-3.5 w-3.5" />
                                 </a>
@@ -943,8 +936,8 @@ export function ResizeBatchPanel({
                               <DropdownMenuTrigger asChild>
                                 <button
                                   type="button"
-                                  aria-label={`Ещё — ${t.size.w}×${t.size.h}`}
-                                  title="Ещё"
+                                  aria-label={`${tr("banner.app.more")} — ${t.size.w}×${t.size.h}`}
+                                  title={tr("banner.app.more")}
                                   className="flex h-7 w-7 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur transition hover:bg-black/70 max-sm:h-11 max-sm:w-11"
                                 >
                                   <MoreHorizontal className="h-4 w-4" />
@@ -964,12 +957,12 @@ export function ResizeBatchPanel({
                                       document.body.appendChild(a);
                                       a.click();
                                       a.remove();
-                                      toast.success(`Скачали формат ${t.size.w}×${t.size.h}`);
+                                      toast.success(tr("banner.resize.downloadedSize", { size: `${t.size.w}×${t.size.h}` }));
                                     }}
                                     className="gap-2.5 rounded-lg px-2.5 py-2 text-base focus:bg-white/10 focus:text-foreground sm:hidden max-sm:py-3"
                                   >
                                     <Download className="h-5 w-5 text-muted-foreground" />
-                                    Скачать
+                                    {tr("banner.app.download")}
                                   </DropdownMenuItem>
                                 ) : null}
                                 {t.status === "done" && t.dataUrl ? (
@@ -978,18 +971,18 @@ export function ResizeBatchPanel({
                                     className="gap-2.5 rounded-lg px-2.5 py-2 text-sm focus:bg-white/10 focus:text-foreground max-sm:py-3 max-sm:text-base"
                                   >
                                     <Sparkles className="h-4 w-4 text-muted-foreground max-sm:h-5 max-sm:w-5" />
-                                    Сделать GIF
+                                    {tr("banner.app.makeGif")}
                                   </DropdownMenuItem>
                                 ) : null}
                                 <DropdownMenuItem
                                   onClick={() => {
-                                    toast(`Перегенерируем формат ${t.size.w}×${t.size.h}…`);
+                                    toast(tr("banner.resize.regenToast", { size: `${t.size.w}×${t.size.h}` }));
                                     void onRegenerateTile?.(t.id);
                                   }}
                                   className="gap-2.5 rounded-lg px-2.5 py-2 text-sm focus:bg-white/10 focus:text-foreground max-sm:py-3 max-sm:text-base"
                                 >
                                   <RefreshCw className="h-4 w-4 text-muted-foreground max-sm:h-5 max-sm:w-5" />
-                                  Перегенерировать
+                                  {tr("banner.app.regen")}
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator className="bg-border" />
                                 <DropdownMenuItem
@@ -997,7 +990,7 @@ export function ResizeBatchPanel({
                                   className="gap-2.5 rounded-lg px-2.5 py-2 text-sm text-[color:var(--status-error)] focus:bg-[color:var(--status-error)]/10 focus:text-[color:var(--status-error)] max-sm:py-3 max-sm:text-base"
                                 >
                                   <Trash2 className="h-4 w-4 max-sm:h-5 max-sm:w-5" />
-                                  Удалить
+                                  {tr("banner.app.delete")}
                                 </DropdownMenuItem>
                               </DropdownMenuContent>
                             </DropdownMenu>
@@ -1020,7 +1013,7 @@ export function ResizeBatchPanel({
                     className="mr-auto inline-flex items-center justify-center gap-1.5 rounded-md border border-[color:var(--status-error)]/40 px-4 py-2.5 text-sm text-[color:var(--status-error)] transition hover:bg-[color:var(--status-error)]/10 max-sm:min-h-12 max-sm:w-full"
                   >
                     <RefreshCw className="h-4 w-4" />
-                    Повторить упавшие ({errorCount})
+                    {tr("banner.resize.retryFailed", { n: errorCount })}
                   </button>
                 ) : null}
                 <button
@@ -1028,7 +1021,7 @@ export function ResizeBatchPanel({
                   onClick={regenerate}
                   className="ds-btn ds-btn-secondary px-5 py-2.5 max-sm:min-h-12 max-sm:flex-1"
                 >
-                  Сгенерировать заново
+                  {tr("banner.app.regenerate")}
                 </button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -1038,15 +1031,15 @@ export function ResizeBatchPanel({
                       className="ds-btn ds-btn-secondary px-5 py-2.5 max-sm:min-h-12 max-sm:flex-1"
                     >
                       <Sparkles className="h-4 w-4" />
-                      GIF под сеть
+                      {tr("banner.resize.gifForNet")}
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" sideOffset={8} className="w-72 rounded-xl border-border bg-popover p-1.5 text-foreground">
                     <div className="px-2.5 pb-1 pt-1 ds-caption text-muted-foreground">
-                      Все форматы — GIF одним ZIP. Персонаж, фон и надписи собираются один раз на баннер и сохраняются в Историю.
+                      {tr("banner.resize.gifForNetHint")}
                     </div>
                     <div className="px-2.5 py-1.5">
-                      <WeightField value={gifWeight} onChange={setGifWeight} placeholder="по сети" />
+                      <WeightField value={gifWeight} onChange={setGifWeight} placeholder={tr("banner.resize.byNet")} />
                     </div>
                     {GIF_NETWORKS.map((n) => (
                       <DropdownMenuItem
@@ -1054,8 +1047,8 @@ export function ResizeBatchPanel({
                         onClick={() => void downloadGifZip(n.id)}
                         className="flex-col items-start gap-0.5 rounded-lg px-2.5 py-2 text-sm focus:bg-white/10 focus:text-foreground"
                       >
-                        <span className="font-medium">{n.label}</span>
-                        <span className="ds-caption text-muted-foreground">{n.hint}</span>
+                        <span className="font-medium">{netText(tr, n, locale).label}</span>
+                        <span className="ds-caption text-muted-foreground">{netText(tr, n, locale).hint}</span>
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
@@ -1067,7 +1060,7 @@ export function ResizeBatchPanel({
                   className="ds-btn ds-btn-primary px-5 py-2.5 max-sm:min-h-12 max-sm:flex-[2]"
                 >
                   <FileArchive className="h-4 w-4" />
-                  {zipping ? "Архивируем…" : "Скачать ZIP"}
+                  {zipping ? tr("banner.resize.zipping") : tr("banner.resize.downloadZipShort")}
                 </button>
               </div>
               )}
@@ -1085,7 +1078,7 @@ export function ResizeBatchPanel({
                 className="w-full max-w-xs rounded-2xl border border-border bg-panel p-5 shadow-xl"
                 onClick={(e) => e.stopPropagation()}
               >
-                <p className="ds-h4 mb-1">Удалить этот формат из пакета?</p>
+                <p className="ds-h4 mb-1">{tr("banner.resize.removeQ")}</p>
                 <p className="mb-4 text-xs text-muted-foreground">
                   {confirmDelete.size.w}×{confirmDelete.size.h}
                   {confirmDelete.size.label ? ` · ${confirmDelete.size.label}` : ""}
@@ -1096,7 +1089,7 @@ export function ResizeBatchPanel({
                     onClick={() => setConfirmDelete(null)}
                     className="ds-btn ds-btn-secondary px-4 py-2 text-sm"
                   >
-                    Отмена
+                    {tr("banner.resize.cancelShort")}
                   </button>
                   <button
                     type="button"
@@ -1104,12 +1097,12 @@ export function ResizeBatchPanel({
                       const { w, h } = confirmDelete.size;
                       onRemoveTile?.(confirmDelete.id);
                       setConfirmDelete(null);
-                      toast.success(`Формат ${w}×${h} удалён из пакета`);
+                      toast.success(tr("banner.resize.removed", { size: `${w}×${h}` }));
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-[color:var(--status-error)] px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
                   >
                     <Trash2 className="h-4 w-4" />
-                    Удалить
+                    {tr("banner.app.delete")}
                   </button>
                 </div>
               </div>

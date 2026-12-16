@@ -11,11 +11,13 @@ import { GuestWall } from "@/components/AuthGate";
 import { HistoryApp } from "@/components/HistoryApp";
 import { useAuth } from "@/lib/auth-context";
 import { useAppRole } from "@/lib/roles";
+import { useT } from "@/lib/i18n";
 
 export default function HistoryPage() {
+  const t = useT();
   useEffect(() => {
-    document.title = "История — GenGO";
-  }, []);
+    document.title = t("history.docTitle");
+  }, [t]);
 
   const { loading } = useAuth();
   // Gate on the product role, not on the raw session: the dev bypass hands out
@@ -26,7 +28,7 @@ export default function HistoryPage() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 text-muted-foreground">
         <Loader2 className="h-6 w-6 animate-spin text-accent-green" />
-        <p className="text-sm">Загрузка…</p>
+        <p className="text-sm">{t("history.loading")}</p>
       </div>
     );
   }
@@ -38,8 +40,8 @@ export default function HistoryPage() {
       <AppShell>
         {isGuest ? (
           <GuestWall
-            title="История доступна после регистрации"
-            description="Здесь будут ваши проекты и лог использования кредитов."
+            title={t("history.guestTitle")}
+            description={t("history.guestBody")}
           />
         ) : (
           <HistoryApp />

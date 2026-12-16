@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Check, ChevronDown, Info, Loader2, ShieldCheck, X } from "lucide-react";
 
 import { apiJson } from "@/lib/api-client";
+import { useT } from "@/lib/i18n";
 import {
   COMPLIANCE_GEOS,
   COMPLIANCE_NETWORKS,
@@ -42,9 +43,9 @@ function savePrefs(networks: ComplianceNetworkId[], geo: ComplianceGeoId) {
 }
 
 const VERDICT = {
-  pass: { icon: ShieldCheck, cls: "border-accent-green/40 bg-accent-green/5", iconCls: "text-accent-green", title: "Похоже, пройдёт модерацию" },
-  risk: { icon: AlertTriangle, cls: "border-amber-500/40 bg-amber-500/5", iconCls: "text-amber-400", title: "Есть риски — лучше поправить" },
-  reject: { icon: X, cls: "border-destructive/40 bg-destructive/5", iconCls: "text-destructive", title: "Скорее всего, отклонят" },
+  pass: { icon: ShieldCheck, cls: "border-accent-green/40 bg-accent-green/5", iconCls: "text-accent-green" },
+  risk: { icon: AlertTriangle, cls: "border-amber-500/40 bg-amber-500/5", iconCls: "text-amber-400" },
+  reject: { icon: X, cls: "border-destructive/40 bg-destructive/5", iconCls: "text-destructive" },
 } as const;
 
 export function ComplianceCheck({
@@ -61,6 +62,7 @@ export function ComplianceCheck({
   facts?: string;
   defaultOpen?: boolean;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(defaultOpen);
   const [networks, setNetworks] = useState<ComplianceNetworkId[]>([]);
   const [geo, setGeo] = useState<ComplianceGeoId>("any");
@@ -115,7 +117,7 @@ export function ComplianceCheck({
       setExtra(facts ? extraClaims((r.text ?? "").split("|"), facts) : []);
       setChecked({ networks: [...networks], geo });
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Проверка недоступна");
+      setError(e instanceof Error ? e.message : t("pages.compliance.unavailable"));
     } finally {
       setBusy(false);
     }
@@ -130,16 +132,16 @@ export function ComplianceCheck({
         aria-expanded={open}
       >
         <ShieldCheck className="h-4 w-4 text-accent-green" />
-        <span className="font-medium">Проверка перед модерацией</span>
-        {verdict && !open ? <span className="text-xs text-muted-foreground">· {VERDICT[verdict].title}</span> : null}
-        <span className="ml-auto text-xs text-muted-foreground">бесплатно</span>
+        <span className="font-medium">{t("pages.compliance.title")}</span>
+        {verdict && !open ? <span className="text-xs text-muted-foreground">· {t(`pages.compliance.verdict.${verdict}`)}</span> : null}
+        <span className="ml-auto text-xs text-muted-foreground">{t("pages.compliance.free")}</span>
         <ChevronDown className={"h-4 w-4 text-muted-foreground transition " + (open ? "rotate-180" : "")} />
       </button>
 
       {open ? (
         <div className="flex flex-col gap-3 border-t border-border px-3 pb-3 pt-3">
           <div>
-            <div className="mb-1.5 text-xs text-muted-foreground">Где крутите</div>
+            <div className="mb-1.5 text-xs text-muted-foreground">{t("pages.compliance.networks")}</div>
             <div className="flex flex-wrap gap-1.5">
               {COMPLIANCE_NETWORKS.map((n) => {
                 const on = networks.includes(n.id);
@@ -163,7 +165,7 @@ export function ComplianceCheck({
           </div>
 
           <label className="flex flex-col gap-1.5">
-            <span className="text-xs text-muted-foreground">Страна показа</span>
+            <span className="text-xs text-muted-foreground">{t("pages.compliance.geo")}</span>
             <select
               value={geo}
               onChange={(e) => setGeo(e.target.value as ComplianceGeoId)}
@@ -185,10 +187,10 @@ export function ComplianceCheck({
               className="flex items-center gap-1.5 rounded-lg bg-accent-green px-3 py-1.5 text-xs font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:opacity-50"
             >
               {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
-              {busy ? "Проверяю…" : results ? "Проверить ещё раз" : "Проверить"}
+              {busy ? t("pages.compliance.checking") : results ? t("pages.compliance.recheck") : t("pages.compliance.check")}
             </button>
-            {stale && !busy ? <span className="text-xs text-amber-400">Выбор изменился — проверьте ещё раз</span> : null}
-            {!image ? <span className="text-xs text-muted-foreground">Нет картинки для проверки</span> : null}
+            {stale && !busy ? <span className="text-xs text-amber-400">{t("pages.compliance.stale")}</span> : null}
+            {!image ? <span className="text-xs text-muted-foreground">{t("pages.compliance.noImage")}</span> : null}
           </div>
 
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
@@ -200,10 +202,10 @@ export function ComplianceCheck({
                   const Icon = VERDICT[verdict].icon;
                   return <Icon className={"h-4 w-4 " + VERDICT[verdict].iconCls} />;
                 })()}
-                {VERDICT[verdict].title}
+                {t(`pages.compliance.verdict.${verdict}`)}
               </div>
               {extra.length ? (
-                <p className="text-xs text-amber-400">Обещания, которых нет в вашем задании: {extra.map((x) => `«${x}»`).join(", ")}. Проверьте, что они верны, или перегенерируйте баннер.</p>
+                <p className="text-xs text-amber-400">{t("pages.compliance.extraClaims", { list: extra.map((x) => `«${x}»`).join(", ") })}</p>
               ) : null}
               {failed.length ? (
                 <ul className="flex flex-col gap-1.5 text-xs">
@@ -215,7 +217,7 @@ export function ComplianceCheck({
                       <span>
                         {r.text}
                         {byId.get(r.id)?.note ? <span className="text-muted-foreground"> — {byId.get(r.id)!.note}</span> : null}
-                        {r.fix ? <span className="mt-0.5 block text-foreground/80">Как исправить: {r.fix}</span> : null}
+                        {r.fix ? <span className="mt-0.5 block text-foreground/80">{t("pages.compliance.howToFix")} {r.fix}</span> : null}
                       </span>
                     </li>
                   ))}
@@ -223,7 +225,7 @@ export function ComplianceCheck({
               ) : null}
               {passed.length ? (
                 <details className="text-xs text-muted-foreground">
-                  <summary className="cursor-pointer select-none">Выполнено: {passed.length}</summary>
+                  <summary className="cursor-pointer select-none">{t("pages.compliance.passed", { n: passed.length })}</summary>
                   <ul className="mt-1 flex flex-col gap-1">
                     {passed.map((r) => (
                       <li key={r.id} className="flex items-start gap-1.5">
@@ -239,7 +241,7 @@ export function ComplianceCheck({
           {info.length && verdict ? (
             <div className="rounded-lg border border-border p-3 text-xs">
               <div className="mb-1 flex items-center gap-1.5 font-medium">
-                <Info className="h-3.5 w-3.5 text-muted-foreground" /> По картинке не проверить — проверьте сами
+                <Info className="h-3.5 w-3.5 text-muted-foreground" /> {t("pages.compliance.manual")}
               </div>
               <ul className="list-disc pl-5 text-muted-foreground">
                 {info.map((r) => (
@@ -250,8 +252,7 @@ export function ComplianceCheck({
           ) : null}
 
           <p className="text-[11px] leading-snug text-muted-foreground">
-            Это предпроверка по частым требованиям сетей и регуляторов, не юридическая консультация. Правила меняются —
-            перед запуском сверьтесь с правилами сети и лицензией оффера.
+            {t("pages.compliance.disclaimer")}
           </p>
         </div>
       ) : null}

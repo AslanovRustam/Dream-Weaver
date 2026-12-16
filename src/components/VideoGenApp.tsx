@@ -58,6 +58,7 @@ import {
   creativeLangShort,
 } from "@/lib/creative-language";
 import { estimateVideoCredits } from "@/lib/credit-estimate";
+import { translate, useT } from "@/lib/i18n";
 import {
   VIDEO_SCENE_TYPES,
   VIDEO_SCENE_BY_ID,
@@ -87,15 +88,15 @@ type SectionId = "script" | "avatar" | "voice" | "scene" | "music" | "lang" | "b
 function compressImageFile(file: File | null, setter: (v: string) => void, maxPx = 512) {
   if (!file) return;
   if (!file.type.startsWith("image/")) {
-    alert("Нужен файл изображения — PNG или JPG.");
+    alert(translate("video.gen.alert.notImage"));
     return;
   }
   if (file.size > 8 * 1024 * 1024) {
-    alert("Файл слишком большой (макс 8 МБ).");
+    alert(translate("video.gen.alert.tooBig"));
     return;
   }
   const reader = new FileReader();
-  reader.onerror = () => alert("Не удалось прочитать файл. Попробуйте другой.");
+  reader.onerror = () => alert(translate("video.gen.alert.readFail"));
   reader.onload = () => {
     const src = reader.result;
     if (typeof src !== "string") return;
@@ -115,13 +116,14 @@ function compressImageFile(file: File | null, setter: (v: string) => void, maxPx
       ctx.drawImage(img, 0, 0, w, h);
       setter(canvas.toDataURL("image/jpeg", 0.85));
     };
-    img.onerror = () => alert("Не удалось обработать изображение. Попробуйте другой файл.");
+    img.onerror = () => alert(translate("video.gen.alert.processFail"));
     img.src = src;
   };
   reader.readAsDataURL(file);
 }
 
 export function VideoGenApp() {
+  const t = useT();
   const { isGuest, openGate } = useAuthGate();
   const [sceneType, setSceneType] = useState<VideoSceneType>("ugc");
   const scene = VIDEO_SCENE_BY_ID.get(sceneType)!;
@@ -194,12 +196,15 @@ export function VideoGenApp() {
   useEffect(() => {
     if (initedRef.current) return;
     initedRef.current = true;
-    document.title = "Конструктор видео — GenGO";
     const b = getBrandSettings();
     setBrandName(b.brand_name);
     setBrandLogo(b.brand_logo);
     setLanguage(b.language || "auto");
   }, []);
+
+  useEffect(() => {
+    document.title = t("video.gen.docTitle");
+  }, [t]);
 
   // Stop the progress timer on unmount so a background sim never leaks.
   useEffect(() => () => {
@@ -243,7 +248,7 @@ export function VideoGenApp() {
     window.setTimeout(() => {
       setScript(generateVideoScript(topic, brandName, normalize(language)));
       setScriptBusy(false);
-      toast.success("Скрипт сгенерирован — отредактируйте при необходимости");
+      toast.success(t("video.gen.toast.scriptDone"));
     }, 700);
   };
 
@@ -260,7 +265,7 @@ export function VideoGenApp() {
       return;
     }
     if (script.trim().length === 0) {
-      toast.error("Заполните скрипт для озвучки");
+      toast.error(t("video.gen.toast.scriptEmpty"));
       setOpen((p) => ({ ...p, script: true }));
       return;
     }
@@ -302,36 +307,36 @@ export function VideoGenApp() {
     stopTimer();
     setStatus(result ? "done" : "idle");
     setProgress(0);
-    toast("Генерация отменена");
+    toast(t("video.gen.toast.cancelled"));
   };
 
   const regenerate = async () => {
-    if (result && !(await confirm({ title: "Перегенерировать?", body: "Текущее видео будет заменено.", confirmLabel: "Перегенерировать" }))) return;
+    if (result && !(await confirm({ title: t("video.gen.confirm.regenTitle"), body: t("video.gen.confirm.regenBody"), confirmLabel: t("video.gen.confirm.regenOk") }))) return;
     onGenerate();
   };
 
   const removeResult = async () => {
-    if (result && !(await confirm({ title: "Удалить готовое видео?", body: "Действие необратимо.", destructive: true, confirmLabel: "Удалить" }))) return;
+    if (result && !(await confirm({ title: t("video.gen.confirm.deleteTitle"), body: t("video.gen.confirm.deleteBody"), destructive: true, confirmLabel: t("video.gen.confirm.deleteOk") }))) return;
     setResult(null);
     setStatus("idle");
     setMobileTab("settings");
-    toast("Видео удалено");
+    toast(t("video.gen.toast.deleted"));
   };
 
   const download = () => {
     if (!result) return;
     // MP4 export isn't wired yet — don't claim a file was saved. Honest toast
     // instead of the previous fake "Видео скачано".
-    toast("Экспорт MP4 скоро будет доступен", {
-      description: "Рендер видео подключается — предпросмотр уже работает.",
+    toast(t("video.gen.toast.exportSoon"), {
+      description: t("video.gen.toast.exportSoonDesc"),
     });
   };
 
   const getLink = async () => {
     // The share artifact lives only in localStorage, so a public link resolves
     // to nothing — don't copy a dead URL and claim success.
-    toast("Публичная ссылка скоро", {
-      description: "Пока поделиться можно будет экспортом файла.",
+    toast(t("video.gen.toast.linkSoon"), {
+      description: t("video.gen.toast.linkSoonDesc"),
     });
   };
 
@@ -339,7 +344,7 @@ export function VideoGenApp() {
   const addLang = (v: string) => {
     if (allLangs.includes(v)) return;
     setExtraLangs((p) => [...p, v]);
-    toast.success(`Добавлена языковая версия: ${creativeLangShort(v)}`);
+    toast.success(t("video.gen.toast.langAdded", { lang: creativeLangShort(v) }));
   };
   const removeLang = (v: string) => setExtraLangs((p) => p.filter((x) => x !== v));
 
@@ -347,18 +352,18 @@ export function VideoGenApp() {
   const bg = VIDEO_BACKGROUNDS.find((b) => b.id === backgroundId) ?? VIDEO_BACKGROUNDS[0];
 
   const sectionList: { id: SectionId; title: string; show: boolean; done: boolean }[] = [
-    { id: "script", title: "Сценарий", show: true, done: script.trim().length > 0 },
-    { id: "avatar", title: "Персонаж / аватар", show: scene.needsAvatar, done: !!avatarId || !!customAvatar },
-    { id: "voice", title: "Голос", show: true, done: !!voiceId },
+    { id: "script", title: t("video.gen.section.script"), show: true, done: script.trim().length > 0 },
+    { id: "avatar", title: t("video.gen.section.avatar"), show: scene.needsAvatar, done: !!avatarId || !!customAvatar },
+    { id: "voice", title: t("video.gen.section.voice"), show: true, done: !!voiceId },
     {
       id: "scene",
-      title: scene.needsProduct ? "Продукт и стиль" : "Сцена / фон",
+      title: scene.needsProduct ? t("video.gen.section.product") : t("video.gen.section.scene"),
       show: true,
       done: scene.needsScreencast ? !!screencast : scene.needsProduct ? !!product : !!backgroundId,
     },
-    { id: "music", title: "Музыка и доп. элементы", show: true, done: true },
-    { id: "lang", title: "Язык", show: true, done: true },
-    { id: "brand", title: "Бренд и формат", show: true, done: true },
+    { id: "music", title: t("video.gen.section.music"), show: true, done: true },
+    { id: "lang", title: t("video.gen.section.lang"), show: true, done: true },
+    { id: "brand", title: t("video.gen.section.brand"), show: true, done: true },
   ];
   const visibleSections = sectionList.filter((s) => s.show);
   // 1-based step number for the guided flow — derived from the VISIBLE order so
@@ -388,7 +393,7 @@ export function VideoGenApp() {
           never push the page into a scroll — the left scene-type column stays
           fixed; only the middle settings + result columns scroll internally. */}
       <div className="flex flex-col p-0 lg:h-[calc(100vh-4rem-1px)] lg:flex-row lg:gap-6 lg:overflow-hidden lg:p-3">
-        <h1 className="sr-only">Конструктор видео</h1>
+        <h1 className="sr-only">{t("video.gen.title")}</h1>
 
         <div className={`lg:contents ${mobileTab !== "templates" ? "max-lg:hidden" : ""}`}>
           <SceneTypeSidebar value={sceneType} onSelect={selectScene} />
@@ -406,7 +411,7 @@ export function VideoGenApp() {
               className="inline-flex min-h-11 w-fit items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-white/5 hover:text-foreground"
             >
               <ArrowLeft className="h-4 w-4" />
-              Назад
+              {t("video.gen.back")}
             </button>
             <SectionDots sections={visibleSections} />
           </div>
@@ -422,7 +427,7 @@ export function VideoGenApp() {
                 }}
               />
               <SettingsSection
-                title="Сценарий"
+                title={t("video.gen.section.script")}
                 icon={<Wand2 className="h-4 w-4 text-accent-green" />}
                 required
                 done={script.trim().length > 0}
@@ -433,14 +438,14 @@ export function VideoGenApp() {
                   <div className="rounded-lg border border-accent-green/30 bg-accent-green/5 p-2.5">
                     <p className="mb-1.5 flex items-center gap-1.5 text-sm font-medium">
                       <Sparkles className="h-3.5 w-3.5 text-accent-green" />
-                      Сгенерировать скрипт по теме
+                      {t("video.gen.script.genTitle")}
                     </p>
                     <div className="flex flex-col gap-2 sm:flex-row">
                       <input
                         type="text"
                         value={topic}
                         onChange={(e) => setTopic(e.target.value)}
-                        placeholder="О чём видео? Напр.: бонус казино 100%"
+                        placeholder={t("video.gen.script.topicPh")}
                         className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                       />
                       <button
@@ -454,14 +459,14 @@ export function VideoGenApp() {
                         ) : (
                           <Wand2 className="h-4 w-4" />
                         )}
-                        {scriptBusy ? "Пишем…" : "Сгенерировать текст"}
+                        {scriptBusy ? t("video.gen.script.writing") : t("video.gen.script.genText")}
                       </button>
                     </div>
                   </div>
 
                   <div>
                     <label className="mb-1.5 block ds-label">
-                      Скрипт / текст для озвучки{" "}
+                      {t("video.gen.script.label")}{" "}
                       <span className="text-[color:var(--status-error)]">*</span>
                     </label>
                     <textarea
@@ -469,11 +474,15 @@ export function VideoGenApp() {
                       onChange={(e) => setScript(e.target.value)}
                       rows={5}
                       className="min-h-[120px] w-full resize-y rounded-lg border border-border bg-elevated px-3 py-2.5 text-sm outline-none focus:border-accent-green"
-                      placeholder="Текст, который персонаж/голос произнесёт и залипсинчит. Напр.: «Устали от обычных бонусов? Знакомьтесь…»"
+                      placeholder={t("video.gen.script.ph")}
                     />
                     <p className="mt-1 flex items-center justify-between ds-caption">
-                      <span>{script.trim() ? `${script.trim().split(/\s+/).length} слов` : "Обязательное поле"}</span>
-                      <span>≈ {durationSec} сек озвучки</span>
+                      <span>
+                        {script.trim()
+                          ? t("video.gen.script.words", { n: script.trim().split(/\s+/).length })
+                          : t("video.gen.script.required")}
+                      </span>
+                      <span>{t("video.gen.script.duration", { n: durationSec })}</span>
                     </p>
                   </div>
                 </div>
@@ -481,7 +490,7 @@ export function VideoGenApp() {
 
               {scene.needsAvatar ? (
                 <SettingsSection
-                  title="Персонаж / аватар"
+                  title={t("video.gen.section.avatar")}
                   icon={<UserPlus className="h-4 w-4 text-accent-green" />}
                   done={!!avatarId || !!customAvatar}
                   step={stepOf("avatar")} open={open.avatar}
@@ -500,7 +509,7 @@ export function VideoGenApp() {
                               : "border-border text-foreground/70 hover:bg-white/5"
                           }`}
                         >
-                          {s.label}
+                          {t(`video.lib.avatarStyle.${s.id}`)}
                         </button>
                       ))}
                     </div>
@@ -514,18 +523,18 @@ export function VideoGenApp() {
                             ? "border-accent-green bg-accent-green/5 text-accent-green"
                             : "border-border text-muted-foreground hover:border-foreground/40 hover:text-foreground/80"
                         }`}
-                        title="Создать своего аватара"
+                        title={t("video.gen.avatar.createOwn")}
                       >
                         {customAvatar ? (
                           <img
                             src={customAvatar}
-                            alt="Свой аватар"
+                            alt={t("video.gen.avatar.ownAlt")}
                             className="h-full w-full rounded-lg object-cover"
                           />
                         ) : (
                           <>
                             <UserPlus className="h-4 w-4" />
-                            Свой
+                            {t("video.gen.avatar.own")}
                           </>
                         )}
                       </button>
@@ -575,25 +584,24 @@ export function VideoGenApp() {
                     </div>
 
                     <p className="ds-caption">
-                      «Свой» — загрузите фото сотрудника или инфлюенсера для клонирования аватара
-                      (мок на этом этапе).
+                      {t("video.gen.avatar.ownHint")}
                     </p>
 
                     {!customAvatar ? (
                       <div>
-                        <label className="mb-1.5 block ds-label">Тон / стиль подачи</label>
+                        <label className="mb-1.5 block ds-label">{t("video.gen.avatar.tone")}</label>
                         <div className="flex gap-2">
-                          {["Casual", "Professional", "Gen Z"].map((t) => (
+                          {["Casual", "Professional", "Gen Z"].map((tone) => (
                             <span
-                              key={t}
+                              key={tone}
                               className="flex-1 rounded-lg border border-border bg-background/60 px-2 py-2 text-center text-xs text-foreground/70"
                             >
-                              {t}
+                              {tone}
                             </span>
                           ))}
                         </div>
                         <p className="mt-1 ds-caption">
-                          Упрощённые пресеты внешнего вида — глубокая кастомизация появится позже.
+                          {t("video.gen.avatar.toneHint")}
                         </p>
                       </div>
                     ) : null}
@@ -602,7 +610,7 @@ export function VideoGenApp() {
               ) : null}
 
               <SettingsSection
-                title="Голос"
+                title={t("video.gen.section.voice")}
                 icon={<Mic className="h-4 w-4 text-accent-green" />}
                 done={!!voiceId || !!customVoice}
                 step={stepOf("voice")} open={open.voice}
@@ -622,7 +630,7 @@ export function VideoGenApp() {
                         <button
                           type="button"
                           onClick={() => setVoiceSample(playing ? "" : v.id)}
-                          aria-label={playing ? "Стоп" : "Прослушать"}
+                          aria-label={playing ? t("video.gen.voice.stop") : t("video.gen.voice.listen")}
                           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-background text-accent-green transition hover:bg-white/5"
                         >
                           {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -639,7 +647,7 @@ export function VideoGenApp() {
                               {v.tone === "casual" ? "casual" : "professional"}
                             </span>
                           </span>
-                          {playing ? <Equalizer /> : <span className="block ds-caption">{v.sample}</span>}
+                          {playing ? <Equalizer /> : <span className="block ds-caption">{t(`video.lib.voice.${v.id}`)}</span>}
                         </button>
                         {active ? <Check className="h-4 w-4 shrink-0 text-accent-green" /> : null}
                       </div>
@@ -649,9 +657,9 @@ export function VideoGenApp() {
                   <label className="mt-1 flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-dashed border-border px-3 py-2.5 text-sm transition hover:border-foreground/40">
                     <span className="flex items-center gap-2 text-foreground/80">
                       <Upload className="h-4 w-4" />
-                      {customVoice ? "Аудио-референс загружен" : "Клонировать свой голос"}
+                      {customVoice ? t("video.gen.voice.refLoaded") : t("video.gen.voice.clone")}
                     </span>
-                    <span className="ds-caption">{customVoice ? "заменить" : "опционально"}</span>
+                    <span className="ds-caption">{customVoice ? t("video.gen.voice.replace") : t("video.gen.voice.optional")}</span>
                     <input
                       type="file"
                       accept="audio/*"
@@ -663,7 +671,7 @@ export function VideoGenApp() {
               </SettingsSection>
 
               <SettingsSection
-                title={scene.needsProduct ? "Продукт и стиль" : "Сцена / фон"}
+                title={scene.needsProduct ? t("video.gen.section.product") : t("video.gen.section.scene")}
                 icon={<Clapperboard className="h-4 w-4 text-accent-green" />}
                 done={
                   scene.needsScreencast
@@ -678,7 +686,7 @@ export function VideoGenApp() {
                 {scene.needsProduct ? (
                   <div className="flex flex-col gap-4">
                     <div>
-                      <p className="mb-2 ds-label">Фото продукта</p>
+                      <p className="mb-2 ds-label">{t("video.gen.scene.productPhoto")}</p>
                       <button
                         type="button"
                         onClick={() => productInputRef.current?.click()}
@@ -692,14 +700,14 @@ export function VideoGenApp() {
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
                             src={product}
-                            alt="Продукт"
+                            alt={t("video.gen.scene.productAlt")}
                             className="h-full w-full object-contain"
                           />
                         ) : (
                           <span className="flex flex-col items-center gap-1.5 text-center">
                             <Upload className="h-5 w-5 text-muted-foreground" />
-                            <span className="text-sm font-medium">Загрузить фото продукта</span>
-                            <span className="ds-caption">PNG/JPG · чёткое фото товара</span>
+                            <span className="text-sm font-medium">{t("video.gen.scene.uploadProduct")}</span>
+                            <span className="ds-caption">{t("video.gen.scene.productHint")}</span>
                           </span>
                         )}
                       </button>
@@ -709,7 +717,7 @@ export function VideoGenApp() {
                           onClick={() => setProduct("")}
                           className="mt-2 text-xs text-muted-foreground transition hover:text-foreground"
                         >
-                          Удалить фото
+                          {t("video.gen.scene.removePhoto")}
                         </button>
                       ) : null}
                       <input
@@ -722,7 +730,7 @@ export function VideoGenApp() {
                     </div>
 
                     <div>
-                      <p className="mb-2 ds-label">Стиль UGC</p>
+                      <p className="mb-2 ds-label">{t("video.gen.scene.ugcStyle")}</p>
                       <div className="grid grid-cols-2 gap-2">
                         {VIDEO_UGC_STYLES.map((s) => {
                           const active = ugcStyle === s.id;
@@ -731,7 +739,7 @@ export function VideoGenApp() {
                               key={s.id}
                               type="button"
                               onClick={() => setUgcStyle(s.id)}
-                              title={s.description}
+                              title={t(`video.lib.ugc.${s.id}.description`)}
                               className={`flex flex-col gap-0.5 rounded-lg border px-3 py-2 text-left transition ${
                                 active
                                   ? "border-accent-green bg-accent-green/10"
@@ -741,9 +749,9 @@ export function VideoGenApp() {
                               <span
                                 className={`truncate text-sm font-medium ${active ? "text-accent-green" : ""}`}
                               >
-                                {s.label}
+                                {t(`video.lib.ugc.${s.id}.label`)}
                               </span>
-                              <span className="truncate ds-caption">{s.description}</span>
+                              <span className="truncate ds-caption">{t(`video.lib.ugc.${s.id}.description`)}</span>
                             </button>
                           );
                         })}
@@ -755,9 +763,9 @@ export function VideoGenApp() {
                     <label className="flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border bg-background/40 px-4 py-6 text-center transition hover:border-foreground/40">
                       <Upload className="h-5 w-5 text-muted-foreground" />
                       <span className="text-sm font-medium">
-                        {screencast || "Загрузить запись экрана"}
+                        {screencast || t("video.gen.scene.uploadScreen")}
                       </span>
-                      <span className="ds-caption">MP4/MOV · до 500 МБ</span>
+                      <span className="ds-caption">{t("video.gen.scene.screenHint")}</span>
                       <input
                         type="file"
                         accept="video/*"
@@ -768,8 +776,7 @@ export function VideoGenApp() {
                     <div className="flex items-start gap-2 rounded-lg border border-[color:var(--status-premium)]/30 bg-[color:var(--status-premium)]/5 p-2.5">
                       <Monitor className="mt-0.5 h-4 w-4 shrink-0 text-[color:var(--status-premium)]" />
                       <p className="ds-caption">
-                        Запись экрана прямо в конструкторе — скоро. Пока загрузите готовый файл или
-                        оставьте пустым (добавим позже).
+                        {t("video.gen.scene.screenSoon")}
                       </p>
                     </div>
                   </div>
@@ -792,10 +799,10 @@ export function VideoGenApp() {
                                 : "border-border hover:border-foreground/40"
                             }`}
                             style={{ background: b.css }}
-                            title={b.label}
+                            title={t(`video.lib.bg.${b.id}`)}
                           >
                             <span className="absolute inset-x-0 bottom-0 truncate bg-black/40 px-1 py-0.5 text-[10px] font-medium text-white">
-                              {b.label}
+                              {t(`video.lib.bg.${b.id}`)}
                             </span>
                             {active ? (
                               <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-accent-green text-on-accent">
@@ -816,7 +823,7 @@ export function VideoGenApp() {
                       }`}
                     >
                       <Upload className="h-4 w-4" />
-                      {customBackground ? "Свой фон загружен — заменить" : "Загрузить фон бренда"}
+                      {customBackground ? t("video.gen.scene.bgLoaded") : t("video.gen.scene.uploadBg")}
                     </button>
                     <input
                       ref={bgInputRef}
@@ -830,7 +837,7 @@ export function VideoGenApp() {
               </SettingsSection>
 
               <SettingsSection
-                title="Музыка и доп. элементы"
+                title={t("video.gen.section.music")}
                 icon={<Music className="h-4 w-4 text-accent-green" />}
                 done
                 step={stepOf("music")} open={open.music}
@@ -847,7 +854,7 @@ export function VideoGenApp() {
                           : "border-border text-foreground/70 hover:bg-white/5"
                       }`}
                     >
-                      Все
+                      {t("video.gen.music.all")}
                     </button>
                     {VIDEO_MOODS.map((m) => (
                       <button
@@ -860,20 +867,20 @@ export function VideoGenApp() {
                             : "border-border text-foreground/70 hover:bg-white/5"
                         }`}
                       >
-                        {m.label}
+                        {t(`video.lib.mood.${m.id}`)}
                       </button>
                     ))}
                   </div>
                   <div className="flex flex-col gap-1.5">
                     {VIDEO_MUSIC.filter(
-                      (t) => t.id === "m0" || musicMood === "all" || t.mood === musicMood,
-                    ).map((t) => {
-                      const active = musicId === t.id;
-                      const playing = musicSample === t.id;
-                      const silent = t.id === "m0";
+                      (tr) => tr.id === "m0" || musicMood === "all" || tr.mood === musicMood,
+                    ).map((tr) => {
+                      const active = musicId === tr.id;
+                      const playing = musicSample === tr.id;
+                      const silent = tr.id === "m0";
                       return (
                         <div
-                          key={t.id}
+                          key={tr.id}
                           className={`flex items-center gap-3 rounded-lg border p-2 transition ${
                             active ? "border-accent-green bg-accent-green/5" : "border-border"
                           }`}
@@ -885,8 +892,8 @@ export function VideoGenApp() {
                           ) : (
                             <button
                               type="button"
-                              onClick={() => setMusicSample(playing ? "" : t.id)}
-                              aria-label={playing ? "Стоп" : "Прослушать"}
+                              onClick={() => setMusicSample(playing ? "" : tr.id)}
+                              aria-label={playing ? t("video.gen.voice.stop") : t("video.gen.voice.listen")}
                               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-background text-accent-green transition hover:bg-white/5"
                             >
                               {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
@@ -894,15 +901,17 @@ export function VideoGenApp() {
                           )}
                           <button
                             type="button"
-                            onClick={() => setMusicId(t.id)}
+                            onClick={() => setMusicId(tr.id)}
                             className="min-w-0 flex-1 text-left"
                           >
-                            <span className="block truncate text-sm font-medium">{t.label}</span>
+                            <span className="block truncate text-sm font-medium">{silent ? t("video.lib.music.m0") : tr.label}</span>
                             {playing ? (
                               <Equalizer />
                             ) : (
                               <span className="block ds-caption">
-                                {silent ? "Тишина" : `${VIDEO_MOODS.find((m) => m.id === t.mood)?.label} · ${t.durationSec}с`}
+                                {silent
+                                  ? t("video.gen.music.silence")
+                                  : t("video.gen.music.trackMeta", { mood: t(`video.lib.mood.${tr.mood}`), sec: tr.durationSec })}
                               </span>
                             )}
                           </button>
@@ -916,8 +925,8 @@ export function VideoGenApp() {
                     <span className="flex items-center gap-2">
                       <Captions className="h-4 w-4 text-muted-foreground" />
                       <span>
-                        <span className="block text-sm font-medium">Субтитры</span>
-                        <span className="block ds-caption">Автоматические, поверх видео</span>
+                        <span className="block text-sm font-medium">{t("video.gen.music.subtitles")}</span>
+                        <span className="block ds-caption">{t("video.gen.music.subtitlesHint")}</span>
                       </span>
                     </span>
                     <Switch checked={subtitles} onChange={setSubtitles} />
@@ -926,22 +935,22 @@ export function VideoGenApp() {
                     <span className="flex items-center gap-2">
                       <Film className="h-4 w-4 text-muted-foreground" />
                       <span>
-                        <span className="block text-sm font-medium">Логотип / водяной знак</span>
-                        <span className="block ds-caption">Лого бренда в углу видео</span>
+                        <span className="block text-sm font-medium">{t("video.gen.music.watermark")}</span>
+                        <span className="block ds-caption">{t("video.gen.music.watermarkHint")}</span>
                       </span>
                     </span>
                     <Switch checked={watermark} onChange={setWatermark} />
                   </div>
                   <div>
                     <label className="mb-1.5 block ds-label">
-                      Текстовый оверлей <span className="text-muted-foreground">(опционально)</span>
+                      {t("video.gen.music.overlay")} <span className="text-muted-foreground">{t("video.gen.music.optional")}</span>
                     </label>
                     <input
                       type="text"
                       value={textOverlay}
                       onChange={(e) => setTextOverlay(e.target.value)}
                       maxLength={48}
-                      placeholder="Хук в начале ролика — напр.: «Только сегодня»"
+                      placeholder={t("video.gen.music.overlayPh")}
                       className="h-11 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                     />
                   </div>
@@ -949,7 +958,7 @@ export function VideoGenApp() {
               </SettingsSection>
 
               <SettingsSection
-                title="Язык"
+                title={t("video.gen.section.lang")}
                 icon={<Globe className="h-4 w-4 text-accent-green" />}
                 done
                 step={stepOf("lang")} open={open.lang}
@@ -957,11 +966,11 @@ export function VideoGenApp() {
               >
                 <div className="flex flex-col gap-3">
                   <div>
-                    <label className="mb-1.5 block ds-label">Основной язык (из шапки по умолчанию)</label>
+                    <label className="mb-1.5 block ds-label">{t("video.gen.lang.main")}</label>
                     <select
                       value={language}
                       onChange={(e) => setLanguage(e.target.value)}
-                      aria-label="Основной язык видео"
+                      aria-label={t("video.gen.lang.mainAria")}
                       className="h-12 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                     >
                       {CREATIVE_LANGUAGES.map((l) => (
@@ -972,10 +981,10 @@ export function VideoGenApp() {
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1.5 block ds-label">Дополнительные языковые версии</label>
+                    <label className="mb-1.5 block ds-label">{t("video.gen.lang.extra")}</label>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 rounded-full border border-accent-green/40 bg-accent-green/10 px-2.5 py-1 text-xs font-medium text-accent-green">
-                        {creativeLangShort(normalize(language))} · основной
+                        {t("video.gen.lang.primary", { lang: creativeLangShort(normalize(language)) })}
                       </span>
                       {extraLangs.map((l) => (
                         <span
@@ -986,7 +995,7 @@ export function VideoGenApp() {
                           <button
                             type="button"
                             onClick={() => removeLang(l)}
-                            aria-label={`Убрать ${creativeLangShort(l)}`}
+                            aria-label={t("video.gen.lang.remove", { lang: creativeLangShort(l) })}
                             className="text-muted-foreground hover:text-foreground"
                           >
                             <X className="h-3 w-3" />
@@ -996,14 +1005,14 @@ export function VideoGenApp() {
                       <AddLangMenu current={allLangs} onAdd={addLang} />
                     </div>
                     <p className="mt-1.5 ds-caption">
-                      Один скрипт → несколько языков с адаптированным липсинком.
+                      {t("video.gen.lang.hint")}
                     </p>
                   </div>
                 </div>
               </SettingsSection>
 
               <SettingsSection
-                title="Бренд и формат"
+                title={t("video.gen.section.brand")}
                 icon={<Sparkles className="h-4 w-4 text-accent-green" />}
                 done
                 step={stepOf("brand")} open={open.brand}
@@ -1021,7 +1030,7 @@ export function VideoGenApp() {
                         <button
                           type="button"
                           onClick={() => setBrandLogo("")}
-                          aria-label="Удалить логотип"
+                          aria-label={t("video.gen.brand.removeLogo")}
                           className="absolute -right-2 -top-2 rounded-full bg-foreground p-1 text-background hover:opacity-80 after:absolute after:-inset-2.5 after:content-['']"
                         >
                           <X size={12} />
@@ -1034,7 +1043,7 @@ export function VideoGenApp() {
                         className="flex h-16 w-16 shrink-0 flex-col items-center justify-center gap-1 rounded-md border border-dashed border-border ds-micro hover:border-foreground/40 hover:text-foreground/80"
                       >
                         <Upload size={14} />
-                        Лого
+                        {t("video.gen.brand.logo")}
                       </button>
                     )}
                     <input
@@ -1048,12 +1057,12 @@ export function VideoGenApp() {
                       type="text"
                       value={brandName}
                       onChange={(e) => setBrandName(e.target.value)}
-                      placeholder="Название бренда / проекта"
+                      placeholder={t("video.gen.brand.namePh")}
                       className="h-12 min-w-0 flex-1 rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green"
                     />
                   </div>
                   <div>
-                    <label className="mb-1.5 block ds-label">Формат кадра</label>
+                    <label className="mb-1.5 block ds-label">{t("video.gen.brand.ratio")}</label>
                     <div className="flex gap-2">
                       {VIDEO_RATIOS.map((r) => (
                         <button
@@ -1066,7 +1075,7 @@ export function VideoGenApp() {
                               : "border-border text-foreground/70 hover:bg-white/5"
                           }`}
                         >
-                          {r.label}
+                          {t(`video.lib.ratio.${r.id}`)}
                         </button>
                       ))}
                     </div>
@@ -1084,12 +1093,12 @@ export function VideoGenApp() {
               className="min-h-12 w-full rounded-lg bg-accent-green px-8 text-base font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {status === "loading"
-                ? "Генерация…"
-                : `${result ? "Сгенерировать заново" : "Сгенерировать"} · ${estCredits}`}
+                ? t("video.gen.generating")
+                : `${result ? t("video.gen.regenerate") : t("video.gen.generate")} · ${estCredits}`}
             </button>
             {script.trim().length === 0 && status !== "loading" ? (
               <p className="mt-2 text-center text-xs text-muted-foreground">
-                Заполните скрипт, чтобы сгенерировать
+                {t("video.gen.fillScript")}
               </p>
             ) : null}
           </div>
@@ -1107,7 +1116,7 @@ export function VideoGenApp() {
               className="-mx-2 inline-flex min-h-11 w-fit items-center gap-1 rounded-lg px-2 text-sm text-muted-foreground transition hover:bg-white/5 hover:text-foreground lg:hidden"
             >
               <ArrowLeft className="h-4 w-4" />
-              Назад
+              {t("video.gen.back")}
             </button>
           ) : null}
 
@@ -1117,23 +1126,23 @@ export function VideoGenApp() {
             disabled={!canGenerate}
             className="w-full rounded-lg bg-accent-green px-8 py-3 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-50 max-lg:hidden"
           >
-            {status === "loading" ? "Генерация…" : result ? "Сгенерировать заново" : "Сгенерировать"}
+            {status === "loading" ? t("video.gen.generating") : result ? t("video.gen.regenerate") : t("video.gen.generate")}
           </button>
           {script.trim().length === 0 && status !== "loading" ? (
             <p className="-mt-1 text-center text-xs text-muted-foreground max-lg:hidden">
-              Заполните скрипт, чтобы сгенерировать
+              {t("video.gen.fillScript")}
             </p>
           ) : null}
 
           {status === "loading" ? (
             <GenerationProgress
-              title="Генерируем видео…"
-              stages={VIDEO_STAGES}
+              title={t("video.gen.progressTitle")}
+              stages={VIDEO_STAGES.map((st) => ({ ...st, label: t(`video.lib.stage.${st.id}`) }))}
               stageIndex={stageIndex}
               progress={progress}
               etaSec={etaSec}
               onCancel={cancelGenerate}
-              footer="Видео рендерится дольше баннера — можно переключиться на другие задачи, прогресс сохранится."
+              footer={t("video.gen.progressFooter")}
             />
           ) : status === "error" ? (
             <GenerationErrorCard
@@ -1158,7 +1167,7 @@ export function VideoGenApp() {
                     }`}
                   >
                     <Monitor className="h-4 w-4" />
-                    Десктоп
+                    {t("video.gen.desktop")}
                   </button>
                   <button
                     type="button"
@@ -1170,15 +1179,15 @@ export function VideoGenApp() {
                     }`}
                   >
                     <Smartphone className="h-4 w-4" />
-                    Мобайл
+                    {t("video.gen.mobile")}
                   </button>
                 </div>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
-                      aria-label="Ещё"
-                      title="Ещё"
+                      aria-label={t("video.gen.more")}
+                      title={t("video.gen.more")}
                       className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-muted-foreground transition hover:bg-white/5 hover:text-foreground max-sm:h-11 max-sm:w-11"
                     >
                       <MoreHorizontal className="h-4 w-4" />
@@ -1194,14 +1203,14 @@ export function VideoGenApp() {
                       className="gap-2.5 rounded-lg px-2.5 py-2 text-sm focus:bg-white/10 focus:text-foreground"
                     >
                       <RefreshCw className="h-4 w-4 text-muted-foreground" />
-                      Перегенерировать
+                      {t("video.gen.regen")}
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={removeResult}
                       className="gap-2.5 rounded-lg px-2.5 py-2 text-sm text-[color:var(--status-error)] focus:bg-[color:var(--status-error)]/10 focus:text-[color:var(--status-error)]"
                     >
                       <Trash2 className="h-4 w-4" />
-                      Удалить
+                      {t("video.gen.delete")}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -1235,7 +1244,7 @@ export function VideoGenApp() {
 
               {allLangs.length > 1 ? (
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="ds-caption mr-1">Версия:</span>
+                  <span className="ds-caption mr-1">{t("video.gen.version")}</span>
                   {allLangs.map((l) => {
                     const active = (previewLang || normalize(language)) === l;
                     return (
@@ -1263,7 +1272,7 @@ export function VideoGenApp() {
                   className="inline-flex items-center gap-1.5 rounded-lg bg-accent-green px-4 py-2.5 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
                 >
                   <Download className="h-4 w-4" />
-                  Скачать
+                  {t("video.gen.download")}
                 </button>
                 <button
                   type="button"
@@ -1271,19 +1280,18 @@ export function VideoGenApp() {
                   className="inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2.5 text-sm transition hover:bg-white/5"
                 >
                   <Link2 className="h-4 w-4" />
-                  Получить ссылку
+                  {t("video.gen.getLink")}
                 </button>
               </div>
               <p className="text-center ds-caption">
-                Превью — симуляция. «Скачать» отдаёт MP4 для соцсетей и рекламных сетей (мок на этом
-                этапе).
+                {t("video.gen.previewNote")}
               </p>
             </div>
           ) : (
             <EmptyResult
               icon={<Film className="h-6 w-6" />}
-              title="Здесь появится ваше видео"
-              hint="Выберите тип сцены, заполните скрипт и нажмите «Сгенерировать». Мы соберём озвучку, липсинк и рендер, а превью покажем в плеере."
+              title={t("video.gen.emptyTitle")}
+              hint={t("video.gen.emptyHint")}
             />
           )}
         </div>
@@ -1318,8 +1326,9 @@ function Switch({ checked, onChange }: { checked: boolean; onChange: (v: boolean
 }
 
 function Equalizer() {
+  const t = useT();
   return (
-    <span className="mt-1 flex items-end gap-0.5" aria-label="Воспроизведение">
+    <span className="mt-1 flex items-end gap-0.5" aria-label={t("video.gen.player.playing")}>
       {[0, 1, 2, 3, 4].map((i) => (
         <span
           key={i}
@@ -1332,6 +1341,7 @@ function Equalizer() {
 }
 
 function AddLangMenu({ current, onAdd }: { current: string[]; onAdd: (v: string) => void }) {
+  const t = useT();
   const available = CREATIVE_LANGUAGES.filter((l) => l.value !== "auto" && !current.includes(l.value));
   if (available.length === 0) return null;
   return (
@@ -1342,7 +1352,7 @@ function AddLangMenu({ current, onAdd }: { current: string[]; onAdd: (v: string)
           className="inline-flex items-center gap-1 rounded-full border border-dashed border-border px-2.5 py-1 text-xs font-medium text-foreground/80 transition hover:border-foreground/40 hover:bg-white/5"
         >
           <Plus className="h-3 w-3" />
-          Добавить язык
+          {t("video.gen.lang.add")}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -1395,6 +1405,7 @@ function MockVideoPlayer({
   lang: string;
   script: string;
 }) {
+  const tx = useT();
   const [playing, setPlaying] = useState(false);
   const [t, setT] = useState(0);
   const ref = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -1519,7 +1530,7 @@ function MockVideoPlayer({
               <Film className="h-3 w-3 text-white" />
             )}
             <span className="max-w-[80px] truncate text-[10px] font-medium text-white">
-              {brandName || "Бренд"}
+              {brandName || tx("video.gen.brand.fallback")}
             </span>
           </span>
         ) : null}
@@ -1544,7 +1555,7 @@ function MockVideoPlayer({
           <button
             type="button"
             onClick={play}
-            aria-label="Воспроизвести"
+            aria-label={tx("video.gen.player.play")}
             className="absolute inset-0 flex items-center justify-center bg-black/10 transition hover:bg-black/20"
           >
             <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/90 text-on-accent shadow-xl">
@@ -1557,7 +1568,7 @@ function MockVideoPlayer({
           <button
             type="button"
             onClick={play}
-            aria-label={playing ? "Пауза" : "Воспроизвести"}
+            aria-label={playing ? tx("video.gen.player.pause") : tx("video.gen.player.play")}
             className="text-white"
           >
             {playing ? <Pause className="h-4 w-4 fill-current" /> : <Play className="h-4 w-4 fill-current" />}
@@ -1641,11 +1652,12 @@ function SceneTypeSidebar({
   value: VideoSceneType;
   onSelect: (id: VideoSceneType) => void;
 }) {
+  const t = useT();
   return (
     <aside className="flex w-full min-w-0 flex-col overflow-hidden border-border bg-panel max-lg:h-[calc(100dvh-4rem)] lg:h-full lg:w-auto lg:min-w-[220px] lg:flex-[2] lg:rounded-2xl lg:border">
       <style>{VG_ANIM_CSS}</style>
       <div className="border-b border-border px-4 py-2.5">
-        <h2 className="ds-h4">Тип сцены</h2>
+        <h2 className="ds-h4">{t("video.gen.sceneType")}</h2>
       </div>
       <div className="flex-1 overflow-y-auto p-3 lg:overflow-hidden">
         <div className="flex flex-col gap-3">
@@ -1665,10 +1677,10 @@ function SceneTypeSidebar({
                 <SceneAnim type={s.id} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center gap-1.5 text-sm font-semibold">
-                    {s.label}
+                    {t(`video.lib.scene.${s.id}.label`)}
                     {active ? <Check className="h-3.5 w-3.5 text-accent-green" /> : null}
                   </span>
-                  <span className="mt-0.5 block ds-caption">{s.description}</span>
+                  <span className="mt-0.5 block ds-caption">{t(`video.lib.scene.${s.id}.description`)}</span>
                 </span>
               </button>
             );

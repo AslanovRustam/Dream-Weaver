@@ -11,6 +11,8 @@ import { Check, Search } from "lucide-react";
 import { LivePreview } from "@/components/LivePreview";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { track } from "@/lib/analytics";
+import { useT, useTx } from "@/lib/i18n";
+import { sceneName } from "@/lib/i18n/labels";
 import { PLAYABLE_CATALOG, PLAYABLE_CATALOG_BY_ID, PLAYABLE_PICK_KEY, type PlayableCatalogItem } from "@/lib/playableCatalog";
 
 export function PlayableTile({
@@ -25,6 +27,9 @@ export function PlayableTile({
   /** В колонке редактора — описание в подсказке, плитка плотнее. */
   compact?: boolean;
 }) {
+  const tx = useTx();
+  const name = sceneName(item.scene, item.name);
+  const description = tx(`playable.sceneDesc.${item.scene}`, item.description);
   const tile = (
     <button
       type="button"
@@ -35,8 +40,8 @@ export function PlayableTile({
     >
       {/* Кадры сняты 9:16; в 2:3 при сдвиге к 30% влезают и бренд с заголовком, и призыв внизу — режется только юр. строка. */}
       <LivePreview still={item.preview} className="aspect-[2/3] w-full rounded-md bg-[#0b0d12] bg-cover bg-[position:center_30%]" />
-      <p className="truncate text-xs font-medium">{item.name}</p>
-      {compact ? null : <p className="-mt-1 line-clamp-2 ds-caption">{item.description}</p>}
+      <p className="truncate text-xs font-medium">{name}</p>
+      {compact ? null : <p className="-mt-1 line-clamp-2 ds-caption">{description}</p>}
       {selected ? (
         <span className="absolute right-1.5 top-1.5 rounded-full bg-accent-green p-0.5 text-on-accent">
           <Check size={10} />
@@ -49,8 +54,8 @@ export function PlayableTile({
     <Tooltip>
       <TooltipTrigger asChild>{tile}</TooltipTrigger>
       <TooltipContent side="right" className="max-w-[220px] text-left">
-        <p className="font-medium">{item.name}</p>
-        <p className="mt-0.5 text-muted-foreground">{item.description}</p>
+        <p className="font-medium">{name}</p>
+        <p className="mt-0.5 text-muted-foreground">{description}</p>
       </TooltipContent>
     </Tooltip>
   );
@@ -58,6 +63,8 @@ export function PlayableTile({
 
 export function PlayableTemplateCatalog() {
   const router = useRouter();
+  const t = useT();
+  const tx = useTx();
   const [query, setQuery] = useState("");
   const [currentId, setCurrentId] = useState<string | null>(null);
   useEffect(() => {
@@ -71,8 +78,13 @@ export function PlayableTemplateCatalog() {
 
   const q = query.trim().toLowerCase();
   const items = useMemo(
-    () => PLAYABLE_CATALOG.filter((i) => !q || i.name.toLowerCase().includes(q) || i.description.toLowerCase().includes(q)),
-    [q],
+    () =>
+      PLAYABLE_CATALOG.filter((i) => {
+        if (!q) return true;
+        const hay = [i.name, i.description, sceneName(i.scene, i.name), tx(`playable.sceneDesc.${i.scene}`, i.description)];
+        return hay.some((s) => s.toLowerCase().includes(q));
+      }),
+    [q, tx],
   );
 
   const pick = (item: PlayableCatalogItem) => {
@@ -88,11 +100,11 @@ export function PlayableTemplateCatalog() {
   return (
     <TooltipProvider delayDuration={200}>
       <div className="flex w-full flex-col bg-background text-foreground lg:h-[calc(100vh-4rem-1px)] lg:p-3">
-        <h1 className="sr-only">Шаблоны плейблов</h1>
+        <h1 className="sr-only">{t("playable.catalog.h1")}</h1>
         <aside className="flex min-h-0 w-full flex-1 flex-col overflow-hidden border-border bg-panel lg:rounded-2xl lg:border">
           <div className="border-b border-border px-4 py-2.5">
             <h2 className="ds-h4">
-              Шаблоны <span className="ml-1 font-normal text-muted-foreground">({PLAYABLE_CATALOG.length})</span>
+              {t("playable.catalog.templates")} <span className="ml-1 font-normal text-muted-foreground">({PLAYABLE_CATALOG.length})</span>
             </h2>
           </div>
           <div className="px-4 pb-2 pt-2">
@@ -102,7 +114,7 @@ export function PlayableTemplateCatalog() {
                 type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Поиск по шаблонам"
+                placeholder={t("playable.catalog.search")}
                 className="min-w-0 flex-1 bg-transparent text-sm text-foreground/70 placeholder:text-foreground/70 focus:outline-none"
               />
             </div>
@@ -111,14 +123,14 @@ export function PlayableTemplateCatalog() {
             {items.length === 0 ? (
               <div className="flex flex-col items-center gap-3 px-2 py-12 text-center">
                 <Search className="h-7 w-7 text-muted-foreground/40" />
-                <p className="text-sm font-medium text-foreground">Ничего не найдено</p>
-                <p className="ds-caption">По запросу «{query.trim()}» шаблонов нет</p>
+                <p className="text-sm font-medium text-foreground">{t("playable.catalog.notFound")}</p>
+                <p className="ds-caption">{t("playable.catalog.noResults", { q: query.trim() })}</p>
                 <button
                   type="button"
                   onClick={() => setQuery("")}
                   className="rounded-lg border border-border px-3 py-1.5 text-xs text-foreground transition hover:bg-white/5"
                 >
-                  Сбросить
+                  {t("playable.catalog.reset")}
                 </button>
               </div>
             ) : (

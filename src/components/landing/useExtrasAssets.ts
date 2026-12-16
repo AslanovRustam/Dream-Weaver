@@ -18,13 +18,14 @@ import type { LandingExtras, LandingKind } from "@/lib/landingKit";
 import { prepareSprite } from "@/lib/scenes/art";
 import { sliceIconGrid } from "@/lib/spriteSlice";
 import type { AssetStep } from "@/lib/useAssetRun";
+import { translate } from "@/lib/i18n";
 
 const BONUS_STYLE = "glossy 3D casino promo illustration, polished gold, vivid saturated colours, soft studio light";
 
 async function callRoute(route: string, body: Record<string, unknown>): Promise<string> {
   const res = await apiFetch(route, { method: "POST", json: body });
   const data = (await res.json()) as { imageUrl?: string; error?: string };
-  if (!res.ok || !data.imageUrl) throw new Error(data.error || "Не удалось сгенерировать");
+  if (!res.ok || !data.imageUrl) throw new Error(data.error || translate("landing.common.genFailed"));
   return data.imageUrl;
 }
 
@@ -91,7 +92,7 @@ export function useExtrasAssets({
         await apply(id, await callRoute(route, body));
         return true;
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : "Не удалось сгенерировать");
+        toast.error(e instanceof Error ? e.message : translate("landing.common.genFailed"));
         return false;
       }
     },
@@ -102,7 +103,7 @@ export function useExtrasAssets({
   const bonusesStep = (): AssetStep | null => {
     const list = value.bonuses.items.filter((b) => b.title.trim()).slice(0, 6);
     if (!list.length) return null;
-    return step("bonuses", `Иллюстрации бонусов — ${list.length} шт.`, SLOT_SYMBOLS_PRICE_CREDITS, "/api/generate-slot-symbols", {
+    return step("bonuses", translate("landing.extras.stepBonuses", { n: list.length }), SLOT_SYMBOLS_PRICE_CREDITS, "/api/generate-slot-symbols", {
       count: 6,
       prompt:
         `Six illustrations for ${kind === "sport" ? "sports-betting" : "casino"} bonus cards, one per tile, in this order: ` +
@@ -114,7 +115,7 @@ export function useExtrasAssets({
 
   const gamesStep = (): AssetStep => {
     const names = value.games.items.map((g) => g.title.trim()).filter(Boolean).slice(0, 8);
-    return step("games", kind === "sport" ? "Иконки матчей — 8 штук" : "Обложки игр — 8 штук", SLOT_SYMBOLS_PRICE_CREDITS, "/api/generate-slot-symbols", {
+    return step("games", translate(kind === "sport" ? "landing.extras.stepMatchIcons" : "landing.extras.stepGameCovers"), SLOT_SYMBOLS_PRICE_CREDITS, "/api/generate-slot-symbols", {
       count: 8,
       prompt:
         (kind === "sport"
@@ -124,7 +125,7 @@ export function useExtrasAssets({
   };
 
   const floatStep = (): AssetStep =>
-    step("floaters", "Парящие объекты — 6 штук", SLOT_SYMBOLS_PRICE_CREDITS, "/api/generate-slot-symbols", {
+    step("floaters", translate("landing.extras.stepFloaters"), SLOT_SYMBOLS_PRICE_CREDITS, "/api/generate-slot-symbols", {
       count: 6,
       prompt:
         (theme.trim()

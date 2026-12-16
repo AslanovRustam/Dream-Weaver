@@ -13,6 +13,7 @@ import { buildCrashHtml } from "@/lib/crashExport";
 import { apiFetch } from "@/lib/api-client";
 import { useGeneration } from "@/lib/generation-context";
 import { toast } from "sonner";
+import { useT } from "@/lib/i18n";
 import { imageCredits, CHARACTER_PRICE_CREDITS, CRASH_ROCKET_PRICE_CREDITS } from "@/lib/credit-estimate";
 import { SuggestButton } from "@/components/landing/SuggestButton";
 import { BrandLookup } from "@/components/BrandLookup";
@@ -43,14 +44,15 @@ const CHAR_PRICE = CHARACTER_PRICE_CREDITS;
 const ROCKET_PRICE = CRASH_ROCKET_PRICE_CREDITS;
 
 export function CrashLandingApp() {
+  const t = useT();
   const gen = useGeneration();
   const { isGuest, openGate } = useAuthGate();
   const { user } = useAuth();
   /** Скачать и сохранить в «Мои проекты» — откроется из истории в том же виде. */
   const downloadAndSave = (file: string, html: string) => {
     downloadText(file, html);
-    void saveProject({ kind: "landing-crash", name: `${headline || "Crash-игра"} — ${brand}`, uid: user?.id }).then((r) => {
-      if (r === "saved") toast.success("Сохранено в «Мои проекты»");
+    void saveProject({ kind: "landing-crash", name: `${headline || t("landing.crash.title")} — ${brand}`, uid: user?.id }).then((r) => {
+      if (r === "saved") toast.success(t("landing.common.savedToProjects"));
     });
   };
   const [brand, setBrand] = useState("LOGO");
@@ -261,7 +263,7 @@ export function CrashLandingApp() {
           rocketStep((rocketTheme || (typeof s.subject === "string" ? s.subject : "") || topic).trim()),
         ]);
       })();
-      toast.success("Данные баннера перенесены — собираем лендинг…");
+      toast.success(t("landing.common.bannerTransferred"));
     } catch {
       /* malformed seed — ignore */
     }
@@ -329,7 +331,7 @@ export function CrashLandingApp() {
     const res = await apiFetch("/api/generate-email-hero", { method: "POST", json: payload });
     const data = await res.json();
     if (!res.ok || !data.imageUrl) {
-      throw new Error([data?.error || "Не удалось сгенерировать", data?.detail].filter(Boolean).join(" — "));
+      throw new Error([data?.error || t("landing.common.genFailed"), data?.detail].filter(Boolean).join(" — "));
     }
     if (typeof data.costUsd === "number") setCostUsd((c) => c + data.costUsd);
     return data.imageUrl as string;
@@ -359,7 +361,7 @@ export function CrashLandingApp() {
       );
       return true;
     } catch (e) {
-      setGenError(e instanceof Error ? e.message : "Ошибка запроса");
+      setGenError(e instanceof Error ? e.message : t("landing.common.requestError"));
       return false;
     } finally {
       setGenning(false);
@@ -399,7 +401,7 @@ export function CrashLandingApp() {
         return true;
       }
       throw new Error(
-        [data?.error, data?.detail].filter(Boolean).join(" — ") || "Не удалось сгенерировать",
+        [data?.error, data?.detail].filter(Boolean).join(" — ") || t("landing.common.genFailed"),
       );
     } catch {
       try {
@@ -412,7 +414,7 @@ export function CrashLandingApp() {
         setCharImages((c) => ({ ...c, [side]: cut }));
         return true;
       } catch (e) {
-        setGenError(e instanceof Error ? e.message : "Ошибка запроса");
+        setGenError(e instanceof Error ? e.message : t("landing.common.requestError"));
         return false;
       }
     } finally {
@@ -431,7 +433,7 @@ export function CrashLandingApp() {
     }
     const prompt = (rocketTheme || topic).trim();
     if (!prompt) {
-      toast.error("Укажите тематику иконки (или тематику лендинга выше)");
+      toast.error(t("landing.crash.needIconTopic"));
       return false;
     }
     setRocketGenning(true);
@@ -444,15 +446,15 @@ export function CrashLandingApp() {
       const data = await res.json();
       if (!res.ok || !data.imageUrl) {
         throw new Error(
-          [data?.error, data?.detail].filter(Boolean).join(" — ") || "Не удалось сгенерировать",
+          [data?.error, data?.detail].filter(Boolean).join(" — ") || t("landing.common.genFailed"),
         );
       }
       if (typeof data.costUsd === "number") setCostUsd((c) => c + data.costUsd);
       setRocketIcon(await trimTransparent(data.imageUrl));
-      toast.success("Иконка ракеты сгенерирована");
+      toast.success(t("landing.crash.rocketGenerated"));
       return true;
     } catch (e) {
-      setGenError(e instanceof Error ? e.message : "Ошибка запроса");
+      setGenError(e instanceof Error ? e.message : t("landing.common.requestError"));
       return false;
     } finally {
       setRocketGenning(false);
@@ -502,7 +504,7 @@ export function CrashLandingApp() {
   useProjectAutosave({
     uid: user?.id,
     art: [bgImage, charImages, rocketIcon, extras],
-    save: () => saveProject({ kind: "landing-crash", name: `${headline || "Crash-игра"} — ${brand}`, uid: user?.id }),
+    save: () => saveProject({ kind: "landing-crash", name: `${headline || t("landing.crash.title")} — ${brand}`, uid: user?.id }),
   });
 
   /**
@@ -513,7 +515,7 @@ export function CrashLandingApp() {
    */
   const bgStep = (themeText: string, ref?: string): AssetStep => ({
     id: "bg",
-    label: "Фон лендинга",
+    label: t("landing.common.bgStep"),
     credits: BG_PRICE,
     blocking: true,
     run: () => generateBg(themeText, ref),
@@ -524,7 +526,7 @@ export function CrashLandingApp() {
   });
   const charStep = (side: "left" | "right", prompt: string, ref?: string): AssetStep => ({
     id: `char-${side}`,
-    label: side === "left" ? "Персонаж слева" : "Персонаж справа",
+    label: side === "left" ? t("landing.common.charLeft") : t("landing.common.charRight"),
     credits: CHAR_PRICE,
     run: () => generateCharacter(side, prompt, ref),
     server: {
@@ -534,7 +536,7 @@ export function CrashLandingApp() {
   });
   const rocketStep = (prompt: string): AssetStep => ({
     id: "rocket",
-    label: "Иконка ракеты",
+    label: t("landing.crash.rocketIcon"),
     credits: ROCKET_PRICE,
     run: () => generateRocketIcon(),
     server: {
@@ -558,7 +560,7 @@ export function CrashLandingApp() {
       const a = await analyzeSeedBanner(dataUrl, "crash");
       setSeedAnalyzing(false);
       if (!a) {
-        toast.error("Не удалось разобрать баннер — поля оставили как есть");
+        toast.error(t("landing.common.bannerParseFail"));
         return;
       }
       if (a.headline) setHeadline(a.headline.toUpperCase());
@@ -566,7 +568,7 @@ export function CrashLandingApp() {
       if (a.accent) setAccent(a.accent);
       if (a.bgPrompt) setTheme(a.bgPrompt);
       if (a.charPrompt) setCharPrompts((p) => ({ ...p, left: a.charPrompt as string }));
-      toast.success("Баннер разобран — поля заполнены, можно генерировать ассеты");
+      toast.success(t("landing.common.bannerParsed"));
     })();
   };
   const assetSteps = (): AssetStep[] => {
@@ -608,8 +610,8 @@ export function CrashLandingApp() {
   };
   const autopilot = useMechanicAutopilot({
     mechanic: "crash",
-    label: "Crash-игра",
-    art: () => [{ id: "rocket", label: "ракета", credits: ROCKET_PRICE }],
+    label: t("landing.crash.title"),
+    art: () => [{ id: "rocket", label: t("landing.crash.rocketArt"), credits: ROCKET_PRICE }],
     kind: "casino",
     setMode: setToolMode,
     icon: true,
@@ -622,7 +624,7 @@ export function CrashLandingApp() {
     },
   });
   const extrasCredits = extrasAssets.allSteps().reduce((sum, s) => sum + s.credits, 0);
-  const simpleEstimate = `Графика ≈ ${BG_PRICE + CHAR_PRICE + ROCKET_PRICE + extrasCredits}–${BG_PRICE + 2 * CHAR_PRICE + ROCKET_PRICE + extrasCredits} кр.: фон, 1–2 персонажа, ракета, картинки блоков. Без галочки — только тексты и блоки.`;
+  const simpleEstimate = t("landing.crash.estimate", { min: BG_PRICE + CHAR_PRICE + ROCKET_PRICE + extrasCredits, max: BG_PRICE + 2 * CHAR_PRICE + ROCKET_PRICE + extrasCredits });
 
   const inputCls =
     "h-11 w-full rounded-lg border border-border bg-elevated px-3 text-sm outline-none focus:border-accent-green";
@@ -642,7 +644,7 @@ export function CrashLandingApp() {
             type="button"
             role="checkbox"
             aria-checked={charOn[side]}
-            aria-label={`${title} — показывать на лендинге`}
+            aria-label={t("landing.common.showOnLanding", { title })}
             onClick={() => setCharOn((c) => ({ ...c, [side]: !c[side] }))}
             className="flex items-center gap-1.5 text-[11px] text-muted-foreground transition hover:text-foreground"
           >
@@ -655,7 +657,7 @@ export function CrashLandingApp() {
             >
               <Check className="h-3 w-3" />
             </span>
-            {charOn[side] ? "На лендинге" : "Выключен"}
+            {charOn[side] ? t("landing.common.onLanding") : t("landing.common.off")}
           </button>
         ) : null}
       </div>
@@ -665,7 +667,7 @@ export function CrashLandingApp() {
           rows={2}
           value={charPrompts[side]}
           onChange={(e) => setCharPrompts((p) => ({ ...p, [side]: e.target.value }))}
-          placeholder="Опишите персонажа / маскота"
+          placeholder={t("landing.common.describeChar")}
         />
         <SuggestButton
           topic={topic}
@@ -682,8 +684,8 @@ export function CrashLandingApp() {
           className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent-green px-3 text-xs font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:opacity-60"
         >
           {charGenning === side
-            ? "Генерирую…"
-            : `${chars[side] ? "Заменить" : "Генерация"} · ${CHAR_PRICE}`}
+            ? t("landing.common.generating")
+            : `${chars[side] ? t("landing.common.replace") : t("landing.common.generate")} · ${CHAR_PRICE}`}
         </button>
         {chars[side] ? (
           <img
@@ -705,12 +707,12 @@ export function CrashLandingApp() {
               href="/landing"
               className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition hover:text-foreground"
             >
-              <ArrowLeft className="h-4 w-4" /> К шаблонам лендингов
+              <ArrowLeft className="h-4 w-4" /> {t("landing.common.backToTemplates")}
             </Link>
             <button
               type="button"
               onClick={() => {
-                if (!window.confirm("Сбросить все настройки лендинга к значениям по умолчанию?")) return;
+                if (!window.confirm(t("landing.common.resetConfirm"))) return;
                 try {
                   window.localStorage.removeItem("dw_crash_draft");
                   forgetProject("dw_crash_draft");
@@ -719,16 +721,16 @@ export function CrashLandingApp() {
                 }
                 window.location.reload();
               }}
-              title="Очистить сохранённый черновик и вернуть значения по умолчанию"
+              title={t("landing.common.resetTitle")}
               className="shrink-0 rounded-lg border border-border px-2.5 py-1.5 text-xs text-muted-foreground transition hover:border-border/80 hover:text-foreground"
             >
-              Сбросить по умолчанию
+              {t("landing.common.resetDefaults")}
             </button>
           </div>
-          <p className="ds-overline text-accent-green">Лендинг</p>
-          <h1 className="ds-h1 mt-1">Crash-игра</h1>
+          <p className="ds-overline text-accent-green">{t("landing.common.overline")}</p>
+          <h1 className="ds-h1 mt-1">{t("landing.crash.title")}</h1>
           <p className="ds-body mt-2 text-muted-foreground">
-            Геймифицированный лендинг: множитель растёт — успей забрать до краха, ведите на регистрацию.
+            {t("landing.crash.subtitle")}
           </p>
         </header>
 
@@ -740,8 +742,8 @@ export function CrashLandingApp() {
             busy={autopilot.busy || genning || charGenning !== null || rocketGenning}
             estimate={simpleEstimate}
             examples={MECHANIC_EXAMPLES.crash}
-            artLabel="фон, персонажи, ракета, картинки блоков"
-            rows={(p) => (p.icon ? [{ label: "Ракета", value: p.icon }] : [])}
+            artLabel={t("landing.crash.artLabel")}
+            rows={(p) => (p.icon ? [{ label: t("landing.crash.rocket"), value: p.icon }] : [])}
             art={assetRun}
             image={bgImage}
             editCost={autopilot.editCost}
@@ -757,7 +759,7 @@ export function CrashLandingApp() {
 
         <div>
           <label className="mb-2 block ds-h4">
-            Тематика <span className="text-accent-green">*</span>
+            {t("landing.common.topic")} <span className="text-accent-green">*</span>
           </label>
           <textarea
             data-tour="landing-topic"
@@ -765,11 +767,10 @@ export function CrashLandingApp() {
             rows={2}
             value={topic}
             onChange={(e) => setTopic(e.target.value)}
-            placeholder="Что хотите на лендинге: тематика, оффер, визуал…"
+            placeholder={t("landing.common.topicPlaceholder")}
           />
           <p className="mt-1.5 ds-caption">
-            Обязательно. Ввели или сменили тематику — жмите «Применить тему»: ИИ перепишет заголовок, кнопку и промпты картинок под неё.
-            Отдельное поле можно переподобрать ✨ рядом с ним.
+            {t("landing.common.topicHint")}{" "}{t("landing.common.topicHint2")}
           </p>
           <ApplyTopicButton
             topic={topic}
@@ -799,21 +800,21 @@ export function CrashLandingApp() {
 
         <div>
           <div className="mb-2 flex items-center gap-1.5">
-            <label className="ds-h4">Цветовая гамма</label>
+            <label className="ds-h4">{t("landing.common.colorScheme")}</label>
             <Pipette className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
           </div>
           <input
             type="color"
             value={/^#[0-9a-fA-F]{6}$/.test(accent) ? accent : "#ef4444"}
             onChange={(e) => setAccent(e.target.value)}
-            aria-label="Акцентный цвет"
-            title="Выбрать цвет"
+            aria-label={t("landing.common.accentColor")}
+            title={t("landing.common.pickColor")}
             className="h-10 w-10 cursor-pointer rounded-lg border border-border bg-elevated p-0 [&::-moz-color-swatch]:rounded-[6px] [&::-moz-color-swatch]:border-0 [&::-webkit-color-swatch]:rounded-[6px] [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:rounded-[6px] [&::-webkit-color-swatch-wrapper]:p-0"
           />
-          <p className="mt-1.5 ds-caption">Определяет акцентный цвет фона, кнопок и подсветки на лендинге.</p>
+          <p className="mt-1.5 ds-caption">{t("landing.common.accentHint")}</p>
         </div>
 
-        <Field label="Заголовок">
+        <Field label={t("landing.common.headline")}>
           <div className="flex items-center gap-2">
             <input className={inputCls} value={headline} onChange={(e) => setHeadline(e.target.value)} />
             <SuggestButton topic={topic} field="headline" mechanic="crash" onFill={setHeadline} />
@@ -827,7 +828,7 @@ export function CrashLandingApp() {
             if (/^#[0-9a-f]{6}$/i.test(f.accentHex)) setAccent(f.accentHex);
           }}
         />
-        <Field label="Бренд">
+        <Field label={t("landing.common.brand")}>
           {brandLogo ? (
               <div className="flex h-11 items-center gap-2">
                 <img
@@ -840,7 +841,7 @@ export function CrashLandingApp() {
                   onClick={() => setBrandLogo("")}
                   className="text-xs text-muted-foreground transition hover:text-foreground"
                 >
-                  Убрать лого
+                  {t("landing.common.removeLogo")}
                 </button>
               </div>
             ) : (
@@ -849,11 +850,11 @@ export function CrashLandingApp() {
                   className={inputCls}
                   value={brand}
                   onChange={(e) => setBrand(e.target.value)}
-                  placeholder="Название или загрузите лого"
+                  placeholder={t("landing.common.brandPlaceholder")}
                 />
                 <label
                   className="flex h-11 shrink-0 cursor-pointer items-center rounded-lg border border-border px-3 text-xs font-medium text-muted-foreground transition hover:border-accent-green/50 hover:text-foreground"
-                  title="Загрузить PNG-лого"
+                  title={t("landing.common.uploadLogo")}
                 >
                   PNG
                   <input
@@ -875,7 +876,7 @@ export function CrashLandingApp() {
           running={assetRun.running}
           notEnough={assetRun.notEnough}
           credits={assetCredits}
-          title="Вся графика под тему"
+          title={t("landing.common.allArt")}
           plan={assetSteps()}
           onStart={() => {
             if (isGuest) {
@@ -887,8 +888,8 @@ export function CrashLandingApp() {
           onCancel={assetRun.cancel}
         />
 
-        <CollapsibleSection title="Фон" tone="accent">
-          <Field label="Сцена / персонаж (для фона)">
+        <CollapsibleSection title={t("landing.common.bg")} tone="accent">
+          <Field label={t("landing.common.bgScene")}>
             <div className="flex items-start gap-2">
               <textarea
                 className={`${inputCls} min-h-[70px] resize-y py-2`}
@@ -907,8 +908,8 @@ export function CrashLandingApp() {
           >
             {genning ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
             {genning
-              ? "Генерирую фон…"
-              : `${bgImage ? "Перегенерировать фон" : "Сгенерировать фон"} · ${BG_PRICE}`}
+              ? t("landing.common.genningBg")
+              : `${bgImage ? t("landing.common.regenBg") : t("landing.common.genBg")} · ${BG_PRICE}`}
           </button>
           {bgImage ? (
             <button
@@ -916,20 +917,20 @@ export function CrashLandingApp() {
               onClick={() => setBgImage("")}
               className="mt-2 text-xs text-muted-foreground transition hover:text-foreground"
             >
-              Убрать фон
+              {t("landing.common.removeBg")}
             </button>
           ) : null}
           {genError ? <p className="mt-2 text-xs text-[color:var(--status-error)]">{genError}</p> : null}
         </CollapsibleSection>
 
-        <CollapsibleSection title="Персонажи" hint="Опционально, по бокам игры">
+        <CollapsibleSection title={t("landing.common.characters")} hint={t("landing.crash.charsHint")}>
           <div className="grid grid-cols-2 gap-2">
-            {renderCharSlot("left", "Слева")}
-            {renderCharSlot("right", "Справа")}
+            {renderCharSlot("left", t("landing.common.left"))}
+            {renderCharSlot("right", t("landing.common.right"))}
           </div>
         </CollapsibleSection>
 
-        <CollapsibleSection title="Иконка ракеты" tone="accent">
+        <CollapsibleSection title={t("landing.crash.rocketIcon")} tone="accent">
           {rocketIcon ? (
             <div className="mb-2 flex justify-end">
               <button
@@ -937,7 +938,7 @@ export function CrashLandingApp() {
                 onClick={() => setRocketIcon("")}
                 className="text-[11px] text-muted-foreground transition hover:text-foreground"
               >
-                Вернуть эмодзи
+                {t("landing.crash.restoreEmoji")}
               </button>
             </div>
           ) : null}
@@ -949,8 +950,8 @@ export function CrashLandingApp() {
               onChange={(e) => setRocketTheme(e.target.value)}
               placeholder={
                 topic
-                  ? `По умолчанию — тематика лендинга: «${topic}»`
-                  : "Тематика иконки (например: золотая ракета в стиле киберпанк)"
+                  ? t("landing.common.topicDefault", { topic })
+                  : t("landing.crash.iconTopicPh")
               }
             />
             <SuggestButton topic={topic} field="icon" mechanic="crash" onFill={setRocketTheme} />
@@ -966,8 +967,8 @@ export function CrashLandingApp() {
                 <button
                   type="button"
                   onClick={() => setRocketRef("")}
-                  title="Убрать референс"
-                  aria-label="Убрать референс"
+                  title={t("landing.common.removeRef")}
+                  aria-label={t("landing.common.removeRef")}
                   className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-black/70 text-[9px] text-white"
                 >
                   ×
@@ -976,9 +977,9 @@ export function CrashLandingApp() {
             ) : (
               <label
                 className="flex h-9 shrink-0 cursor-pointer items-center rounded-lg border border-border px-2 text-[11px] font-medium text-muted-foreground transition hover:border-accent-green/50 hover:text-foreground"
-                title="Референс стиля (опционально)"
+                title={t("landing.common.styleRef")}
               >
-                Референс
+                {t("landing.common.ref")}
                 <input
                   type="file"
                   accept="image/png,image/*"
@@ -1002,8 +1003,8 @@ export function CrashLandingApp() {
                 <Sparkles className="h-3.5 w-3.5" />
               )}
               {rocketGenning
-                ? "Генерирую…"
-                : `${rocketIcon ? "Перегенерировать" : "Сгенерировать"} иконку · ${ROCKET_PRICE}`}
+                ? t("landing.common.generating")
+                : t(rocketIcon ? "landing.crash.regenIcon" : "landing.crash.genIcon", { price: ROCKET_PRICE })}
             </button>
             {rocketIcon ? (
               <img
@@ -1014,31 +1015,30 @@ export function CrashLandingApp() {
             ) : null}
           </div>
           <p className="mt-1.5 ds-caption">
-            Без генерации используется эмодзи 🚀. Иконка всегда рисуется с наклоном как на линии — направление
-            не собьётся.
+            {t("landing.crash.rocketHelp")}
           </p>
         </CollapsibleSection>
 
-        <Field label="Кнопка">
+        <Field label={t("landing.common.button")}>
           <div className="flex items-center gap-2">
             <input className={inputCls} value={ctaText} onChange={(e) => setCtaText(e.target.value)} />
             <SuggestButton topic={topic} field="cta" mechanic="crash" onFill={setCtaText} />
           </div>
         </Field>
 
-        <Field label="Ссылка перехода (CTA)">
+        <Field label={t("landing.common.ctaUrl")}>
           <input
             className={inputCls}
             value={ctaUrl}
             onChange={(e) => setCtaUrl(e.target.value)}
-            placeholder="https://your-offer.com или {clickurl}"
+            placeholder={t("landing.common.ctaPlaceholder")}
           />
           <p className="mt-1 ds-caption">
-            Куда ведёт кнопка «Забрать бонус». URL или переменная-макрос (напр. {"{clickurl}"}).
+            {t("landing.crash.ctaHint", { macro: "{clickurl}" })}
           </p>
         </Field>
 
-        <Field label="Количество попыток">
+        <Field label={t("landing.crash.attempts")}>
           <input
             type="number"
             min={0}
@@ -1049,7 +1049,7 @@ export function CrashLandingApp() {
             placeholder="0"
           />
           <p className="mt-1 ds-caption">
-            Сколько раз игрок может запустить раунд. 0 — без ограничений.
+            {t("landing.crash.attemptsHelp")}
           </p>
         </Field>
 
@@ -1062,7 +1062,7 @@ export function CrashLandingApp() {
           onClick={exportHtml}
           className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)]"
         >
-          <Download className="h-4 w-4" /> Скачать HTML
+          <Download className="h-4 w-4" /> {t("landing.common.downloadHtml")}
         </button>
         </>
         )}
@@ -1071,15 +1071,15 @@ export function CrashLandingApp() {
       <div className="lg:sticky lg:top-6 lg:h-fit">
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <p className="ds-caption">Предпросмотр лендинга</p>
-            <FullscreenPreview title="Crash-игра" buildHtml={() => buildCrashHtml({ extras,  brand, brandLogo, headline, accent, dark, ctaText, ctaUrl, maxAttempts, rocketImage: rocketIcon, bgImage, charLeft: chars.left, charRight: chars.right })} />
+            <p className="ds-caption">{t("landing.common.preview")}</p>
+            <FullscreenPreview title={t("landing.crash.title")} buildHtml={() => buildCrashHtml({ extras,  brand, brandLogo, headline, accent, dark, ctaText, ctaUrl, maxAttempts, rocketImage: rocketIcon, bgImage, charLeft: chars.left, charRight: chars.right })} />
           </div>
           <div className="flex rounded-lg border border-border p-0.5">
             {(
               [
-                ["desktop", Monitor, "Десктоп", ""],
-                ["landscape", Smartphone, "Моб. горизонталь", "rotate-90"],
-                ["portrait", Smartphone, "Моб. вертикаль", ""],
+                ["desktop", Monitor, t("landing.common.desktop"), ""],
+                ["landscape", Smartphone, t("landing.common.mobLandscape"), "rotate-90"],
+                ["portrait", Smartphone, t("landing.common.mobPortrait"), ""],
               ] as const
             ).map(([v, Icon, title, rot]) => (
               <button
@@ -1107,7 +1107,7 @@ export function CrashLandingApp() {
                   steps={
                     assetRun.steps.length > 0
                       ? assetRun.steps
-                      : [{ id: "seed", label: "Разбираем баннер", status: "running" as const }]
+                      : [{ id: "seed", label: t("landing.common.parsingBanner"), status: "running" as const }]
                   }
                 />
               ) : null

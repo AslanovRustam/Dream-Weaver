@@ -6,19 +6,21 @@ import { AppHeader } from "@/components/AppHeader";
 import { AppShell } from "@/components/AppShell";
 import { BannerTemplateCatalog } from "@/components/BannerTemplateCatalog";
 import { useAuth } from "@/lib/auth-context";
+import { useT } from "@/lib/i18n";
 
 // Вход в «Слои»: тот же каталог шаблонов, выбор открывает /banner-layers.
 export default function LayersTemplatesPage() {
+  const t = useT();
   useEffect(() => {
-    document.title = "Баннеры · Шаблоны — GenGO";
-  }, []);
+    document.title = t("banner.pages.layersTemplatesTitle");
+  }, [t]);
 
   const { loading } = useAuth();
 
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
-        Загрузка…
+        {t("banner.common.loading")}
       </div>
     );
   }

@@ -4,6 +4,7 @@ import { AlertTriangle, Check, Loader2, Sparkles, X } from "lucide-react";
 
 import { useConfirm } from "@/components/ui/confirm";
 import type { AssetStepState } from "@/lib/useAssetRun";
+import { useT } from "@/lib/i18n";
 
 /**
  * Кнопка «собрать всё» и список того, что сейчас происходит.
@@ -39,16 +40,17 @@ export function AssetRunPanel({
    */
   plan?: { id: string; label: string; credits: number }[];
 }) {
+  const t = useT();
   const failed = steps.filter((s) => s.status === "error").length;
   const confirm = useConfirm();
   const start = async () => {
     if (plan?.length) {
       const ok = await confirm({
-        title: `${title ?? "Сгенерировать всё"} — ${credits} кредитов?`,
+        title: t("landing.run.confirmTitle", { title: title ?? t("landing.run.generateAll"), credits }),
         body:
           plan.map((p) => `• ${p.label} — ${p.credits}`).join("\n") +
-          "\n\nКредиты списываются по мере готовности каждой картинки; за то, что не получилось, не списываются.",
-        confirmLabel: `Сгенерировать · ${credits}`,
+          "\n\n" + t("landing.run.confirmNote"),
+        confirmLabel: t("landing.run.confirmBtn", { credits }),
       });
       if (!ok) return;
     }
@@ -64,12 +66,12 @@ export function AssetRunPanel({
         className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-accent-green px-4 text-sm font-semibold text-on-accent transition hover:bg-[var(--accent-hover)] disabled:opacity-60"
       >
         {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
-        {running ? "Рисуем…" : `${title ?? "Сгенерировать все ассеты"} · ${credits}`}
+        {running ? t("landing.run.drawing") : `${title ?? t("landing.run.generateAssets")} · ${credits}`}
       </button>
 
       {plan?.length && !running && steps.length === 0 ? (
         <p className="mt-2 ds-caption">
-          Войдёт: {plan.map((p) => p.label).join(", ")}. Одним нажатием, по теме — кредиты за каждую картинку.
+          {t("landing.run.includes", { list: plan.map((p) => p.label).join(", ") })}
         </p>
       ) : null}
 
@@ -99,7 +101,7 @@ export function AssetRunPanel({
 
       {failed > 0 && !running ? (
         <p className="mt-2 ds-caption">
-          Не вышло шагов: {failed}. Кредиты за них не списаны — повторите кнопкой у самого ассета.
+          {t("landing.run.failed", { n: failed })}
         </p>
       ) : null}
 
@@ -110,7 +112,7 @@ export function AssetRunPanel({
           className="mt-2 inline-flex min-h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-border px-3 text-xs text-muted-foreground transition hover:text-foreground"
         >
           <X className="h-3.5 w-3.5" />
-          Отменить оставшиеся
+          {t("landing.run.cancelRest")}
         </button>
       ) : null}
     </div>

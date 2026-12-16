@@ -14,8 +14,11 @@ import {
 } from "@/lib/ads";
 import { isAdConnected, listIntegrations } from "@/lib/credentials";
 import type { IntegrationView } from "@/lib/integrations/types";
+import { useT, useTx } from "@/lib/i18n";
 
 export function AdsApp() {
+  const t = useT();
+  const tx = useTx();
   const [accounts, setAccounts] = useState<AdAccount[]>([]);
   const [busy, setBusy] = useState<AdPlatformId | null>(null);
   const [needCreds, setNeedCreds] = useState<AdPlatformId | null>(null);
@@ -49,10 +52,10 @@ export function AdsApp() {
     <div className="mx-auto w-full max-w-5xl px-4 py-8">
       <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="ds-overline text-accent-green">Интеграции</p>
-          <h1 className="ds-h1 mt-1">Рекламные кабинеты</h1>
+          <p className="ds-overline text-accent-green">{t("pages.ads.overline")}</p>
+          <h1 className="ds-h1 mt-1">{t("pages.ads.title")}</h1>
           <p className="ds-body mt-2 max-w-xl text-muted-foreground">
-            Подключите площадки, чтобы собирать статистику и запускать креативы из генератора.
+            {t("pages.ads.subtitle")}
           </p>
         </div>
         <Link
@@ -60,7 +63,7 @@ export function AdsApp() {
           className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-white/5 px-4 text-sm font-medium transition hover:border-white/25 hover:bg-white/10"
         >
           <BarChart3 className="h-4 w-4 text-accent-green" />
-          Статистика
+          {t("pages.ads.stats")}
         </Link>
       </header>
 
@@ -79,16 +82,16 @@ export function AdsApp() {
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-base font-semibold">{p.name}</p>
-                  <p className="ds-caption truncate">{p.blurb}</p>
+                  <p className="ds-caption truncate">{tx(`pages.ads.blurb.${p.id}`, p.blurb)}</p>
                 </div>
               </div>
 
               {connected ? (
                 <span className="inline-flex w-fit items-center gap-1.5 rounded-full bg-accent-green/15 px-2.5 py-1 text-xs font-medium text-accent-green">
-                  <Check className="h-3.5 w-3.5" /> Подключено
+                  <Check className="h-3.5 w-3.5" /> {t("pages.ads.connected")}
                 </span>
               ) : (
-                <span className="ds-caption">Не подключено</span>
+                <span className="ds-caption">{t("pages.ads.notConnected")}</span>
               )}
 
               <button
@@ -102,20 +105,20 @@ export function AdsApp() {
                 }`}
               >
                 {busy === p.id ? (
-                  "Подключение…"
+                  t("pages.ads.connecting")
                 ) : connected ? (
-                  "Кабинет активен"
+                  t("pages.ads.active")
                 ) : (
                   <>
-                    <Plug className="h-4 w-4" /> Подключить
+                    <Plug className="h-4 w-4" /> {t("pages.ads.connect")}
                   </>
                 )}
               </button>
               {needCreds === p.id ? (
                 <p className="ds-caption">
-                  Добавьте токен и ID кабинета в{" "}
+                  {t("pages.ads.needCreds")}{" "}
                   <Link href="/settings" className="text-accent-green underline-offset-2 hover:underline">
-                    Интеграциях
+                    {t("pages.ads.needCredsLink")}
                   </Link>
                   .
                 </p>
@@ -126,11 +129,11 @@ export function AdsApp() {
       </section>
 
       <section className="mt-10">
-        <h2 className="ds-h3 mb-3">Подключённые кабинеты</h2>
+        <h2 className="ds-h3 mb-3">{t("pages.ads.connectedTitle")}</h2>
         {accounts.length === 0 ? (
           <div className="ds-card rounded-2xl p-8 text-center">
             <p className="ds-body text-muted-foreground">
-              Пока ничего не подключено. Выберите площадку выше, чтобы начать.
+              {t("pages.ads.empty")}
             </p>
           </div>
         ) : (
@@ -157,7 +160,7 @@ export function AdsApp() {
                     <button
                       type="button"
                       onClick={() => disconnect(a.id)}
-                      aria-label="Отключить кабинет"
+                      aria-label={t("pages.ads.disconnect")}
                       className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground transition hover:border-[var(--status-error)]/50 hover:text-[var(--status-error)]"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -171,14 +174,14 @@ export function AdsApp() {
       </section>
 
       <p className="ds-caption mt-6">
-        Подключите свой кабинет: укажите токен и ID кабинета в «Интеграциях». Статистика пока
-        демонстрационная — реальная выгрузка добавляется через API площадок по вашему токену.
+        {t("pages.ads.footnote")}
       </p>
     </div>
   );
 }
 
 function StatusPill({ status }: { status: "active" | "paused" }) {
+  const t = useT();
   const active = status === "active";
   return (
     <span
@@ -189,7 +192,7 @@ function StatusPill({ status }: { status: "active" | "paused" }) {
       <span
         className={`h-1.5 w-1.5 rounded-full ${active ? "bg-accent-green" : "bg-muted-foreground"}`}
       />
-      {active ? "Активен" : "Пауза"}
+      {active ? t("pages.ads.statusActive") : t("pages.ads.statusPaused")}
     </span>
   );
 }
