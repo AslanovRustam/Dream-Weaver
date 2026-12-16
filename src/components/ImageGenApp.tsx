@@ -208,6 +208,33 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
     }
     return "preset1";
   });
+  // Шаблон, который человек выбрал сам (ссылкой ?preset= или в списке шаблонов). Простой
+  // режим по ТЗ его не меняет: подбор шаблона по ТЗ — только когда человек не выбирал.
+  const userPresetKey = resizeMode === "layers" ? "dw_preset_user_layers" : "dw_preset_user";
+  const [userPreset, setUserPresetState] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      const known = (id: string | null): id is string => !!id && PRESETS.some((p) => p.id === id);
+      const fromUrl = new URLSearchParams(window.location.search).get("preset");
+      if (known(fromUrl)) return fromUrl;
+      const stored = window.localStorage.getItem(resizeMode === "layers" ? "dw_preset_user_layers" : "dw_preset_user");
+      return known(stored) ? stored : null;
+    } catch {
+      return null;
+    }
+  });
+  const userPresetRef = useRef(userPreset);
+  userPresetRef.current = userPreset;
+  const setUserPreset = (id: string | null) => {
+    setUserPresetState(id);
+    userPresetRef.current = id;
+    try {
+      if (id) window.localStorage.setItem(userPresetKey, id);
+      else window.localStorage.removeItem(userPresetKey);
+    } catch {
+      /* localStorage blocked */
+    }
+  };
   const [buttonText, setButtonText] = useState("");
   const [bannerText, setBannerText] = useState("");
   const [buttonTextEnabled, setButtonTextEnabled] = useState(false);
@@ -1417,8 +1444,9 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
   const autoBusy = !!auto && !["done", "error", "review", "decide"].includes(auto.phase);
 
   const templatesForTz = () =>
+    // Шаблон выбрал человек — подбирать нечего, модель пишет тексты под него.
     // Спорт-шаблону нужны команды и составы — их в простом режиме пока не собираем.
-    PRESETS.filter((p) => p.id !== "preset4").map((p) => ({ id: p.id, name: p.name, description: p.description }));
+    PRESETS.filter((p) => (userPresetRef.current ? p.id === userPresetRef.current : p.id !== "preset4")).map((p) => ({ id: p.id, name: p.name, description: p.description }));
 
   /** Размеры ресайзов из задания: точные из ТЗ, иначе по одному на площадку. */
   const sizesFor = (job: TzJob): BannerSize[] => {
@@ -1479,8 +1507,10 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
   /** Баннер №index из задания: шаблон, описание от арт-директора, форма — и генерация. */
   const planAutoBanner = async (job: TzJob, index: number, images: TzImage[], which: "A" | "B" = "A", extra = "") => {
     const b: TzBanner = job.banners[index];
-    const useAlt = which === "B" && !!b.altPresetId;
-    const tpl = PRESETS.find((p) => p.id === (useAlt ? b.altPresetId : b.presetId)) ?? PRESETS[0];
+    // Шаблон, выбранный человеком, главнее подбора по ТЗ — и для второго варианта тоже.
+    const own = PRESETS.find((p) => p.id === userPresetRef.current);
+    const useAlt = !own && which === "B" && !!b.altPresetId;
+    const tpl = own ?? PRESETS.find((p) => p.id === (useAlt ? b.altPresetId : b.presetId)) ?? PRESETS[0];
     const fresh = which === "A" && !extra;
     patchAuto({
       phase: "planning",
@@ -1494,7 +1524,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       variant: which,
       ...(fresh ? { retried: false, candidates: [], chosen: undefined } : {}),
     });
-    logAuto(`${autoRef.current?.twoVariants ? `${translate(which === "A" ? "banner.auto.variantA" : "banner.auto.variantB")}: ` : ""}${translate("banner.auto.template", { name: tpl.name })}${(useAlt ? b.altWhy : b.presetWhy) ? ` — ${useAlt ? b.altWhy : b.presetWhy}` : ""}`);
+    logAuto(`${autoRef.current?.twoVariants ? `${translate(which === "A" ? "banner.auto.variantA" : "banner.auto.variantB")}: ` : ""}${translate("banner.auto.template", { name: tpl.name })}${own ? "" : (useAlt ? b.altWhy : b.presetWhy) ? ` — ${useAlt ? b.altWhy : b.presetWhy}` : ""}`);
     logAuto(translate("banner.auto.writingBrief"));
     const brief = await apiJson<{ prompt: string; bannerText: string; buttonText: string; ideas: string[] }>("/api/tz/banner-brief", {
       method: "POST",
@@ -1916,6 +1946,7 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
       if (!ok) return;
     }
     setPreset(p);
+    setUserPreset(p);
     setMobileTab("settings");
   };
 
@@ -1962,6 +1993,8 @@ export function ImageGenApp({ resizeMode = "classic" }: { resizeMode?: ResizeMod
                   busy={autoBusy || status === "loading" || gen.isBusy}
                   estimate={t("banner.app.estimate", { m: masterCredits, r: RESIZE_CREDITS_PER_FORMAT })}
                   onRun={(i) => void runAuto(i)}
+                  userTemplate={userPreset ? translate(`banner.presetNames.${userPreset}`) : null}
+                  onResetTemplate={() => setUserPreset(null)}
                 />
               ) : (
               <>

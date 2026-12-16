@@ -821,6 +821,8 @@ const banner = b(
     resizeOk: "Ресайзы по ТЗ: {ok} из {n}",
     resizeChecking: "проверяю {n}…",
     resizeHint: "Переделать размер — «⋯ → Перегенерировать» у плитки; новый вариант проверю сам.",
+    userTpl: "Шаблон «{name}» — ваш выбор, по ТЗ его не меняю",
+    userTplReset: "Подобрать по ТЗ",
   },
   {
     optResizes: "Make resizes for the brief's placements right away",
@@ -843,6 +845,8 @@ const banner = b(
     resizeOk: "Resizes matching the brief: {ok} of {n}",
     resizeChecking: "checking {n}…",
     resizeHint: "To redo a size — “⋯ → Regenerate” on the tile; I'll check the new variant myself.",
+    userTpl: "Template “{name}” — your choice, the brief won't change it",
+    userTplReset: "Pick by the brief",
   },
   {
     optResizes: "Одразу зробити ресайзи під майданчики з ТЗ",
@@ -865,6 +869,8 @@ const banner = b(
     resizeOk: "Ресайзи за ТЗ: {ok} з {n}",
     resizeChecking: "перевіряю {n}…",
     resizeHint: "Переробити розмір — «⋯ → Перегенерувати» у плитки; новий варіант перевірю сам.",
+    userTpl: "Шаблон «{name}» — ваш вибір, за ТЗ його не змінюю",
+    userTplReset: "Підібрати за ТЗ",
   },
 );
 

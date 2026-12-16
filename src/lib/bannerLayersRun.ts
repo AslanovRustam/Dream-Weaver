@@ -1154,6 +1154,90 @@ async function buttonFrom(
   return { text, role: "button", src: c.toDataURL("image/png"), w, h };
 }
 
+/**
+ * Кнопка внутри слоя персонажа: NB3 не отделил плашку кнопки мастера и оставил её на предмете
+ * (кнопка на лампе, на сундуке). Так в сборке две кнопки — наша и эта. Плашку находим вокруг
+ * надписи кнопки (label — доли слоя) по её цвету и вырезаем из слоя; сама вырезка годится
+ * кнопкой, если отдельного слоя кнопки нет. null — плашку не нашли.
+ */
+async function cutInnerButton(
+  src: string,
+  label: SplitBox,
+): Promise<{ src: string; piece: { src: string; box: SplitBox } } | null> {
+  const img = await loadImg(src);
+  const W = img.naturalWidth, H = img.naturalHeight;
+  const lx = Math.round(label[0] * W), ly = Math.round(label[1] * H);
+  const lw = Math.round(label[2] * W), lh = Math.round(label[3] * H);
+  if (lw < 6 || lh < 4) return null;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.drawImage(img, 0, 0);
+  const d = g.getImageData(0, 0, W, H).data;
+  const at = (x: number, y: number) => (Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))) * 4;
+  // Цвет плашки — средний по непрозрачным точкам полосы вокруг надписи (буквы внутри рамки не берём).
+  let r = 0, gg = 0, b = 0, n = 0;
+  const pad = Math.max(2, Math.round(lh * 0.35));
+  for (let y = ly - pad; y < ly + lh + pad; y += 2)
+    for (let x = lx - pad; x < lx + lw + pad; x += 2) {
+      if (x >= lx && x < lx + lw && y >= ly && y < ly + lh) continue;
+      const i = at(x, y);
+      if (d[i + 3] < 200) continue;
+      r += d[i];
+      gg += d[i + 1];
+      b += d[i + 2];
+      n++;
+    }
+  if (n < 8) return null;
+  [r, gg, b] = [r / n, gg / n, b / n];
+  const like = (x: number, y: number) => {
+    const i = at(x, y);
+    return d[i + 3] > 160 && Math.abs(d[i] - r) + Math.abs(d[i + 1] - gg) + Math.abs(d[i + 2] - b) < 120;
+  };
+  // Расширяем рамку надписи, пока край — плашка (больше половины точек её цвета); не дальше
+  // разумного для кнопки, чтобы не съесть предмет того же цвета (золото на золоте).
+  let x0 = lx, x1 = lx + lw, y0 = ly, y1 = ly + lh;
+  const colOk = (x: number) => {
+    let k = 0;
+    for (let y = y0; y < y1; y++) if (like(x, y)) k++;
+    return k > (y1 - y0) * 0.5;
+  };
+  const rowOk = (y: number) => {
+    let k = 0;
+    for (let x = x0; x < x1; x++) if (like(x, y)) k++;
+    return k > (x1 - x0) * 0.5;
+  };
+  const maxX = Math.round(lw * 0.45), maxY = Math.round(lh * 0.8);
+  while (x0 > 0 && lx - x0 < maxX && colOk(x0 - 1)) x0--;
+  while (x1 < W && x1 - (lx + lw) < maxX && colOk(x1)) x1++;
+  while (y0 > 0 && ly - y0 < maxY && rowOk(y0 - 1)) y0--;
+  while (y1 < H && y1 - (ly + lh) < maxY && rowOk(y1)) y1++;
+  // Плашка не нашлась (надпись прямо на предмете) — берём рамку надписи с запасом.
+  if (x1 - x0 < lw * 1.05 && y1 - y0 < lh * 1.2) {
+    x0 = lx - Math.round(lw * 0.15);
+    x1 = lx + lw + Math.round(lw * 0.15);
+    y0 = ly - Math.round(lh * 0.45);
+    y1 = ly + lh + Math.round(lh * 0.45);
+  }
+  // Запас на обводку и тень плашки.
+  const m = Math.max(2, Math.round((y1 - y0) * 0.1));
+  x0 = Math.max(0, x0 - m);
+  y0 = Math.max(0, y0 - m);
+  x1 = Math.min(W, x1 + m);
+  y1 = Math.min(H, y1 + m);
+  const pw = x1 - x0, ph = y1 - y0;
+  const pc = document.createElement("canvas");
+  pc.width = pw;
+  pc.height = ph;
+  pc.getContext("2d")!.drawImage(img, x0, y0, pw, ph, 0, 0, pw, ph);
+  g.clearRect(x0, y0, pw, ph);
+  return {
+    src: c.toDataURL("image/png"),
+    piece: { src: pc.toDataURL("image/png"), box: [x0 / W, y0 / H, pw / W, ph / H] },
+  };
+}
+
 const partsCache = new Map<string, Promise<SplitParts | null>>();
 
 /**
@@ -1177,7 +1261,7 @@ function splitParts(split: SplitData, ctx: LayeredCtx): Promise<SplitParts | nul
   let p = partsCache.get(key);
   if (!p) {
     p = (async () => {
-      const layers = split.layers ?? [];
+      const layers = [...(split.layers ?? [])];
       const opaque = layers.filter((l) => l.opaque);
       // Два непрозрачных подряд — первый готовый баннер, второй чистый фон.
       const bgLayer = opaque.length > 1 ? opaque[1] : opaque[0];
@@ -1194,6 +1278,39 @@ function splitParts(split: SplitData, ctx: LayeredCtx): Promise<SplitParts | nul
       const reads = await Promise.all(layers.map(async (l) => (l.opaque ? null : readLayout(await onGray(l.src)))));
       // Хоть один слой не прочитан — разбивку не используем (не кэшируется, следующий размер попробует снова).
       if (layers.some((l, i) => !l.opaque && !reads[i])) throw new Error("слои разбивки не прочитаны");
+      // Кнопка, слипшаяся с персонажем или предметом: надпись кнопки — малая часть большого слоя.
+      // Вырезаем её из слоя (иначе в сборке две кнопки и проверка отдаёт мастер GPT).
+      // Слой самой кнопки с завитками по бокам: надпись — малая доля слоя, но слой широкий и других
+      // надписей на нём нет. Это кнопка, а не предмет (иначе она уезжает в героя второй кнопкой).
+      const buttonLayer = new Set<number>();
+      // Надпись кнопки: роль из разметки или тот же текст, что у кнопки в ТЗ (роль модель путает).
+      const cta = (ctx.base.button_text ?? "").trim();
+      const isCta = (t: { text: string; role: string }) => t.role === "button" || (!!cta && similar(t.text, cta) >= 0.7);
+      let inner: { src: string; box: SplitBox } | null = null;
+      for (let i = 0; i < layers.length; i++) {
+        const l = layers[i];
+        const rd = reads[i];
+        if (l.opaque || !rd) continue;
+        const all = rd.texts.filter((t) => t.text.trim());
+        const btn = all.find(isCta);
+        if (!btn) continue;
+        const cover = all.filter((t) => t.role !== "other" || isCta(t)).reduce((s, t) => s + t.box[2] * t.box[3], 0);
+        if (all.every(isCta) && !(rd.faces ?? []).length && (l.box[2] * W) / Math.max(1, l.box[3] * H) >= 2) {
+          buttonLayer.add(i);
+          continue;
+        }
+        if (cover >= 0.15) continue;
+        const cut = await cutInnerButton(l.src, btn.box).catch(() => null);
+        if (!cut) continue;
+        layers[i] = { ...l, src: cut.src };
+        reads[i] = { ...rd, texts: rd.texts.filter((t) => t !== btn) };
+        const pb = cut.piece.box;
+        inner ??= {
+          src: cut.piece.src,
+          box: [l.box[0] + pb[0] * l.box[2], l.box[1] + pb[1] * l.box[3], pb[2] * l.box[2], pb[3] * l.box[3]],
+        };
+        console.warn("[splitParts] кнопка была внутри слоя персонажа — вырезана");
+      }
       const lines: SplitParts["lines"] = [];
       const asIs: SplitParts["asIs"] = [];
       // Название бренда карточки: слой с ним — логотип модели (разметка не всегда зовёт его brand).
@@ -1205,10 +1322,15 @@ function splitParts(split: SplitData, ctx: LayeredCtx): Promise<SplitParts | nul
       layers.forEach((l, i) => {
         if (l.opaque) return;
         const area = l.box[2] * l.box[3];
-        const texts = (reads[i]?.texts ?? []).filter((t) => t.text.trim() && t.role !== "other");
+        const texts = (reads[i]?.texts ?? [])
+          .filter((t) => t.text.trim() && (t.role !== "other" || buttonLayer.has(i)))
+          .map((t) => (buttonLayer.has(i) ? { ...t, role: "button" } : t));
         // Доля слоя под надписями: у персонажа с надписью на майке она мала.
         const cover = texts.reduce((s, t) => s + t.box[2] * t.box[3], 0);
-        const big = texts.length && cover >= 0.15 ? [...texts].sort((x, y) => y.box[2] * y.box[3] - x.box[2] * x.box[3])[0] : null;
+        const big =
+          texts.length && (cover >= 0.15 || buttonLayer.has(i))
+            ? [...texts].sort((x, y) => y.box[2] * y.box[3] - x.box[2] * x.box[3])[0]
+            : null;
         // NB3 рисует слои не на тех местах и не того размера — ставим каждый туда, где его
         // элемент на мастере GPT: надпись — по рамкам тех же слов, персонажа — по лицу.
         // Логотип, нарисованный моделью, не ставим нигде (файла лого нет — лого нет).
@@ -1296,7 +1418,9 @@ function splitParts(split: SplitData, ctx: LayeredCtx): Promise<SplitParts | nul
         persist(ctx, { hero: { image: hero.src, w: hero.w, h: hero.h } });
       }
       const masterImg = await loadImg(split.master);
-      const btn = button as { src: string; box: SplitBox; text: string } | null;
+      const btn =
+        (button as { src: string; box: SplitBox; text: string } | null) ??
+        (inner ? { ...(inner as { src: string; box: SplitBox }), text: ctx.base.button_text || "" } : null);
       return {
         bg: bgLayer.src,
         aspect: W / H,
@@ -1943,9 +2067,16 @@ async function forProof(src: string): Promise<string> {
 
 /** Числа строки: «50 000» и «50K» — одно и то же 50000; «18+» не считаем. */
 function numbersOf(t: string): string[] {
-  return (t.replace(/(\d)[\s\u00a0](?=\d{3}\b)/g, "$1").match(/\d+(?:[.,]\d+)?\s?[KkКк]?/g) ?? [])
+  // «50K», «5M», «5 млн» — то же число, что «50 000» и «5 000 000» (движок сокращает оффер на мелких).
+  return (t.replace(/(\d)[\s\u00a0](?=\d{3}\b)/g, "$1").match(/\d+(?:[.,]\d+)?(?:\s?(?:млн|[KkКкMmМм])(?![\p{L}]))?/gu) ?? [])
     .map((n) => n.replace(/\s/g, "").replace(",", "."))
-    .map((n) => (/[KkКк]$/.test(n) ? String(Math.round(parseFloat(n) * 1000)) : n))
+    .map((n) =>
+      /[KkКк]$/.test(n)
+        ? String(Math.round(parseFloat(n) * 1000))
+        : /(?:млн|[MmМм])$/.test(n)
+          ? String(Math.round(parseFloat(n) * 1_000_000))
+          : n,
+    )
     .filter((n) => n !== "18");
 }
 

@@ -85,9 +85,35 @@ export type AutoCandidate = {
 
 const BANNER_EXAMPLES: TzExample[] = ["deposit", "ucl", "halloween", "slot"].map((id) => tzExample(`simple.examples.banner.${id}`));
 
-export function SimpleBannerInput({ tool, busy, estimate, onRun }: { tool: string; busy: boolean; estimate: string; onRun: (input: TzRunInput) => void }) {
+export function SimpleBannerInput({
+  tool,
+  busy,
+  estimate,
+  onRun,
+  userTemplate,
+  onResetTemplate,
+}: {
+  tool: string;
+  busy: boolean;
+  estimate: string;
+  onRun: (input: TzRunInput) => void;
+  /** Шаблон, выбранный человеком: ТЗ его не меняет. */
+  userTemplate?: string | null;
+  onResetTemplate?: () => void;
+}) {
   const t = useT();
   return (
+    <>
+    {userTemplate ? (
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 px-3 py-2 text-sm">
+        <span>{t("simple.banner.userTpl", { name: userTemplate })}</span>
+        {onResetTemplate ? (
+          <button type="button" className="text-primary underline-offset-2 hover:underline" disabled={busy} onClick={onResetTemplate}>
+            {t("simple.banner.userTplReset")}
+          </button>
+        ) : null}
+      </div>
+    ) : null}
     <TzInputBox
       tool={tool}
       examples={BANNER_EXAMPLES}
@@ -100,6 +126,7 @@ export function SimpleBannerInput({ tool, busy, estimate, onRun }: { tool: strin
       ]}
       onRun={onRun}
     />
+    </>
   );
 }
 
