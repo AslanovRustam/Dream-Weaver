@@ -581,7 +581,40 @@ function heroFor(ctx: LayeredCtx) {
  * Слои GIF: фон без персонажа + персонаж отдельно (код ставит его с учётом текста) +
  * надписи. Персонажа отделить не вышло — подложка формы с персонажем внутри.
  */
+/**
+ * Заголовок без оффера: модель читает с мастера заголовок вместе с оффером («100% на депозит
+ * до 5 000 000 + 50 FS»). В GIF заголовок стоит, а оффер выезжает шагами — оффер был бы дважды.
+ * Оффер внутри заголовка отрезаем: остаётся начало («100% на депозит»), нет начала — заголовка нет.
+ */
+export function headWithoutOffer<T extends { headline: string; offer: string }>(t: T): T {
+  const head = t.headline.trim();
+  const offer = t.offer.trim();
+  if (!head || !offer) return t;
+  const want = numbersOf(offer).filter((n) => n.replace(/\D/g, "").length >= 2);
+  if (!want.length) return t;
+  const got = new Set(numbersOf(head));
+  if (!want.every((n) => got.has(n))) return t;
+  // Откуда в заголовке начинается оффер: с самого оффера, иначе с его первого числа.
+  const low = head.toLowerCase();
+  let at = low.indexOf(offer.toLowerCase());
+  if (at < 0) {
+    const first = /\d[\d\s\u00a0.,]*\d|\d/u.exec(offer)?.[0].trim() ?? "";
+    at = first ? low.indexOf(first.toLowerCase()) : -1;
+  }
+  if (at < 0) return t;
+  const rest = head.slice(0, at).replace(/[\s,;:–—-]+$/u, "").trim();
+  return { ...t, headline: /[\p{L}\d]{2,}/u.test(rest) ? rest : "" };
+}
+
 export async function gifLayersFor(
+  size: { w: number; h: number },
+  ctx0: LayeredCtx,
+): Promise<LayerSource> {
+  const L = await gifLayersRaw(size, ctx0);
+  return { ...L, opts: { ...L.opts, texts: headWithoutOffer(L.opts.texts) } };
+}
+
+async function gifLayersRaw(
   size: { w: number; h: number },
   ctx0: LayeredCtx,
 ): Promise<LayerSource> {
