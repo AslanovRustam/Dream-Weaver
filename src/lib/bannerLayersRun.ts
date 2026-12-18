@@ -593,7 +593,9 @@ export function headWithoutOffer<T extends { headline: string; offer: string }>(
   const want = numbersOf(offer).filter((n) => n.replace(/\D/g, "").length >= 2);
   if (!want.length) return t;
   const got = new Set(numbersOf(head));
-  if (!want.every((n) => got.has(n))) return t;
+  // Условия из брифа (вейджер, срок) дописаны к офферу и в заголовке их нет — хватает
+  // главного числа и большинства остальных.
+  if (!got.has(want[0]) || want.filter((n) => got.has(n)).length * 2 < want.length) return t;
   // Откуда в заголовке начинается оффер: с самого оффера, иначе с его первого числа.
   const low = head.toLowerCase();
   let at = low.indexOf(offer.toLowerCase());
@@ -1932,7 +1934,9 @@ async function splitSource(size: { w: number; h: number }, ctx: LayeredCtx, plat
   const { texts: t0, accent } = await masterTexts(split.master ? { ...ctx, master: split.master } : ctx);
   // Заголовок, прочитанный в начало оффера, — отдельным блоком: по правилам он уходит первым
   // (мелкие полосы), а внутри блока оффера его не убрать.
-  const t1 = headFromOffer(withConditions(honest(t0, ctx.base), ctx.base));
+  // Заголовок, прочитанный вместе с оффером («100% на депозит 5 000 000 + 50 FS»), — без оффера:
+  // иначе блок заголовка с мастера несёт весь оффер, а рядом оффер ещё раз шрифтом.
+  const t1 = headWithoutOffer(headFromOffer(withConditions(honest(t0, ctx.base), ctx.base)));
   // Узкий небоскрёб (120×600, 160×600): надпись-картинка там не крупнее ширины колонки и
   // мельчает до полоски сверху. Шрифтом движок ставит оффер афишей — числа крупно, слова
   // строками, по центру зоны над героем (правило с прода) — поэтому здесь блоков нет.
