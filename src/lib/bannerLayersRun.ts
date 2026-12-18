@@ -597,11 +597,15 @@ export function headWithoutOffer<T extends { headline: string; offer: string }>(
   // главного числа и большинства остальных.
   if (!got.has(want[0]) || want.filter((n) => got.has(n)).length * 2 < want.length) return t;
   // Откуда в заголовке начинается оффер: с самого оффера, иначе с его первого числа.
-  const low = head.toLowerCase();
-  let at = low.indexOf(offer.toLowerCase());
+  // Сравниваем без разницы в пробелах и апострофах: с мастера «5 000 000» приходит
+  // с неразрывными пробелами и «so‘mgacha», в оффере — обычные. Замены символ в символ —
+  // позиции совпадают с исходным заголовком.
+  const norm = (x: string) => x.toLowerCase().replace(/[\s\u00a0\u202f]/gu, " ").replace(/[‘’ʼ`´]/gu, "'");
+  const low = norm(head);
+  let at = low.indexOf(norm(offer));
   if (at < 0) {
-    const first = /\d[\d\s\u00a0.,]*\d|\d/u.exec(offer)?.[0].trim() ?? "";
-    at = first ? low.indexOf(first.toLowerCase()) : -1;
+    const first = /\d[\d\s\u00a0\u202f.,]*\d|\d/u.exec(norm(offer))?.[0].trim() ?? "";
+    at = first ? low.indexOf(first) : -1;
   }
   if (at < 0) return t;
   const rest = head.slice(0, at).replace(/[\s,;:–—-]+$/u, "").trim();
